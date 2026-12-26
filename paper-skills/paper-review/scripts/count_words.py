@@ -156,9 +156,12 @@ CONVERTED_TEX_SUFFIXES = (".tex.txt", ".ltx.txt")
 CONVERTED_DOC_SUFFIXES = (".docx.txt", ".xlsx.txt")
 
 # The converter keeps Zotero/live-field instructions as `[[FIELD: ...]]` so they
-# stay out of the corpus; the COUNTERS must strip the marker itself or its words
-# and acronyms are counted as prose (F037).
-_FIELD_MARKER_RE = re.compile(r"\[\[FIELD:.*?\]\]", re.S)
+# stay out of the corpus; the COUNTERS must mask the marker itself or its words
+# and acronyms are counted as prose (F037). The shared scanner is brace/quote
+# aware: a non-greedy `.*?` stopped at the first `]]` inside nested JSON arrays
+# (e.g. CSL `date-parts:[[2024,3,4]]`) and left the JSON tail as prose (F22).
+def _mask_field_markers(text):
+    return manuscript_words.mask_field_markers(text)
 # A synthetic part marker written by convert_corpus.py ("### corpus-marker:
 # header (word/header1.xml)").  Page furniture (running heads/footers) is not
 # the authors' prose, and a marker line is never a word.
@@ -496,7 +499,7 @@ def _tex_expand_includes(text: str, base: Path, seen=None, source: Path = None,
         if len(child_text) > remaining:
             budget["chars"] = TEX_MAX_EXPANDED_CHARS
             return match.group(0)
-        child_text = _FIELD_MARKER_RE.sub("", child_text)
+        child_text = _mask_field_markers(child_text)
         if child_text in stack:
             return match.group(0)
         budget["expansions"] += 1
@@ -629,7 +632,7 @@ def tex_lines(text: str):
     # Strip the converter's Zotero field-instruction marker here as well as in
     # main(): a direct caller (and the CLI both) must never count its words or
     # acronyms (F037).
-    text = _FIELD_MARKER_RE.sub("", str(text or ""))
+    text = _mask_field_markers(str(text or ""))
     lines, captions, abstract_end = [], [], None
     env_kind = None
     # Blank verbatim/listing BODIES BEFORE the math scanner, exactly as the
@@ -1518,7 +1521,7 @@ def main(argv=None) -> int:
                 # The helper (not Path.read_text) refuses a FIFO instead of
                 # blocking inside open().
                 text = _read_regular_text(p, "utf-8-sig", "replace")
-                text = _FIELD_MARKER_RE.sub("", text)
+                text = _mask_field_markers(text)
             except OSError as e:
                 print(f"error: cannot read {name}: {e}", file=sys.stderr)
                 failed = True

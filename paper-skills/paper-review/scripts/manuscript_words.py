@@ -7,7 +7,7 @@ import re
 
 # The converter keeps Zotero/live field instructions as `[[FIELD: ...]]`
 # markers; their JSON bodies are not corpus prose.
-ZOTERO_BIBL_LINE_RE = re.compile(r"^\s*\[\[FIELD:.*?ZOTERO_BIBL", re.I)
+ZOTERO_BIBL_LINE_RE = re.compile(r"^\s*\[\[(?:FIELD:.*?)?ZOTERO_BIBL", re.I)
 
 
 def field_marker_spans(text: str) -> list:

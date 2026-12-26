@@ -2698,14 +2698,26 @@ def prefix_submission_set(root: Path) -> dict:
         if _submission_component_match(link_rel):
             prefix_present = True
             refused_symlinks.append(link_rel)
+    declared_excluded = []
     for q in entries:
         rel = q.relative_to(root).as_posix()
         carried.append(rel)
         if _submission_component_match(rel):
             prefix_present = True
+        try:
+            _decl = declared_document_role(Path(rel).name)
+        except NameError:
+            _decl = ()
+        _decl_sub = _decl[1] if _decl else None
+        if _decl_sub is False:
+            declared_excluded.append(rel)
+            continue                       # explicitly not submitted (F36)
         if not submission_rel_selected(rel):
-            continue
+            if _decl_sub is not True:
+                continue                   # a declared submitted file joins the set
         submitted.append(rel)
+    if declared_excluded:
+        out["declared_excluded"] = declared_excluded
     out["files"] = submitted
     out["prefix_present"] = prefix_present
     if walk_gaps:
@@ -2760,6 +2772,17 @@ def declared_submission_set(root: Path) -> dict:
     # A prefix-named file that is ONLY in an evidence/bookkeeping area does not
     # blind the scans: the submission is empty, and readiness reports that
     # separately (`SUB-0`). The assembly still refuses it.
+    # Any explicitly declared submission:false file is excluded from the
+    # legacy fallback too (F36); a declared submission:true file stays.
+    def _decl_sub_flag(rel):
+        try:
+            d = declared_document_role(Path(str(rel)).name)
+        except NameError:
+            return None
+        return d[1] if d else None
+    if legacy.get("files"):
+        legacy["files"] = [f for f in legacy.get("files") or []
+                           if _decl_sub_flag(f) is not False]
     legacy["prefix_present"] = bool(prefix.get("prefix_present"))
     legacy["prefix"] = SUBMISSION_FILE_PREFIX
     legacy["policy"] = legacy.get("policy") or "legacy-readme-fallback"
@@ -2779,10 +2802,19 @@ def declared_submission_filter(root: Path):
     the author's READMEs and the `code/` area.
     """
     decl = declared_submission_set(Path(root))
+
+    def _declared_sub(rel):
+        try:
+            d = declared_document_role(Path(str(rel)).name)
+        except NameError:
+            return None
+        return d[1] if d else None
+
     if not decl.get("declared"):
-        return decl, (lambda rel: True)
+        return decl, (lambda rel: _declared_sub(rel) is not False)
     allowed = {str(f) for f in decl.get("files") or []}
-    return decl, (lambda rel: str(rel) in allowed)
+    return decl, (lambda rel: _declared_sub(rel) is not False
+                  and str(rel) in allowed)
 
 
 def print_journal_pkg2_remaining(rows) -> None:
@@ -4375,17 +4407,16 @@ def judge_view_omission_note(ctx: Ctx, r: int, target_vid, judge_index,
                 absent.append(rel)
     lines = []
     if regen:
-        lines.append("For THIS judge view, these PDFs were omitted because their metadata "
-                     "could not be blanked; regenerate each from its editable source "
-                     "listed here before scoring:")
-        lines.extend(f"  - {document_path_without_token(rel)}: "
-                     f"{note.replace(rel, document_path_without_token(rel))}"
-                     for rel, note in sorted(regen.items()))
+        lines.append(
+            f"For THIS judge view, {len(regen)} PDF(s) were omitted because their metadata "
+            "could not be blanked; regenerate each from its editable source in the view "
+            "before scoring (no source filename is listed here: the omitted files have no "
+            "anonymized view name):")
     if absent:
-        lines.append("For THIS judge view, these files are ABSENT from the scored content "
-                     "and have NO editable source to regenerate; do not score their absence "
-                     "and do not assume a source exists:")
-        lines.extend(f"  - {rel}" for rel in sorted(absent))
+        lines.append(
+            f"For THIS judge view, {len(absent)} file(s) are ABSENT from the scored content "
+            "and have NO editable source to regenerate; do not score their absence and do "
+            "not assume a source exists (the blind view deliberately omits their names):")
     if blanked:
         lines.append("For THIS judge view, embedded content in these files was BLANKED by "
                      "anonymization and is not present in the scored content; do not score "

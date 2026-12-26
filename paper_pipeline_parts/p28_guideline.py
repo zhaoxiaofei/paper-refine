@@ -254,10 +254,24 @@ AUTHOR_INSTRUCTION_XML_ROOT = "paper-refine-author-instruction"
 
 
 def looks_like_xml_guideline(text) -> bool:
-    """Whether the bytes are the XML policy file rather than legacy Markdown."""
+    """Whether the bytes are the XML policy file rather than legacy Markdown.
+
+    XML permits comments and processing instructions in the prolog before the
+    root element; the old prefix test read a file beginning with a comment as
+    Markdown and silently dropped every policy setting (F31).
+    """
     stripped = str(text or "").lstrip("\ufeff \t\r\n")
-    return stripped.startswith("<?xml") or stripped.startswith(
-        "<" + AUTHOR_INSTRUCTION_XML_ROOT)
+    while stripped.startswith("<!--") or stripped.startswith("<?"):
+        if stripped.startswith("<!--"):
+            end = stripped.find("-->")
+            step = 3
+        else:
+            end = stripped.find("?>")
+            step = 2
+        if end < 0:
+            return False
+        stripped = stripped[end + step:].lstrip("\ufeff \t\r\n")
+    return stripped.startswith("<" + AUTHOR_INSTRUCTION_XML_ROOT)
 
 
 def _guideline_target_kind(target: str):

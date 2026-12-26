@@ -175,6 +175,8 @@ def is_raw_data_rel(rel_path: str) -> bool:
     to be *named* raw-data... is still a submission file.
     """
     parts = rel_path.replace("\\", "/").split("/")
+    if len(parts) > 2 and parts[0] == EVIDENCE_DIRNAME and parts[1] in RAW_DATA_DIRNAMES:
+        return True
     # Only the TOP-LEVEL area is evidence. A nested `supp/raw-data/` is ordinary
     # submission content (setup's nested-content rule); matching any depth
     # dropped it from the review and from the submission (F09).
@@ -189,9 +191,13 @@ def evidence_area_of(rel_path: str) -> str:
     raw-data/); every area is an input, never submission text.
     """
     parts = rel_path.replace("\\", "/").split("/")
+    # A judge view keeps the evidence areas under `evidence/<area>/...`.
+    if len(parts) > 2 and parts[0] == EVIDENCE_DIRNAME and parts[1] in EVIDENCE_DIRNAMES:
+        top = parts[1]
+    else:
+        top = parts[0] if len(parts) > 1 else ""
     # Top-level area only, exactly like the pipeline's evidence_area_of: a
     # nested `supp/raw-data/` belongs to the submission (F09).
-    top = parts[0] if len(parts) > 1 else ""
     if top in RAW_DATA_DIRNAMES:
         return "raw-data"
     if top in (HUMAN_FEEDBACK_DIR, LLM_FEEDBACK_DIR):
@@ -267,6 +273,9 @@ def is_canonical_evidence_link(path: str, root: str = None) -> bool:
 def is_original_submission_rel(rel_path: str) -> bool:
     """True for a path inside `human-review-feedback/original_submission/`."""
     parts = rel_path.replace("\\", "/").split("/")
+    if (len(parts) > 2 and parts[0] == EVIDENCE_DIRNAME
+            and parts[1] in EVIDENCE_DIRNAMES):
+        parts = parts[1:]
     return (len(parts) >= 3 and parts[0] == HUMAN_FEEDBACK_DIR
             and parts[1] == ORIGINAL_SUBMISSION_DIRNAME)
 

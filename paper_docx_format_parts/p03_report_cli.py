@@ -38,7 +38,8 @@ def _revision_scan_text(xml: str) -> str:
 
 
 def _break_only_paragraph(para: str) -> bool:
-    return (bool(PAGEBREAK_RE.search(_mask_noncontent(para))) and not text_of(para).strip()
+    scan = _revision_scan_text(para)
+    return (bool(PAGEBREAK_RE.search(scan)) and not text_of(para).strip()
             and not has_drawing(para) and not has_field(para) and not has_anchor(para)
             # OMML math is content too: `<m:t>` is invisible to text_of, so a
             # page break + display equation paragraph used to be deleted whole.
@@ -46,8 +47,10 @@ def _break_only_paragraph(para: str) -> bool:
             # A paragraph carrying a tracked change is revision history:
             # `text_of` does not read `w:delText`, so a break-only paragraph
             # whose only other content was a tracked deletion must not be
-            # spliced out (the stray-empty repair has the same guard).
-            and not REVISION_CONTENT_RE.search(para))
+            # spliced out (the stray-empty repair has the same guard). Run the
+            # revision scan on the same comment/PI-masked copy as the break scan
+            # so a commented-out <w:ins>/<w:del> is never treated as live (F32).
+            and not REVISION_CONTENT_RE.search(scan))
 
 
 # ---- input / output path safety -------------------------------------------
@@ -5187,7 +5190,7 @@ materials data method methods result results discussion conclusion conclusions
 introduction background abstract keywords keyword reference references appendix
 acknowledgements acknowledgments funding statement statements study studies
 analysis model models clinical experimental section sections contents legend
-legends note notes
+legends note notes author authors contribution contributions
 """.split())
 _SECTION_CONNECTORS = frozenset("""
 and or of the a an for in on to with from by

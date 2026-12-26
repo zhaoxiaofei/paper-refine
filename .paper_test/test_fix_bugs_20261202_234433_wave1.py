@@ -411,12 +411,16 @@ def test_coverage_branches() -> None:
     check("F57 a PNG tEXt chunk is stripped",
           cleaned is not None and b"Author" not in cleaned and notes == [])
     exif_png = (b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", b"\x00" * 13)
-                + png_chunk(b"eXIf", b"II*\x00"))
-    check("F57 a PNG eXIf chunk is omitted",
-          pp._judge_image_bytes(exif_png, ".png")[0] is None)
-    jpeg = b"\xff\xd8" + b"\xff\xe1\x00\x08EXIF" + b"\xff\xd9"
-    check("F57 a JPEG APP1/EXIF segment is omitted",
-          pp._judge_image_bytes(jpeg, ".jpg")[0] is None)
+                + png_chunk(b"eXIf", b"II*\x00") + png_chunk(b"IDAT", b"pixels"))
+    ex_clean = pp._judge_image_bytes(exif_png, ".png")[0]
+    check("F57 a PNG eXIf chunk is stripped while the image is preserved",
+          ex_clean is not None and b"eXIf" not in ex_clean and b"pixels" in ex_clean
+          and ex_clean.startswith(b"\x89PNG"))
+    jpeg = b"\xff\xd8" + b"\xff\xe1\x00\x06EXIF" + b"\xff\xda\x00\x02" + b"\xff\xd9"
+    jpg_clean = pp._judge_image_bytes(jpeg, ".jpg")[0]
+    check("F57 a JPEG APP1/EXIF segment is stripped while scan data is preserved",
+          jpg_clean is not None and b"EXIF" not in jpg_clean
+          and jpg_clean.startswith(b"\xff\xd8"))
 
     # F58: every alias spelling is parsed and contradictory aliases are refused.
     ctx = Ctx(cfg={"deletions": "off", "disable_insertions": "yes"})

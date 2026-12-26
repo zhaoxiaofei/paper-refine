@@ -44,7 +44,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from evidence_names import EVIDENCE_DIRNAMES, is_evidence as _is_evidence
     from manuscript_words import (latex_source_text, NUM_ENTRY_RE, BULLET_ENTRY_RE,
-                                  NOBILIARY_ENTRY_RE, looks_like_reference_entry)
+                                  NOBILIARY_ENTRY_RE, looks_like_reference_entry,
+                                  mask_field_markers, field_marker_lines,
+                                  ZOTERO_BIBL_LINE_RE)
 finally:
     sys.path.pop(0)
 
@@ -105,11 +107,16 @@ def is_reference_file(name: str) -> bool:
                 or re.search(r"\.bib(\.|$)", raw))
 
 
-def find_reference_region(lines):
+def find_reference_region(lines, zotero_bibl_lines=None):
     """(start, end) line indices of a reference list, or None."""
     start = None
+    _zb = set(zotero_bibl_lines or ())
     for i, ln in enumerate(lines):
-        if REF_HEAD_RE.match(ln.strip()):
+        if i in _zb or ZOTERO_BIBL_LINE_RE.match(ln.strip()):
+            # A Zotero bibliography field marker starts the reference list even
+            # without a "References" heading (F24).
+            start = i
+        elif REF_HEAD_RE.match(ln.strip()):
             # The LAST heading is the real list (a table-of-contents line or a
             # superseded list must not latch the sweep onto the wrong region).
             start = i + 1
@@ -523,19 +530,21 @@ def main():
                 if is_reference_file(fname):
                     continue  # a bibliography file is quoted text, not prose
                 try:
-                    # A FIFO/device in the corpus blocked the plain open() forever
-                    # (F12); name it as the recorded gap the siblings already use.
-                    if not stat.S_ISREG(os.lstat(os.path.join(corpus, fname)).st_mode):
-                        raise OSError("not a regular file")
-                    _text = open(os.path.join(corpus, fname), encoding="utf-8",
-                                 errors="replace").read()
+                    # The bounded, no-follow regular-file reader (F24/F28): the
+                    # plain open() had no size limit, no O_NOFOLLOW and no
+                    # context manager after only an lstat check.
+                    _raw_text = _read_regular_text(
+                        os.path.join(corpus, fname), encoding="utf-8",
+                        errors="replace")
+                    _zb_lines = field_marker_lines(_raw_text)
                     if fname.lower().endswith((".tex", ".tex.txt", ".ltx", ".ltx.txt")):
-                        _text = latex_source_text(_text)
+                        _raw_text = latex_source_text(_raw_text)
+                    _text = mask_field_markers(_raw_text)
                     lines = _text.split("\n")
                 except OSError as e:
                     print("WARNING: file-unreadable: %s: %s" % (fname, e), file=sys.stderr)
                     continue
-                region = find_reference_region(lines)
+                region = find_reference_region(lines, zotero_bibl_lines=_zb_lines)
                 for li, raw in enumerate(lines, 1):
                     if region and region[0] <= li - 1 < region[1]:
                         continue  # a cited title is never a propagation target

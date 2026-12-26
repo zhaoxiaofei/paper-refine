@@ -56,7 +56,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from evidence_names import EVIDENCE_DIRNAMES, is_evidence as _is_evidence
-    from manuscript_words import latex_source_text
+    from manuscript_words import (latex_source_text, mask_field_markers,
+                                  field_marker_lines, ZOTERO_BIBL_LINE_RE)
 finally:
     sys.path.pop(0)
 
@@ -259,13 +260,17 @@ def read_text_files(corpus: str):
                 # ledger (F133). Name it like the sibling extractors do.
                 print(f"WARNING: file-unreadable: {rel}: {e}", file=sys.stderr)
                 continue
+            _zb_lines = field_marker_lines(text)
             if rel.lower().endswith((".tex", ".tex.txt", ".ltx", ".ltx.txt")):
                 text = latex_source_text(text)
+            text = mask_field_markers(text)
             lines = text.split("\n")
             in_refs = False
             for i, line in enumerate(lines):
                 stripped = line.strip()
-                if _REF_HEADING_RE.match(stripped) or _REF_TEX_HEADING_RE.match(stripped):
+                if (i in _zb_lines or ZOTERO_BIBL_LINE_RE.match(stripped)
+                        or _REF_HEADING_RE.match(stripped)
+                        or _REF_TEX_HEADING_RE.match(stripped)):
                     in_refs = True
                 elif in_refs and _REF_END_RE.match(stripped):
                     in_refs = False

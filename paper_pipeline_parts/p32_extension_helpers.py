@@ -113,6 +113,52 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
         o_dir, n_dir = posixpath.dirname(o), posixpath.dirname(n)
         if o_dir:
             add(dir_map, posixpath.relpath(o_dir, old_dir), posixpath.relpath(n_dir, new_dir))
+    # Package-root-relative file paths and directory prefixes in prose/code
+    # files. The relative-to-referring-file mappings above rewrite only bare
+    # basenames, so `python3 code/a.py --zip raw-data/x.zip` kept the source
+    # directory names dangling after the view renamed them (F12). Exact
+    # root-relative file paths are rewritten BEFORE the basename pass (so a
+    # full path is not reduced to a dangling directory); root-relative
+    # directory prefixes run after LaTeX/graphicspath handling, where there
+    # are no command arguments left to break.
+    _root_files, _root_dirs = {}, {}
+    _evidence_areas = ("raw-data", "human-review-feedback", "llm-review-feedback",
+                       "raw_data")
+
+    def _add_root(mapping, old, new):
+        if not old or old == new:
+            return
+        if old in mapping and mapping[old] != new:
+            mapping.pop(old, None)
+            return
+        mapping[old] = new
+
+    for o, n in file_map.items():
+        _add_root(_root_files, o, n)
+        _od, _nd = posixpath.dirname(o), posixpath.dirname(n)
+        if _od and _nd:
+            _segs, _nsegs = _od.split("/"), _nd.split("/")
+            if _segs[0] in _evidence_areas and _nsegs[0] == "evidence":
+                _canon = "raw-data" if _segs[0] == "raw_data" else _segs[0]
+                _add_root(_root_dirs, _segs[0] + "/", "evidence/" + _canon + "/")
+                if len(_segs) >= 2 and len(_nsegs) >= len(_segs) + 1:
+                    _add_root(_root_dirs, _od + "/", _nd + "/")
+                    for _j in range(2, len(_segs)):
+                        _old_p = "/".join(_segs[:_j]) + "/"
+                        _new_p = "/".join(_nsegs[:len(_nsegs) - (len(_segs) - _j)]) + "/"
+                        _add_root(_root_dirs, _old_p, _new_p)
+            else:
+                _add_root(_root_dirs, _od + "/", _nd + "/")
+    _root_stash = []
+    if _root_files:
+        keys = sorted(_root_files, key=len, reverse=True)
+        pat = re.compile(r"(?<![A-Za-z0-9_\\])("
+                         + "|".join(re.escape(k) for k in keys)
+                         + r")(?![A-Za-z0-9_])")
+        def _stash_root(m):
+            _root_stash.append(_root_files[m.group(1)])
+            return "\ue002%d\ue003" % (len(_root_stash) - 1)
+        text = pat.sub(_stash_root, text)
     if subs:
         keys = sorted(subs, key=len, reverse=True)
         pat = re.compile(r"(?<![A-Za-z0-9_\\])(" + "|".join(re.escape(k) for k in keys)
@@ -459,6 +505,13 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
             pos = j
         out.append(text[pos:])
         text = "".join(out)
+    if _root_dirs:
+        keys = sorted(_root_dirs, key=len, reverse=True)
+        pat = re.compile(r"(?<![A-Za-z0-9_.\-])("
+                         + "|".join(re.escape(k) for k in keys) + r")")
+        text = pat.sub(lambda m: _root_dirs[m.group(1)], text)
+    for _i, _dst in enumerate(_root_stash):
+        text = text.replace("\ue002%d\ue003" % _i, _dst)
     for _i, _url in enumerate(_urls):
         text = text.replace("\ue000%d\ue001" % _i, _url)
     return text
@@ -1208,3 +1261,258 @@ def final_clean_publication_problems(final_clean: dict) -> list:
 # manuscript content in the next run), and the decision report prints both.
 OPEN_ITEM_STATUSES = ("manual-required", "fixed-with-caveat", "unresolved", "unknown")
 STAGE_REPORT_NAMES = ("revision_report.json", "integration_report.json")
+
+
+# ---- moved helpers (F10/F06/F07/F37/F04) ----
+
+def _pdf_stream_positions(data: bytes):
+    """Yield (header_start, payload_start, payload_end, header, keyword_start, endstream).
+
+    `payload_end` excludes the optional EOL that precedes `endstream`, matching
+    `/Length`. `header` is the dictionary bytes; `payload_start` is right after
+    the `stream` EOL.
+    """
+    pos = 0
+    while True:
+        m = _PDF_STREAM_KEYWORD_RE.search(data, pos)
+        if not m:
+            return
+        endstream = data.find(b"endstream", m.end())
+        if endstream < 0:
+            pos = m.end()
+            continue
+        start = _pdf_stream_dict_start(data, m.start())
+        if start is None:
+            pos = m.end()
+            continue
+        if start is False:
+            yield None, m.end(), m.end(), b"", m.start(), endstream
+            pos = endstream + len(b"endstream")
+            continue
+        payload_end = endstream
+        if data[payload_end - 2:payload_end] == b"\r\n":
+            payload_end -= 2
+        elif data[payload_end - 1:payload_end] in (b"\n", b"\r"):
+            payload_end -= 1
+        yield start, m.end(), payload_end, data[start:m.start()], m.start(), endstream
+        pos = endstream + len(b"endstream")
+
+
+def _pdf_stream_spans(data: bytes) -> list:
+    return [(p_start, p_end) for _hs, p_start, p_end, _h, _ks, _es
+            in _pdf_stream_positions(data) if p_end > p_start]
+
+
+def _pdf_in_spans(pos: int, spans: list) -> bool:
+    return any(a <= pos < b for a, b in spans)
+
+
+def _pdf_blank_key_strings(buf: bytes, keys: set, spans: list = ()) -> tuple:
+    """Blank literal/hex string values of `keys` IN PLACE; return (bytes, changed)."""
+    out = buf
+    edits = []
+    for m in _PDF_NAME_TOKEN_RE.finditer(out):
+        if spans and _pdf_in_spans(m.start(), spans):
+            continue
+        if _pdf_unescape_name(m.group(1)) not in keys:
+            continue
+        start = m.end()
+        while start < len(out) and out[start:start + 1] in b" \t\r\n":
+            start += 1
+        if out[start:start + 1] == b"(":
+            close = _pdf_literal_end(out, start)
+            if close < 0:
+                continue
+            edits.append((start, close, _blank_pdf_value(out[start:close])))
+        elif out[start:start + 1] == b"<" and out[start:start + 2] != b"<<":
+            close = out.find(b">", start)
+            if close < 0 or not re.fullmatch(rb"[0-9A-Fa-f\s]*", out[start + 1:close]):
+                continue
+            edits.append((start, close + 1, _blank_pdf_value(out[start:close + 1])))
+    if not edits:
+        return out, False
+    edits.sort()
+    parts, last, changed = [], 0, False
+    for a, b, rep in edits:
+        if a < last:
+            continue
+        parts.append(out[last:a]); parts.append(rep)
+        last = b
+        changed = changed or rep != out[a:b]
+    parts.append(out[last:])
+    return b"".join(parts), changed
+
+
+def _pdf_blank_attachment_buffer(buf: bytes, *, is_stream_payload_ctx=False) -> tuple:
+    """Rename attachment name tokens and blank Filespec strings IN PLACE.
+
+    Returns (bytes, changed). Name-token renaming preserves byte length and
+    dictionary syntax, so xref offsets remain valid while the attachment is no
+    longer discoverable or extractable (F10).
+    """
+    spans = [] if is_stream_payload_ctx else _pdf_stream_spans(buf)
+    names = {b"EmbeddedFiles", b"Filespec", b"EmbeddedFile"}
+    # Rename the structural attachment names to same-length inert names.
+    edits = []
+    for m in _PDF_NAME_TOKEN_RE.finditer(buf):
+        if spans and _pdf_in_spans(m.start(), spans):
+            continue
+        dec = _pdf_unescape_name(m.group(1))
+        if dec in names:
+            raw_len = m.end() - m.start()
+            if raw_len >= 2:
+                edits.append((m.start(), m.end(), b"/" + b"X" * (raw_len - 1)))
+    changed = False
+    if edits:
+        out, last = [], 0
+        for a, b, rep in edits:
+            out.append(buf[last:a]); out.append(rep); last = b
+        out.append(buf[last:])
+        buf = b"".join(out)
+        changed = True
+        spans = [] if is_stream_payload_ctx else _pdf_stream_spans(buf)
+    # Blank string values of attachment metadata keys (filename/description).
+    buf2, ch = _pdf_blank_key_strings(
+        buf, {b"UF", b"F", b"Desc", b"DOS", b"Mac", b"Unix",
+              b"Author", b"Creator", b"Producer", b"Title", b"Subject",
+              b"Keywords", b"CreationDate", b"ModDate", b"Trapped",
+              b"GTS_PDFXVersion"}, spans)
+    return buf2, changed or ch
+
+
+def _pdf_sanitize_attachments(data: bytes, attachment: bool = True) -> tuple:
+    """(bytes|None, changed, notes, compressed_ok) strip attachment content in place.
+
+    Embedded file streams are blanked (same length) and Filespec strings and
+    `/EmbeddedFiles`/`/Filespec`/`/EmbeddedFile` tokens are neutralized, so the
+    PDF stays readable and its xref offsets stay valid. Flate-compressed object
+    streams are decompressed, sanitized, and recompressed; when a recompressed
+    stream cannot fit the original `/Length` slot the PDF is still omitted as an
+    uninspectable attachment (fail closed).
+    """
+    notes = []
+    changed = False
+    # 1. Blank embedded-file stream payloads and neutralize their dictionary
+    #    type. Only called when a real /EmbeddedFiles//Filespec attachment tree
+    #    exists, so XFA document streams are untouched.
+    if attachment:
+        data = bytearray(data)
+        for hs, ps, pe, header, _ks, _es in list(_pdf_stream_positions(bytes(data))):
+            low_hdr = header.lower()
+            if b"embeddedfile" not in low_hdr:
+                continue
+            if pe > ps:
+                data[ps:pe] = b" " * (pe - ps)
+                changed = True
+        data = bytes(data)
+        # 2. Rename attachment name tokens in uncompressed bytes and blank strings.
+        new_data, ch = _pdf_blank_attachment_buffer(data)
+        if ch:
+            data = new_data
+            changed = True
+    # 3. Sanitize Flate streams (compressed object streams) that carry
+    #    attachment names or metadata.
+    records = list(_pdf_stream_positions(data))
+    rebuild = []
+    pos = 0
+    compressed_ok = False
+    import zlib
+    for hs, ps, pe, header, _ks, es in records:
+        if hs is None:
+            notes.append("PDF carries compressed object stream(s) that could not "
+                         "be inspected for embedded file attachments; metadata left as is")
+            return None, changed, notes, False
+        if b"FlateDecode" not in header:
+            continue
+        if b"ObjStm" not in header and b"EmbeddedFile" not in header.lower():
+            continue
+        try:
+            dec = zlib.decompressobj()
+            raw = dec.decompress(data[ps:pe], 8_000_000)
+            while dec.unconsumed_tail and len(raw) < 64_000_000:
+                raw += dec.decompress(dec.unconsumed_tail, 8_000_000)
+            if dec.unconsumed_tail:
+                raise ValueError("stream exceeds inspection budget")
+        except (zlib.error, ValueError) as e:
+            notes.append(f"PDF carries an uninspectable compressed stream ({e}); "
+                         f"metadata left as is")
+            return None, changed, notes, False
+        compressed_ok = True
+        sanitized, ch2 = _pdf_blank_attachment_buffer(raw, is_stream_payload_ctx=True)
+        info_keys = {_pdf_unescape_name(k) for k in _PDF_INFO_KEYS}
+        sanitized2, ch3 = _pdf_blank_key_strings(sanitized, info_keys)
+        if not (ch2 or ch3):
+            continue
+        # Recompress level 9; pad to the original slot (zlib ignores trailing
+        # padding) so all later xref offsets stay valid.
+        comp = zlib.compress(sanitized2, 9)
+        if len(comp) > (pe - ps):
+            notes.append("PDF attachment metadata could not be recompressed within "
+                         "its stream slot; metadata left as is")
+            return None, changed, notes, False
+        new_payload = comp + b" " * ((pe - ps) - len(comp))
+        rebuild.append((ps, pe, new_payload))
+        changed = True
+    if rebuild:
+        out, last = [], 0
+        for a, b, rep in sorted(rebuild):
+            out.append(data[last:a]); out.append(rep); last = b
+        out.append(data[last:])
+        data = b"".join(out)
+    return data, changed, notes, compressed_ok
+
+
+def judge_target_code_evidence(ctx: Ctx, rec: dict, target_dir: Path) -> dict:
+    """Code-side evidence of the judged target on its ROLE-BEARING corpus.
+
+    The blinded judge view renames every directory/file (dNN/fNNNN), which
+    destroys the document roles, figure-name labels and code/ evidence paths the
+    scans depend on: a supplementary TeX stopped being recognized as supplementary
+    (F06), PKG-4 found no labelled figure file (F07), and a code README was
+    scanned as submission prose producing false PKG-2 rows (F37). Materialize
+    the target version's original-name corpus in a temporary directory for the
+    scan and remove it afterwards. Falls back to the judge view when the version
+    corpus cannot be resolved (legacy or minimal callers).
+    """
+    tid = rec.get("target_id")
+    rr = rec.get("round")
+    if tid and rr is not None and hasattr(ctx, "root"):
+        tmp = None
+        try:
+            srcs = corpus_sources(ctx, int(rr), str(tid))
+            if srcs and any(s[0].is_dir() for s in srcs):
+                tmp = tempfile.TemporaryDirectory(prefix="judge-evidence-")
+                corpus = Path(tmp.name) / "corpus"
+                build_corpus_dir(ctx, int(rr), str(tid), corpus)
+                try:
+                    return code_side_evidence(
+                        ctx, corpus, f"{rec['id']}:judge",
+                        sources=[(corpus, "", CORPUS_EXCLUDE_TOP)])
+                finally:
+                    tmp.cleanup()
+                    tmp = None
+        except Exception:                                              # noqa: BLE001
+            if tmp is not None:
+                tmp.cleanup()
+    return code_side_evidence(ctx, target_dir, f"{rec['id']}:judge")
+
+
+def evidence_area_of(rel: str) -> str:
+    """The EVIDENCE area a corpus-relative path belongs to ("" when none).
+
+    Evidence areas (`raw-data/`, `human-review-feedback/`, `llm-review-feedback/`)
+    are inputs: never submission documents, never written-surface text.
+    """
+    parts = str(rel or "").replace("\\", "/").lstrip("/").split("/")
+    # A blinded judge view relocates the evidence areas under the stable
+    # `evidence/<area>/...` root (`_view_layout`). Treat that view root like a
+    # top-level area so view scans never score raw data or review feedback as
+    # submission prose; a genuinely nested `supp/evidence/raw-data/` stays
+    # submission content because the first component is not the view root.
+    if len(parts) > 2 and parts[0] == EVIDENCE_VIEW_ROOT \
+            and parts[1] in EVIDENCE_DIRNAMES:
+        return parts[1]
+    top = parts[0] if parts else ""
+    return top if top in EVIDENCE_DIRNAMES else ""
+
+

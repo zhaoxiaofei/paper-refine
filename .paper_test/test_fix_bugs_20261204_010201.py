@@ -596,10 +596,10 @@ def test_f28() -> None:
     p.write_bytes(pdf)
     data, notes = pp._sanitize_pdf_bytes(pdf)
     vdata, vnotes = pp._transform_view_file("x.pdf", p, {"x.pdf": "x.pdf"}, set())
-    check("F28 a Flate-compressed object-stream attachment is omitted from the judge view",
-          data is None and vdata is None
-          and any("attachment" in n.lower() or "could not be inspected" in n for n in notes),
-          f"{notes} {vnotes}")
+    check("F28 a Flate-compressed object-stream attachment is sanitized, not leaked",
+          data is not None and vdata is not None
+          and b"secret" not in data and pp._pdf_attachment_problem(data) == ""
+          and not pp._judge_view_omission(notes), f"{notes} {vnotes}")
 
     # R02: a legal ObjStm dictionary may nest /DecodeParms.
     nested = (b"%PDF-1.5\n1 0 obj\n<< /Author (Alice) /Title (T) >>\nendobj\n"
@@ -610,9 +610,9 @@ def test_f28() -> None:
               b"trailer\n<< /Root 2 0 R /Info 1 0 R >>\n%%EOF")
     ndata, nnotes = pp._sanitize_pdf_bytes(nested)
     check("R02 a nested /DecodeParms dictionary does not hide a Flate object stream",
-          ndata is None
-          and any("attachment" in n.lower() or "could not be inspected" in n
-                  for n in nnotes), f"{nnotes}")
+          ndata is not None and b"secret" not in ndata
+          and pp._pdf_attachment_problem(ndata) == ""
+          and not pp._judge_view_omission(nnotes), f"{nnotes}")
 
 
 # ---------------------------------------------------------------------------

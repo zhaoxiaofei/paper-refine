@@ -4774,7 +4774,7 @@ def normalize_formatting_in_dir(dirp: Path, policy: dict, label: str,
         if template is None:
             return None
         if isinstance(template, dict):
-            role = docx_document_role(f.name, manuscript_names)
+            role = package_document_role(f.name, manuscript_names)
             if role == "cover":
                 cover = template.get("cover")
                 return Path(cover) if cover else None
@@ -4785,7 +4785,7 @@ def normalize_formatting_in_dir(dirp: Path, policy: dict, label: str,
         p = Path(template)
         # A single template path: it may be the cover-letter template itself,
         # but a manuscript template must never be applied to a cover letter.
-        if docx_document_role(f.name, manuscript_names) == "cover" \
+        if package_document_role(f.name, manuscript_names) == "cover" \
                 and docx_document_role(p.name) != "cover":
             return None
         return p
@@ -5169,9 +5169,6 @@ def apply_guideline_conform_prompt(ctx: Ctx, src: Path, sandbox: Path = None,
     """
     _profile = execution_profile or execution_profile_of(ctx)
     _sb = sandbox
-    if _sb is None:
-        _sb = (Path(src) if _profile == EXECUTION_PROFILE_DEFAULT
-               else Path(tempfile.mkdtemp(prefix="paper-conform-prompt-")))
     docs = conform_document_names(Path(src))
     # A directory the walk cannot read hides its documents from `docs`, which the
     # session is told is the complete source package: surface it instead of
@@ -5287,12 +5284,26 @@ WRITE (only inside out/):
     _blocks = pageable_rule_blocks(
         prof if prof is not None else default_venue_profile(),
         DEFAULT_AUTHOR_TO_COMPLETE)
-    result = page_stage_prompt(_sb, _inner, _blocks, "guideline_conform", _profile,
-                               contradiction_rule=CONTRADICTION_RULE)
-    _author_block = author_instructions_prompt_block(src)
-    if _author_block and _author_block not in result:
-        result = inject_author_instruction_block(result, _author_block)
-    return result
+    _tmp_home = None
+    if _sb is None:
+        if _profile == EXECUTION_PROFILE_DEFAULT:
+            _sb = Path(src)
+        else:
+            # A temporary sandbox only lets the medium/high-profile pager
+            # render the prompt blocks; remove it after rendering (F29) instead
+            # of leaking a mkdtemp directory on every prompt build.
+            _tmp_home = tempfile.TemporaryDirectory(prefix="paper-conform-prompt-")
+            _sb = Path(_tmp_home.name)
+    try:
+        result = page_stage_prompt(_sb, _inner, _blocks, "guideline_conform", _profile,
+                                   contradiction_rule=CONTRADICTION_RULE)
+        _author_block = author_instructions_prompt_block(src)
+        if _author_block and _author_block not in result:
+            result = inject_author_instruction_block(result, _author_block)
+        return result
+    finally:
+        if _tmp_home is not None:
+            _tmp_home.cleanup()
 
 
 def _docx_paragraph_texts(path: Path) -> list:
@@ -6181,10 +6192,10 @@ def _match_source_output_docs(src_docs: list, out_docs: list, templates: dict,
     for doc in src_docs:                                    # 3. advertised role
         if key_of(src_root, doc) in mapping:
             continue
-        role = docx_document_role(doc.name, manuscript_names)
+        role = package_document_role(doc.name, manuscript_names)
         cands = [p for p in out_docs
                  if key_of(out_root, p) not in used
-                 and docx_document_role(p.name, manuscript_names) == role]
+                 and package_document_role(p.name, manuscript_names) == role]
         if not cands and role in ("main", "supp"):
             tpl = templates.get("main" if role == "main" else "supplementary")
             if tpl:
@@ -6568,7 +6579,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
         stamp_styles = _manuscript_front_matter_styles(Path(main_tpl))
         if stamp_styles:
             for doc in out_docs:
-                if docx_document_role(doc.name, manuscript_names) != "cover":
+                if package_document_role(doc.name, manuscript_names) != "cover":
                     continue
                 carried = sorted(_style_usage(doc) & stamp_styles)
                 if carried:
@@ -6753,7 +6764,7 @@ def template_for_package_file(path: Path, templates: dict, manuscript_names=()):
     `manuscript_names` is `article_type_manuscript_names(ctx)`: the selected
     article type's own document name is its manuscript, not a letter.
     """
-    role = docx_document_role(path.name, manuscript_names)
+    role = package_document_role(path.name, manuscript_names)
     if role == "cover":
         cover = templates.get("cover")
         return Path(cover) if cover else None
@@ -6915,7 +6926,7 @@ def rebuild_package_from_templates(templates: dict, src: Path, dest: Path,
             files.append({"file": p.relative_to(src).as_posix(), "kind": "copied"})
             continue
         tpl = template_for_package_file(p, templates, manuscript_names)
-        if tpl is None and docx_document_role(p.name, manuscript_names) == "cover":
+        if tpl is None and package_document_role(p.name, manuscript_names) == "cover":
             # The venue ships no cover-letter template: the letter follows the
             # guideline/academic-convention chain, so it is carried as authored
             # -- NOT an error, and never restyled with the manuscript template.
@@ -9861,16 +9872,6 @@ def is_non_document_name(name: str) -> bool:
     return bool(_is_aux_doc(name) or is_word_owner_name(name) or is_platform_junk_name(name))
 
 
-def evidence_area_of(rel: str) -> str:
-    """The EVIDENCE area a corpus-relative path belongs to ("" when none).
-
-    Evidence areas (`raw-data/`, `human-review-feedback/`, `llm-review-feedback/`)
-    are inputs: never submission documents, never written-surface text.
-    """
-    top = str(rel or "").replace("\\", "/").lstrip("/").split("/", 1)[0]
-    return top if top in EVIDENCE_DIRNAMES else ""
-
-
 def is_disabled_evidence_name(name: str) -> bool:
     """True for `<evidence area>.disabled` / `.off` -- an INERT top-level name."""
     base = Path(str(name or "")).name
@@ -9980,7 +9981,9 @@ def is_non_manuscript_rel(rel: str) -> bool:
         return True
     declared = declared_document_role(base)
     if declared:
-        return not DOCUMENT_ROLE_PROSE.get(declared[0], True)
+        # A declared submission:false document is not submitted prose even
+        # when its role would otherwise be measured (F36).
+        return (not DOCUMENT_ROLE_PROSE.get(declared[0], True)) or (declared[1] is False)
     if authored_reply_name(base):
         return True
     # A COVER LETTER is a submission document (M19 counts it as one) even when

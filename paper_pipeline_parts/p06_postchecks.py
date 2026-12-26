@@ -2763,6 +2763,22 @@ def _toml_unquoted_mask(text: str) -> str:
     return "".join(out)
 
 
+def _toml_header_search(header_re, text: str):
+    """First `header_re` match whose `[` is outside a TOML string/comment.
+
+    Searching `_toml_unquoted_mask(text)` hid legal QUOTED server headers
+    (`[mcp_servers."srv"]`) because the mask blanks the quoted name (F18);
+    searching raw text alone accepted a phantom header inside a multiline
+    string. Check the bracket against the mask instead.
+    """
+    masked = _toml_unquoted_mask(text)
+    for m in header_re.finditer(text):
+        bracket = text.find("[", m.start(), m.end())
+        if bracket >= 0 and masked[bracket] != "\x00":
+            return m
+    return None
+
+
 def _toml_array_values(raw: str):
     """The string values of a TOML array (`raw`), or None when unreadable.
 

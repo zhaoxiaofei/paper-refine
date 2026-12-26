@@ -154,18 +154,20 @@ def test_f05_judge_view_omission_note_is_per_view():
     ctx.state["view_regenerate_pdfs"] = {
         kf: {"draft.pdf": "draft.pdf: metadata could not be blanked; omitted from the judge view -- the judge regenerates it from the editable source draft.tex"}}
     note = pp.judge_view_omission_note(ctx, 1, "orig", 1, {"v1": "wstruct1"})
-    check("F05 the note names the regenerable source and the no-source file",
-          "draft.tex" in note and "reporting.pdf" in note and "NO editable source" in note,
+    check("F11 the omission note reports counts without leaking source filenames",
+          "1 PDF(s)" in note and "1 file(s) are ABSENT" in note
+          and "NO editable source" in note
+          and "draft.tex" not in note and "reporting.pdf" not in note,
           note[:400])
-    check("F05/F45 the note discloses blanked embedded content without leaking the source path",
+    check("F05/F11/F45 the note discloses blanked embedded content without leaking the source path",
           "BLANKED" in note and "f0005.docx" in note
-          and "submit-supp.docx" not in note, note[-400:])
+          and "submit-supp.docx" not in note and "submit-supp" not in note, note[-400:])
     rule = pp.derived_outputs_rule(judge_view_note=note)
     _norm = " ".join(rule.split())
-    check("F05 the rule is conditional on a named source and carries the view note",
+    check("F05/F11 the rule is conditional on a named source and carries the redacted view note",
           "if the prompt names its editable source" in _norm
-          and "reporting.pdf" in rule and "never assume it can be regenerated" in _norm,
-          rule[:800])
+          and "1 PDF(s)" in rule and "never assume it can be regenerated" in _norm
+          and "reporting.pdf" not in rule, rule[:800])
 
 
 # ---------------------------------------------------------------- F06

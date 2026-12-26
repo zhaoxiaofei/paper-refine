@@ -2963,7 +2963,11 @@ def apply_results(ctx: Ctx, results: dict) -> None:
         rec = ctx.run(rid)
         bump_attempt(rec)
         bump_stage_attempt(rec)
-        rec["started"] = rec["started"] or utcnow()
+        # `started` is the agent launch time recorded by _execute_attempt_raw,
+        # NOT the moment apply_results runs after the agent, audit and postchecks
+        # have already finished (F15).
+        rec["started"] = (rec.get("started") or res.get("started")
+                          or rec.get("last_attempt_started") or utcnow())
         rec["last_duration"] = round(res.get("dur") or 0.0, 1)
         if res.get("error") or res.get("rc") not in (0,):
             # A fresh failed attempt supersedes an earlier tolerated result:
@@ -5077,7 +5081,41 @@ def _repair_plan_pair_spans(pre_n: str, cur_n: str, opcodes, wrong: str,
     return spans
 
 
-def _repair_location_regions(text: str, location, norm_text: str = None):
+_LOCATION_FILE_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_.\-])(?:[A-Za-z0-9_.\-]+/)*[A-Za-z0-9_][A-Za-z0-9_.\-]*"
+    r"\.(?:tex|md|docx|doc|pdf|py|json|csv|txt|bib|rtf|html|htm|xml|yaml|yml|"
+    r"js|ts|png|jpg|jpeg|svg|xlsx|zip|gz|tgz|tar|bbl|aux|log|swp|sh|ipynb|"
+    r"r|c|h|cpp|hpp|java|sql|toml|ini|cfg|conf)(?![A-Za-z0-9])", re.I)
+
+
+def _foreign_line_locator(loc: str, line_start: int, rel=None, pre_rel=None) -> bool:
+    """Whether a `line N` mention belongs to a DIFFERENT file than the target.
+
+    A repair row's `location` is free prose, and bookkeeping rows often name a
+    line in the document they describe ("DIFF_LEDGER.md row for main.tex line
+    114, cell ..."). Treating that number as a line of the target file either
+    fails to resolve (valid row rejected) or authorizes an unrelated line.
+    The nearest file-like token before the number decides: if it names another
+    document (or another path), the line mention is not a target-file locator.
+    """
+    if rel is None:
+        return False
+    chunk = re.split(r"[,;\n]", loc[:line_start])[-1]
+    tokens = _LOCATION_FILE_TOKEN_RE.findall(chunk)
+    if not tokens:
+        return False
+    nearest = tokens[-1].replace("\\", "/")
+    targets = {str(rel or "").replace("\\", "/"), str(pre_rel or "").replace("\\", "/")}
+    targets = {t for t in targets if t}
+    names = {Path(t).name.lower() for t in targets}
+    if "/" in nearest:
+        return not any(nearest == t or nearest.endswith("/" + t)
+                       or t.endswith("/" + nearest) for t in targets)
+    return nearest.lower() not in names
+
+
+def _repair_location_regions(text: str, location, norm_text: str = None,
+                             rel: str = None, pre_rel: str = None):
     """Text regions a plan row's free-text `location` names, best effort.
 
     The plan contract spells `location` as prose ("Results, paragraph 3") or a
@@ -5086,6 +5124,9 @@ def _repair_location_regions(text: str, location, norm_text: str = None):
     plan spans use). An explicit `line N` maps to that line and an explicit
     `paragraph N`/`para N` maps to the Nth non-empty line of the named section,
     so a plan at "Results, paragraph 2" is not discharged by editing paragraph 1.
+    A line mention attached to ANOTHER file name in the location prose is
+    ignored (it is not a locator for the target file; the wrong/correct quote
+    binds the row).
 
     Returns `[]` when the location carries no usable locator, and `None` when an
     explicit line/paragraph qualifier cannot be resolved. The caller fails
@@ -5116,9 +5157,16 @@ def _repair_location_regions(text: str, location, norm_text: str = None):
             return None
         return (start, end)
 
-    m = re.search(r"(?i)(?<![A-Za-z0-9])(?:line|ln|l)\.?\s*(\d+)\b", loc)
+    m = None
+    for candidate in re.finditer(
+            r"(?i)(?<![A-Za-z0-9])(?:line|ln|l)\.?\s*(\d+)\b", loc):
+        if not _foreign_line_locator(loc, candidate.start(), rel, pre_rel):
+            m = candidate
+            break
     if m is None:
-        m = re.search(r":(\d+)$", loc)
+        tail = re.search(r":(\d+)$", loc)
+        if tail is not None and not _foreign_line_locator(loc, tail.start(), rel, pre_rel):
+            m = tail
     if m is not None:
         if "\n" not in text:
             # An explicit line locator cannot be resolved in a newline-free
@@ -5262,7 +5310,8 @@ def _repair_plan_pairs_cover(pre: Path, cur: Path, rel: str, rows: list,
         if not spans:
             return True
         if len(_repair_occurrences(pre_n, wrong)) > 1:
-            regions = _repair_location_regions(pre_text, location, norm_text=pre_n)
+            regions = _repair_location_regions(pre_text, location, norm_text=pre_n,
+                                               rel=rel, pre_rel=pre_rel)
             if regions is None or (regions and not any(
                     r0 <= p < r1 for p, _p_end, _q in spans for r0, r1 in regions)):
                 return True
@@ -5448,7 +5497,7 @@ def _repair_addition_at_location(rel: str, text, correct: str, location) -> bool
     norm_correct = _repair_text_norm(rel, correct)
     if norm_correct not in norm_text:
         return False
-    regions = _repair_location_regions(text, location, norm_text=norm_text)
+    regions = _repair_location_regions(text, location, norm_text=norm_text, rel=rel)
     if regions is None:
         # An explicit line/paragraph/page qualifier that cannot be resolved is
         # not proof that the addition is already present; do not drop the row.

@@ -2824,6 +2824,33 @@ def docx_document_role(name, manuscript_names=()) -> str:
     return "main"
 
 
+_DECLARED_ROLE_TEMPLATE = {
+    "main_manuscript": "main",
+    "cover_letter": "cover",
+    "supplementary_information": "supp",
+    "supplementary_file": "supp",
+}
+
+
+def package_document_role(name, manuscript_names=()) -> str:
+    """The submission role for template/cap decisions, honoring declarations.
+
+    The run's declared `documents[].role` map outranks every name heuristic
+    (p30): a declared main manuscript named `supplement.docx` must still get
+    the MAIN template, and a declared supplementary `SI.tex` the SUPPLEMENTARY
+    template/caps (F34/F35).
+    """
+    try:
+        declared = declared_document_role(Path(str(name or "")).name)
+    except NameError:
+        declared = ()
+    if declared:
+        mapped = _DECLARED_ROLE_TEMPLATE.get(declared[0])
+        if mapped:
+            return mapped
+    return docx_document_role(name, manuscript_names)
+
+
 def _profile_for_template_names(venue_id, root=None, profiles_dir=None):
     """The venue profile used to derive template-role names, or None."""
     vid = _validated_artifact_venue_id(venue_id, "the template-role profile")
@@ -3862,7 +3889,7 @@ def scan_template_conformance(sources: list, requirements: dict,
             # section, required statement or architecture order (F73). It stays
             # in `docx_paths` so the style block can measure it against the
             # venue's COVER template (and only that one).
-            role = docx_document_role(p.name, manuscript_names)
+            role = package_document_role(p.name, manuscript_names)
             if ext in LENGTH_DOCX_EXTS:
                 pairs = _docx_paragraphs_with_styles(p)
                 if pairs is None:
@@ -3961,7 +3988,7 @@ def scan_template_conformance(sources: list, requirements: dict,
     # declaring document only when no main-role document declares one.
     if tex_classes:
         mains = [doc for doc in tex_classes
-                 if docx_document_role(Path(doc).name, manuscript_names) == "main"]
+                 if package_document_role(Path(doc).name, manuscript_names) == "main"]
         have_class = tex_classes[(mains or list(tex_classes))[0]]
     blob = "\n".join(texts)
     low = blob.lower()
@@ -4016,7 +4043,7 @@ def scan_template_conformance(sources: list, requirements: dict,
     label_rows = []
     caption_groups = {}
     for doc, is_table, number in caption_rows:
-        role = docx_document_role(Path(doc).name, manuscript_names)
+        role = package_document_role(Path(doc).name, manuscript_names)
         group = "main" if role == "main" else doc
         caption_groups.setdefault((group, is_table), []).append(number)
     for (group, is_table), nums in sorted(caption_groups.items()):
@@ -4062,7 +4089,7 @@ def scan_template_conformance(sources: list, requirements: dict,
                         f"not be checked")
         if main_ids or supp_ids or cover_ids:
             for doc, path in sorted(docx_paths.items()):
-                role = docx_document_role(doc, manuscript_names)
+                role = package_document_role(doc, manuscript_names)
                 if role == "cover":
                     if word_template_cover is None:
                         continue        # no cover-letter template: not a gap

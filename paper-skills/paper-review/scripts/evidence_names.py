@@ -38,7 +38,12 @@ def _under_content_dir(parts: list) -> bool:
 def _evidence_after_submission_dir(parts: list) -> bool:
     """True when a documented SUBMISSION_DIR is immediately followed by evidence."""
     for i, part in enumerate(parts[:-2]):
-        if part.lower() in _SUBMISSION_DIR_NAMES and _is_evidence_part(parts[i + 1]):
+        if part.lower() not in _SUBMISSION_DIR_NAMES:
+            continue
+        # A blinded judge view keeps evidence under `evidence/<area>/`.
+        if (_is_evidence_part(parts[i + 1])
+                or (i + 2 < len(parts) and parts[i + 1].lower() == "evidence"
+                    and _is_evidence_part(parts[i + 2]))):
             # The submission directory must sit at the package boundary: a
             # `base/` nested under `supp/` is content, not the documented
             # `./base` (F13).
@@ -102,6 +107,15 @@ def _is_evidence_part(part: str) -> bool:
 def is_evidence(path, feedback, reply, *, science_compounds=_SCIENCE_ROLE_COMPOUND_RE):
     """Apply shared path rules, then the scanner's feedback and reply vocabulary."""
     parts = str(path).replace("\\", "/").split("/")
+    # A blinded judge view relocates every evidence area under the stable
+    # `evidence/<area>/...` root; treat that view root like the top-level area
+    # (a genuinely nested `supp/evidence/raw-data/` is still submission content
+    # because its first component is not the view root).
+    if len(parts) > 2 and parts[0].lower() == "evidence" and _is_evidence_part(parts[1]):
+        return True
+    if (len(parts) > 3 and parts[0].lower() in _SUBMISSION_DIR_NAMES
+            and parts[1].lower() == "evidence" and _is_evidence_part(parts[2])):
+        return True
     # `raw-data/` is an evidence area only at the TOP level: `supp/raw-data/`
     # is ordinary submission content (F09). The same top-level-only rule now
     # covers the feedback areas too, so the converter and the extractors agree

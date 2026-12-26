@@ -2971,7 +2971,7 @@ def postcheck_judge(ctx: Ctx, rec: dict):
     # a failure: the panel's validity must not depend on an agent's file naming.
     cl_scan_ok = False
     try:
-        ev = code_side_evidence(ctx, sb / "target", f"{rec['id']}:judge")
+        ev = judge_target_code_evidence(ctx, rec, sb / "target")
         # `code_side_evidence` CATCHES its own scan exception and returns
         # {"format": {"error": ...}}; the old code then found no rows and
         # certified FMT-CL1 (F10). Treat the recorded error as a failed scan.

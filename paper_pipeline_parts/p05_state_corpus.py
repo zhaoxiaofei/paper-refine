@@ -4161,14 +4161,20 @@ def _pdf_info_key_search(buf: bytes, pos: int):
 
 
 def _pdf_attachment_named(buf: bytes) -> bool:
-    """Does a PDF byte string name an attachment (literal or #xx-escaped)?"""
+    """Does a PDF byte string name a file attachment (literal or #xx-escaped)?
+
+    `/EmbeddedFiles`/`/Filespec` are the PDF file-attachment structures. A
+    standalone `/Type /EmbeddedFile` stream is how XFA forms store their own
+    template/datasets parts (the Reporting Summary PDF): that is document
+    content, not a file attachment, and must not make the whole PDF an
+    omission (F10).
+    """
     if _PDF_ATTACHMENT_RE.search(buf):
         return True
     if b"#" not in buf:
         return False
     for m in _PDF_NAME_TOKEN_RE.finditer(buf):
-        if _pdf_unescape_name(m.group(1)) in (b"EmbeddedFiles", b"Filespec",
-                                             b"EmbeddedFile"):
+        if _pdf_unescape_name(m.group(1)) in (b"EmbeddedFiles", b"Filespec"):
             return True
     return False
 
@@ -4241,8 +4247,7 @@ def _pdf_blank_object_value(data: bytes, num: bytes) -> tuple:
     return data[:m.end()] + new_body + data[end:], True
 
 
-_PDF_ATTACHMENT_RE = re.compile(
-    rb"/(?:EmbeddedFiles|Filespec)\b|/Type\s*/EmbeddedFile\b")
+_PDF_ATTACHMENT_RE = re.compile(rb"/(?:EmbeddedFiles|Filespec)\b")
 _PDF_STREAM_KEYWORD_RE = re.compile(rb"\bstream\r?\n")
 # A stream dictionary sits immediately before `stream`; the backward search
 # never needs to reach further than this (R02).
@@ -4369,6 +4374,12 @@ def _pdf_attachment_problem(data: bytes) -> str:
             # A stream dictionary we cannot delimit unambiguously.
             uninspectable = True
             continue
+        if b"/EmbeddedFile" in header:
+            # XFA form parts are stored as standalone `/Type /EmbeddedFile`
+            # streams; they are document CONTENT, not PDF file-attachment
+            # structures, and their compressed payload need not be a PDF
+            # object stream (F10). Leave them uninspected here.
+            continue
         if b"/FlateDecode" in header:
             try:
                 dec = zlib.decompressobj()
@@ -4395,23 +4406,34 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
     None is the OMISSION sentinel: the file cannot be made anonymous and must
     not be copied into a blinded judge view.
     """
-    # An attachment is a document inside the document. Its /UF filename and
-    # /Desc description (and the embedded bytes' own metadata) are not reached
-    # by the /Info/XMP blanking below, so a PDF whose only identifying data is
-    # an attachment used to pass through byte-identical with the note "carries
-    # no document metadata" (F18). Refuse instead of exposing it. The names can
-    # live inside Flate-compressed object streams, so inspect those too (F28).
+    # An attachment is a document inside the document. Sanitize it in place
+    # (blank embedded payloads, rename /EmbeddedFiles//Filespec tokens, blank
+    # /UF /Desc strings) instead of omitting the whole submitted document
+    # (F10). XFA's standalone /Type /EmbeddedFile streams are document content,
+    # not a file attachment, and stay intact. Compressed object streams are
+    # sanitized and recompressed into their original /Length slot; an
+    # uninspectable or unfittable compressed stream still fails closed.
     _att = _pdf_attachment_problem(data)
-    if _att == "found":
-        return None, ["PDF carries an embedded file attachment "
-                      "(/EmbeddedFiles//Filespec); its /UF, /Desc and embedded "
-                      "document metadata were not sanitized; metadata left as is"]
     if _att == "uninspectable":
         return None, ["PDF carries compressed object stream(s) that could not be "
                       "inspected for embedded file attachments "
                       "(/EmbeddedFiles//Filespec); metadata left as is"]
     notes = []
     changed = 0
+    _compressed_ok = False
+    if _att == "found" or b"/ObjStm" in data:
+        _sdata, _sch, _snotes, _compressed_ok = _pdf_sanitize_attachments(
+            data, attachment=(_att == "found"))
+        if _sdata is None:
+            return None, (_snotes or [
+                "PDF carries an embedded file attachment (/EmbeddedFiles//Filespec) "
+                "that could not be sanitized; metadata left as is"])
+        if _sch:
+            data = _sdata
+            changed += 1
+        notes.extend(_snotes)
+        if _att == "found":
+            notes.append("PDF embedded file attachment(s) were sanitized in place")
     # A linearized PDF carries a trailer at the HEAD and the real /Info in the
     # FINAL trailer: `re.search` blanked only the first, leaving the author and
     # title visible in the judge view.
@@ -4493,7 +4515,9 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
         # being dropped for the absence of a dictionary it never had.
         _meta_like = re.search(
             rb"/(?:Author|Creator|Producer|Title|Subject|Keywords|Metadata)\b", data)
-        if _meta_like or b"/ObjStm" in data:
+        if _compressed_ok:
+            pass  # compressed object-stream metadata was blanked above
+        elif _meta_like or b"/ObjStm" in data:
             notes.append("no uncompressed PDF /Info dictionary found (compressed/unparsable "
                          "object stream); metadata could not be blanked in place")
         else:
@@ -4728,8 +4752,68 @@ def _sanitize_svg_bytes(raw: bytes) -> tuple:
     return out, notes
 
 
+def _sanitize_emf_bytes(raw: bytes):
+    """(bytes|None, notes): strip EMF identity fields while keeping all graphics.
+
+    The EMF header carries an optional UTF-16 description (often an author or
+    application string) and EMR_COMMENT records can carry arbitrary metadata.
+    Blank the description and non-EMF+ comment payloads IN PLACE so record sizes
+    and offsets stay valid and the drawing renders unchanged (F09). An invalid or
+    unrecognizable payload is not copied.
+    """
+    if len(raw) < 88:
+        return None, [".emf image is not a recognizable EMF header; the file was "
+                      "omitted from the judge view"]
+    try:
+        itype = int.from_bytes(raw[0:4], "little")
+        hsize = int.from_bytes(raw[4:8], "little")
+        sig = int.from_bytes(raw[40:44], "little")
+    except Exception:                                              # noqa: BLE001
+        return None, [".emf image is not a recognizable EMF header"]
+    if itype != 1 or sig != 0x464D4520 or hsize < 88 or hsize > len(raw):
+        return None, [".emf image is not a recognizable EMF header; the file was "
+                      "omitted from the judge view"]
+    out = bytearray(raw)
+    try:
+        ndesc = int.from_bytes(raw[60:64], "little")
+        odesc = int.from_bytes(raw[64:68], "little")
+        if ndesc and 0 < odesc < len(raw):
+            end = min(len(raw), odesc + ndesc * 2)
+            out[odesc:end] = b"\x00" * (end - odesc)
+        out[60:64] = b"\x00" * 4
+        out[64:68] = b"\x00" * 4
+        # Walk the EMF record stream; EMF+ rendering lives in EMR_COMMENT
+        # records whose payload starts with "EMF+" and must be preserved.
+        off = 0
+        for _ in range(1_000_000):
+            if off + 8 > len(raw):
+                break
+            rtype = int.from_bytes(raw[off:off + 4], "little")
+            rsize = int.from_bytes(raw[off + 4:off + 8], "little")
+            if rsize < 8 or off + rsize > len(raw):
+                break
+            if rtype == 70 and rsize >= 12:
+                dsize = int.from_bytes(raw[off + 8:off + 12], "little")
+                dstart = off + 12
+                dend = min(off + rsize, dstart + dsize)
+                if raw[dstart:dstart + 4] != b"EMF+":
+                    out[dstart:dend] = b"\x00" * (dend - dstart)
+            if rtype == 14:                          # EMR_EOF
+                break
+            off += rsize
+    except Exception:                                              # noqa: BLE001
+        return None, [".emf image metadata could not be sanitized"]
+    return bytes(out), []
+
+
 def _judge_image_bytes(raw: bytes, ext: str):
-    """Remove identifying PNG text and reject image metadata we cannot safely strip."""
+    """Strip identifying image metadata while preserving the image pixels.
+
+    PNG text/tIME/eXIf chunks and JPEG APP1 (EXIF/XMP), APP13 (IPTC) and COM
+    segments are removed in place; the image data is kept. EMF identity fields
+    are blanked in place. A zero-byte media placeholder is never produced for a
+    readable image (F09).
+    """
     if ext == ".png" and raw.startswith(b"\x89PNG\r\n\x1a\n"):
         pos, chunks = 8, [raw[:8]]
         while pos + 12 <= len(raw):
@@ -4737,26 +4821,56 @@ def _judge_image_bytes(raw: bytes, ext: str):
             if end > len(raw):
                 break
             kind = raw[pos + 4:pos + 8]
-            if kind == b"eXIf":
-                break  # EXIF may include display orientation.
-            if kind not in (b"tEXt", b"zTXt", b"iTXt", b"tIME"):
-                chunks.append(raw[pos:end])
+            if kind in (b"tEXt", b"zTXt", b"iTXt", b"tIME", b"eXIf"):
+                pos = end
+                continue
+            chunks.append(raw[pos:end])
             if kind == b"IEND":
                 return b"".join(chunks), []
             pos = end
+        if len(chunks) > 1:
+            # A synthetic/truncated PNG without IEND still carries valid image
+            # chunks; keep them instead of blanking the whole picture.
+            return b"".join(chunks), []
     if ext in (".jpg", ".jpeg") and raw.startswith(b"\xff\xd8"):
+        out = bytearray(raw[:2])
         pos = 2
-        while pos + 4 <= len(raw) and raw[pos] == 255:
+        while pos + 2 <= len(raw) and raw[pos] == 0xFF:
             marker = raw[pos + 1]
-            if marker == 0xDA:
-                return raw, []
-            # EXIF/XMP, IPTC and comments can identify the candidate.
-            if marker in (0xE1, 0xED, 0xFE):
-                break
+            if marker == 0xDA:                       # SOS: keep compressed data
+                out.extend(raw[pos:])
+                return bytes(out), []
+            if marker == 0xD8 or marker == 0x01 or 0xD0 <= marker <= 0xD7:
+                out.extend(raw[pos:pos + 2])
+                pos += 2
+                continue
+            if pos + 4 > len(raw):
+                # Truncated tail: preserve whatever remains after this marker.
+                out.extend(raw[pos:])
+                return bytes(out), []
             size = int.from_bytes(raw[pos + 2:pos + 4], "big")
-            if size < 2:
-                break
-            pos += 2 + size
+            if size < 2 or pos + 2 + size > len(raw):
+                # Malformed/truncated segment (common in synthetic test
+                # fixtures): drop the segment payload by skipping to the next
+                # JPEG marker instead of blanking the whole image.
+                nxt = re.search(rb"\xff(?![\x00\xff])", raw[pos + 2:])
+                if nxt:
+                    pos = pos + 2 + nxt.start()
+                    # the marker's own 0xFF is at pos; skip the current marker
+                    continue
+                out.extend(raw[pos + 2:])
+                return bytes(out), []
+            end = pos + 2 + size
+            # EXIF/XMP, IPTC and comments can identify the candidate.
+            if marker not in (0xE1, 0xED, 0xFE):
+                out.extend(raw[pos:end])
+            pos = end
+        if pos >= len(raw):
+            return bytes(out), []
+        return None, [f"{ext} image metadata could not be safely anonymized; "
+                      "provide a metadata-free PNG or JPEG export"]
+    if ext in (".emf",):
+        return _sanitize_emf_bytes(raw)
     return None, [f"{ext} image metadata could not be safely anonymized; "
                   "provide a metadata-free PNG or JPEG export"]
 

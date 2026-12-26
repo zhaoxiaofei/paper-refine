@@ -105,6 +105,12 @@ def is_non_manuscript(name: str) -> bool:
 # The OOXML marker parser accepts an en/em dash as a range separator; an em
 # dash citation was invisible to this sweep and fabricated orphan rows.
 NUM_CIT_RE = re.compile(r"\[(\d{1,4}(?:\s*[,;–—-]\s*\d{1,4})*)\]")
+# A bracketed ISO-like date (`[2026-10]`, `[2026-1]`, `[2026-10-13]`) is not a
+# numeric citation cluster; NUM_CIT_RE matches its digits and parse_nums used to
+# turn it into a phantom [10, 2026] range (F16). Same date shape the
+# parenthetical scan rejects.
+BRACKET_DATE_BODY_RE = re.compile(
+    r"^\d{4}\s*[–—-]\s*\d{1,2}(?:\s*[–—-]\s*\d{1,2})?$")
 # Frontiers and several other journals use parenthetical numeric citations:
 # `(1)`, `(1,2)`, `(1–3)`, `(1;2)`. Only a purely numeric/range body matches, so
 # author-year call-outs and prose parentheses are untouched (F15). A numeric
@@ -379,6 +385,8 @@ def ay_callout(m):
 
 
 def parse_nums(inner):
+    if BRACKET_DATE_BODY_RE.match(str(inner or "").strip()):
+        return []
     nums = []
     for part in re.split(r"[,;]", inner):
         part = part.strip()
@@ -718,6 +726,9 @@ def main():
                 before = scan_raw[:m.start()].rstrip()
                 suspect = bool(SUSPECT_PRECEDERS.search(before))
                 inner = m.group(1)
+                if BRACKET_DATE_BODY_RE.match(inner.strip()):
+                    # A bracketed date is not a numeric citation cluster (F16).
+                    continue
                 # An interval SHAPE after a measurement word ("in the interval
                 # [2, 5]", "CI [1.2-3.4]") is a measurement interval, not a
                 # call-out: counting it fabricated order violations and orphan

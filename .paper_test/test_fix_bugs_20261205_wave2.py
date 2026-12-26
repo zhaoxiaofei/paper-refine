@@ -179,8 +179,10 @@ def c090():
          (7, b"<< /Typ#65 /EmbeddedFile /UF (manuscript.docx) >>")],
         b"<< /Root 1 0 R /Info 3 0 R /ID [<AA><AA>] >>")
     out2, notes2 = pp._sanitize_pdf_bytes(att)
-    check("C090 an escaped /EmbeddedFiles attachment is detected and omitted",
-          out2 is None and any("embedded file attachment" in n for n in notes2), str(notes2))
+    check("C090 an escaped /EmbeddedFiles attachment is detected and sanitized",
+          out2 is not None and b"manuscript.docx" not in out2
+          and pp._pdf_attachment_problem(out2) == ""
+          and not pp._judge_view_omission(notes2), str(notes2))
 
 
 # ---------------------------------------------------------------------------

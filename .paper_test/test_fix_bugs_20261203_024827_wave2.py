@@ -191,28 +191,31 @@ def test_f12_f16_f18_judge_view_metadata():
         media = z.read("word/media/photo.jpg")
         clean = z.read("word/media/clean.png")
         embedded = z.read("word/embeddings/embedded.pdf")
-    check("F16 an EXIF-bearing embedded image is removed from the judge view",
-          b"EXIF-AUTHOR-ALICE" not in media and media == b"", repr(media[:60]))
+    check("F16 an EXIF-bearing embedded image is sanitized in place, not zeroed",
+          b"EXIF-AUTHOR-ALICE" not in media and media.startswith(b"\xff\xd8")
+          and len(media) > 2, repr(media[:60]))
     check("F16 an embedded PDF's author metadata is blanked",
           b"Alice" not in embedded, repr(embedded[:120]))
     check("F16 a metadata-free embedded image is preserved",
           clean.startswith(b"\x89PNG") and b"IHDR" in clean, repr(clean[:20]))
-    check("F16 the blanked embedded parts are named as gaps",
-          any("blanked in the judge view" in n for n in notes), str(notes))
+    check("F16/F09 no embedded image is blanked to zero bytes",
+          media != b"" and embedded != b"" and clean != b"" and not any(
+              "blanked in the judge view" in n for n in notes), str(notes))
 
     attachment = (b"%PDF-1.4\n/EmbeddedFiles 1 0 R\n1 0 obj\n"
                   b"<< /Type /Filespec /UF (secret.docx) /Desc (Alice private) >>\n"
                   b"endobj\n%%EOF")
     safe, safe_notes = pp._sanitize_pdf_bytes(attachment)
-    check("F18 a PDF /EmbeddedFiles attachment is an OMISSION with a named gap",
-          safe is None and pp._judge_view_omission(safe_notes)
-          and any("embedded file attachment" in n for n in safe_notes), str(safe_notes))
+    check("F18 a PDF /EmbeddedFiles attachment is sanitized in place",
+          safe is not None and not pp._judge_view_omission(safe_notes)
+          and b"secret.docx" not in safe and b"Alice private" not in safe
+          and pp._pdf_attachment_problem(safe) == "", str(safe_notes))
     att_file = d / "attachment.pdf"
     att_file.write_bytes(attachment)
     _fm, survivors, omitted = pp._view_plan([("attachment.pdf", att_file)], 1, "a1", "seed")
-    check("F18 the attachment PDF does not survive into the view",
-          "attachment.pdf" in omitted and all(rel != "attachment.pdf"
-                                              for rel, _ in survivors))
+    check("F18/F10 the sanitized attachment PDF survives into the view",
+          "attachment.pdf" not in omitted and any(rel == "attachment.pdf"
+                                                   for rel, _ in survivors))
 
 
 # ---------------------------------------------------------------- F14

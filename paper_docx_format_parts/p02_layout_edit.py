@@ -572,8 +572,9 @@ def strip_reference_sentences(src: Path, out: Path, finder, fact_test=None) -> d
             hit_field = False
             if span is not None:
                 lo, hi = span
+                _masked_frag = _mask_noncontent(frag)
                 for m in re.finditer(r"<w:fldChar\b[^>]*/>|<w:instrText\b[^>]*>.*?</w:instrText>"
-                                     r"|<w:fldSimple\b[^>]*>.*?</w:fldSimple>", frag, re.S):
+                                     r"|<w:fldSimple\b[^>]*>.*?</w:fldSimple>", _masked_frag, re.S):
                     if m.start() < hi and lo < m.end():
                         hit_field = True
                         break
@@ -673,7 +674,8 @@ def strip_reference_sentences(src: Path, out: Path, finder, fact_test=None) -> d
 
 def parts_has_field(frag: str) -> bool:
     """True when a paragraph fragment carries any complex/simple field."""
-    return bool(re.search(r"<w:fldChar\b|<w:instrText\b|<w:fldSimple\b", frag or ""))
+    return bool(re.search(r"<w:fldChar\b|<w:instrText\b|<w:fldSimple\b",
+                          _mask_noncontent(str(frag or ""))))
 
 
 # A relationship TARGET that names a path on somebody's own machine: a `file:`
@@ -2624,15 +2626,16 @@ def stray_empty_paragraph_groups(paras: list, policy: dict, xml: str = None) -> 
     """
     prescribed = prescribed_empty_indices(paras, policy)
     texts = [text_of(p[2]).strip() for p in paras]
+    scans = [_revision_scan_text(p[2]) for p in paras]
     enclosed = _table_paragraph_indices(xml, paras) | _text_box_paragraph_indices(xml, paras)
     is_empty = [not texts[i] and i not in enclosed
                 and not has_drawing(paras[i][2])
                 and not has_field(paras[i][2])                # a field run is content
                 and not has_anchor(paras[i][2])                # footnote/comment/bookmark
                 and not has_math(paras[i][2])                  # an equation is content
-                and not REVISION_CONTENT_RE.search(paras[i][2])  # a tracked change is content
-                and not PAGEBREAK_RE.search(paras[i][2])       # FMT-S1 owns breaks
-                and "<w:sectPr" not in paras[i][2]             # a section break is layout
+                and not REVISION_CONTENT_RE.search(scans[i])   # a tracked change is content
+                and not PAGEBREAK_RE.search(scans[i])          # FMT-S1 owns breaks
+                and "<w:sectPr" not in scans[i]                # a section break is layout
                 for i in range(len(paras))]
 
     def heading_adjacent(i: int) -> bool:
