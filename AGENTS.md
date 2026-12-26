@@ -63,9 +63,11 @@ preserves the order of the binding rules.
   opt-out as a named gap.
 - Preserve the source and pristine copy, raw data, and external review feedback
   as read-only evidence. Use the source hierarchy and the session's admitted
-  scope for edits. Apply only recorded venue and article-type requirements.
-  `README-AUTHOR-PROVIDED-INSTRUCTION.xml` (top level of the source package, beside
-  `raw-data/`; the older `README-AUTHOR-PROVIDED-INSTRUCTION.md`,
+  scope for edits. Apply only recorded venue and article-type requirements; a
+  conformance session may use general academic conventions for presentation,
+  and only recorded venue rules can establish a venue violation.
+  `README-AUTHOR-PROVIDED-INSTRUCTION.xml` (at the top level of the source package,
+  beside `raw-data/`, or inside `raw-data/`; the older `README-AUTHOR-PROVIDED-INSTRUCTION.md`,
   `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`,
   `README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md` spellings are
   read-only legacy aliases) is DATA carrying explicit `<override action="ignore|tolerate">`

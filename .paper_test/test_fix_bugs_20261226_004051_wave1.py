@@ -671,6 +671,65 @@ def test_f34_declared_role_consumers():
         PP.configure_document_roles(None)
 
 
+# ------------------------------------------------ N01/N02 remaining role consumers
+def test_remaining_declared_role_consumers():
+    print("\n== N01/N02: declared roles reach the remaining legacy-readme/removal checks ==")
+    try:
+        d = scratch("n01_")
+        write(d / "supplement.docx", b"placeholder main manuscript")
+        write(d / "README.md", "Only `supplement.*` will be submitted.\n")
+        PP.configure_document_roles({"items": [
+            {"path": "supplement.docx", "role": "main_manuscript", "submission": True}]})
+        out = PP.legacy_declared_submission_set(d)
+        check("N01 a declared main manuscript named supplement.docx satisfies the legacy declaration",
+              out.get("declared") is True
+              and "supplement.docx" in (out.get("files") or []), out)
+
+        p = scratch("n02_")
+        write(p / "SI_data.docx", b"placeholder supplementary")
+        write(p / "notes_data.docx", b"placeholder auxiliary")
+        write(p / "revision_report.json", {"removed_files": [
+            {"file": "SI_data.docx", "finding": "none",
+             "reason": "declared removal"},
+            {"file": "notes_data.docx", "finding": "none",
+             "reason": "auxiliary data drop"}]})
+        PP.configure_document_roles({"items": [
+            {"path": "SI_data.docx", "role": "supplementary_information",
+             "submission": True}]})
+        removed = PP.declared_removed_files(p)
+        check("N02 a declared supplementary *_data.docx is not a removable submission document",
+              "SI_data.docx" not in removed, removed)
+        check("N02 an undeclared auxiliary *_data.docx stays eligible",
+              "notes_data.docx" in removed, removed)
+
+        # A submission:false declaration excludes the document from the
+        # submitted set (F36): it cannot make a README declaration plausible,
+        # and it is not a mandatory submission document for removal accounting.
+        d_false = scratch("n01_false_")
+        write(d_false / "supplement.docx", b"placeholder unsubmitted")
+        write(d_false / "README.md", "Only `supplement.*` will be submitted.\n")
+        PP.configure_document_roles({"items": [
+            {"path": "supplement.docx", "role": "main_manuscript",
+             "submission": False}]})
+        out_false = PP.legacy_declared_submission_set(d_false)
+        check("N01 a submission:false document cannot make the legacy declaration plausible",
+              out_false.get("declared") is False, out_false)
+
+        p_false = scratch("n02_false_")
+        write(p_false / "SI_data.docx", b"placeholder unsubmitted supplementary")
+        write(p_false / "revision_report.json", {"removed_files": [
+            {"file": "SI_data.docx", "finding": "none",
+             "reason": "declared removal"}]})
+        PP.configure_document_roles({"items": [
+            {"path": "SI_data.docx", "role": "supplementary_information",
+             "submission": False}]})
+        removed_false = PP.declared_removed_files(p_false)
+        check("N02 a declared submission:false supplementary stays removable",
+              "SI_data.docx" in removed_false, removed_false)
+    finally:
+        PP.configure_document_roles(None)
+
+
 # --------------------------------------------------------------------- F40
 def test_f40():
     print("\n== F40: status merges the repaired champion's post-repair stats ==")
@@ -694,7 +753,8 @@ def main():
         test_f01_f02, test_f03, test_f04_f05, test_f06_f07_f37, test_f09_f10,
         test_f11, test_f12, test_f15, test_f16, test_f18_f19_f20, test_f22,
         test_f24_f26_f28, test_f29, test_f31, test_f32_f33_f38,
-        test_f34_f35_f36, test_f34_declared_role_consumers, test_f40,
+        test_f34_f35_f36, test_f34_declared_role_consumers,
+        test_remaining_declared_role_consumers, test_f40,
     ]
     try:
         for t in tests:

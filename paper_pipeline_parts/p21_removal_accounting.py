@@ -1139,7 +1139,16 @@ def declared_removed_files(package: Path) -> set:
         # figures, data, notes and other non-mandatory auxiliary files stay
         # eligible when the finding/reason justify it (F25).
         _p = Path(rel)
-        _role = docx_document_role(_p.name)
+        # A document the run declares submission:false is not a mandatory
+        # submission document; a justified whole-file removal stays eligible.
+        try:
+            _decl = declared_document_role(_p.name)
+        except NameError:
+            _decl = ()
+        if _decl and _decl[1] is False:
+            out.add(rel)
+            continue
+        _role = package_document_role(_p.name)
         if _p.suffix.lower() in (".docx", ".doc", ".pdf", ".tex", ".ltx",
                                  ".rtf", ".odt", ".md", ".xlsx") \
                 and _role in ("main", "cover", "supp"):

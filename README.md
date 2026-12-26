@@ -749,7 +749,7 @@ next level"; an empty value is simply unset. The levels:
    bookkeeping: excluded from the corpus identity, the judged bytes and the
    archive's manuscript view.
 4. **the author-provided instruction** — `README-AUTHOR-PROVIDED-INSTRUCTION.xml`
-   in the source package root may state `<venue>`, `<journal>` and
+   in the source package root or `raw-data/` may state `<venue>`, `<journal>` and
    `<article-type>`; those are the author's own decision and outrank the model.
    The guideline's text is also the FIRST thing an inference agent reads: a
    field it answers is used verbatim, and only a field it does not answer is the
@@ -995,10 +995,14 @@ session. Verification is independent where the chain defines it: the concern-led
 repair has no separate post-repair audit (its postcheck is the acceptance check),
 and the response repair is verified only when it changed the letter.
 
-**Pre/post pair panels.** An audit whose policy is `on-with-both-judged` and whose artifacts
-can carry a judgeable manuscript/package pair (champion, revision, conform, rewrite, integrate)
-also judges its pre-repair and post-repair bytes head-to-head when both exist. Every other audit
-records a named gap and runs as `on`. The champion audit's panel
+**Pre/post pair panels.** For the revision, conform, rewrite and integrate audits, an audit whose
+policy is `on-with-both-judged` and whose artifacts can carry a judgeable manuscript/package pair
+also judges its pre-repair and post-repair bytes head-to-head when the repair changed the bytes.
+The champion audit performs the pre/post comparison after an accepted byte-changing repair
+whenever it is enabled (`on` or `on-with-both-judged`) and the judged field has at least two
+candidates; `on-with-both-judged` is its default. Audits whose artifacts cannot carry a judgeable
+manuscript/package pair (response, config, feedback, concerns) record a named gap and run as `on`.
+The champion audit's panel
 compares the pre-repair champion with `cr` and can decide the final champion. The revision
 audit's panel compares `a{k}` with `a{k}r`; both are already main-field candidates, so the panel
 is report-only. The rewrite, integrate and conform audits keep the accepted repaired writer
@@ -1400,7 +1404,7 @@ boxes.
 | `repair_verify` | `r<r>_a<k>r_verify` | (linear chain) the plan-scoped verification of `a<k>r`; unresolved rows or blocked work are AUTHOR WARNINGS (`reports/REVISION_VERIFY_WARNINGS.md`) and withhold `a<k>r` from the judge field, while a clean verification admits it; never a loopback; optional (and skipped with the repair when the plan is empty) |
 | `judge` | `judge_t…_j…` | blind pairwise panels over the round's field (the id is an opaque token: it carries no round and no arm); when fewer than two deduplicated candidates remain, no judge wave is planned |
 | `champion_audit` / `champion_repair` | `r<r>_champion_audit` / `r<r>_champion_repair` | in a judged general round with at least two deduplicated candidates, when the champion audit is enabled, after the round selects its champion, an independent audit + ONE bounded repair produces `cr`; the pre-repair champion stays intact. **On by default** (`--champion-audit` defaults to `on-with-both-judged`; `--no-champion-audit` skips it). Author-work blockers are advisory and do not withhold a repaired champion; unresolved repairable residuals or a repair-introduced regression still withhold it |
-| `post_repair_judge` | `judge_t…_j…` | blinded pre/post comparisons. The champion pair uses `--post-repair-judge` judges per side (default: the round's `--judges`) and its winner is the round's final champion; the report-only rewrite/integrate/conform pairs use the round's `--judges` and never change the main field or champion. No pair judge is created when the audit accepted no repair. The report-only rewrite/integrate/conform pairs can still materialize when the main field has fewer than two candidates; the champion pair requires a judged field of at least two and an accepted repair, the revision pair requires both `a{k}` and `a{k}r` in the main field, and concern-scoped/auto-promoted rounds create no pair panel |
+| `post_repair_judge` | `judge_t…_j…` | blinded pre/post comparisons. The champion pair uses `--post-repair-judge` judges per side (default: the round's `--judges`) and its winner is the round's final champion; the report-only rewrite/integrate/conform pairs use the round's `--judges` and never change the main field or champion. No pair judge is created when the audit accepted no repair or the accepted repair changed no bytes. The report-only rewrite/integrate/conform pairs can still materialize when the main field has fewer than two candidates; the champion pair requires a judged field of at least two and an accepted byte-changing repair, the revision pair requires both `a{k}` and `a{k}r` in the main field, and concern-scoped/auto-promoted rounds create no pair panel |
 | `concerns` | `r<r>_concerns` | (major/minor) the scoped reconciliation: one session writes the concern ledger and the only `JF` finding list the revise arm consumes. It sees HUMAN feedback only |
 | `concern_audit` | `r<r>_concern_audit` | **off by default** (`--concerns-audit on` enables the pair; an explicit skip is recorded): an INDEPENDENT session disposes every generated concern — `confirmed`, `defective` (with the exact current value, the replacement and a re-runnable basis) or `dropped` — against the HUMAN feedback and the base. It adds no concern; its observations go to `concern_audit/UNRESOLVED.md` |
 | `concern_repair` | `r<r>_concern_repair` | the ONE repair pass over the ledger + `JF` finding list: it re-validates every audit row (Rule 1B), applies only confirmed corrections/merges/removals, regenerates `SEED_COVERAGE.md` and the finding list, and records `concern_repair/REPAIR_LEDGER.json`. It never edits the manuscript |
@@ -1853,7 +1857,7 @@ manuscript files:
 
 * **`README-AUTHOR-PROVIDED-INSTRUCTION.xml`** — an optional, READ-ONLY XML
   author-policy file at the TOP LEVEL of the source package (the parent of
-  `raw-data/`, which `setup` materializes as `non-revised/`). XML comments are
+  `raw-data/`, which `setup` materializes as `non-revised/`) or inside `raw-data/`. XML comments are
   documentation. The root is `<paper-refine-author-instruction version="1">`.
   Active children are `<venue>`, `<journal>`, `<article-type>`,
   `<override action="ignore|tolerate" target="..."/>`, and one `<instructions>`
@@ -2897,8 +2901,12 @@ the admitted concerns and regressions caused by their edits; they still have
 no general review or competitive judge panel. The generic writer gate records its
 audit and any applicable repair and verification sessions under `write_quality/`, with
 `RESULT.json` and per-session command, prompt digest and transcript metadata.
-The acceptance record is bound to the exact artifact digest; later changes
-invalidate it. Manual/external output and `add-venue --publish-only` cannot
+The acceptance record is bound to the writer's audited artifact. The
+deterministic postcheck transformations that run after the audit (format
+normalization, generation-token renaming, evidence backfill, the non-shippable
+sweep and its own reports) re-seal the receipt against the final package bytes
+while preserving the audit-time digest; later changes to authored bytes or to
+the original writer inputs invalidate it. Manual/external output and `add-venue --publish-only` cannot
 bypass an enabled audit. When the relevant audit is on, supply an agent command
 to perform it; an explicit `off` is recorded as a named gap and publication
 proceeds unaudited.

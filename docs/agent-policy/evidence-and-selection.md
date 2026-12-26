@@ -172,8 +172,8 @@ journal mode is on.
 
 ## Manual overrides (`README-AUTHOR-PROVIDED-INSTRUCTION.xml`)
 
-The top level of the source package (the parent of `raw-data/`) may carry one
-special READ-ONLY XML data file, `README-AUTHOR-PROVIDED-INSTRUCTION.xml`. It is
+The source package (the top level, the parent of `raw-data/`, or inside
+`raw-data/`) may carry one special READ-ONLY XML data file, `README-AUTHOR-PROVIDED-INSTRUCTION.xml`. It is
 the author's submission decision, gate-override and content-policy file. XML
 comments are documentation and never become policy. The root is
 `<paper-refine-author-instruction version="1">`; the active children are

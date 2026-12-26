@@ -1590,7 +1590,15 @@ def _declared_manuscript_documents(files) -> list:
         ext = p.suffix.lower()
         if ext not in MANUSCRIPT_DOC_EXTS:
             continue
-        if docx_document_role(p.name) != "main":
+        # A document explicitly declared submission:false is not part of the
+        # submitted set; it cannot make a README declaration plausible.
+        try:
+            _decl = declared_document_role(p.name)
+        except NameError:
+            _decl = ()
+        if _decl and _decl[1] is False:
+            continue
+        if package_document_role(p.name) != "main":
             continue
         if (is_non_manuscript_rel(str(rel)) or is_bookkeeping_name(p.name)
                 or _is_aux_doc(p.name) or is_non_shippable_name(p.name)

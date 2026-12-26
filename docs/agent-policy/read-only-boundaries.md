@@ -16,6 +16,11 @@ execute bits are preserved. The protected paths are:
   is inert and outside this list. A source's pre-rename `raw_data/` is
   renamed by `setup` inside the root's pristine copy; after setup the area exists only as
   `<root>/non-revised/raw-data/`, and no command or skill resolves the old spelling.
+* The read-only author guideline carried in the pristine copy —
+  `README-AUTHOR-PROVIDED-INSTRUCTION.xml` at the pristine root or in `raw-data/`,
+  together with its documented legacy aliases. Setup creates the default template only when
+  none exists and clears its write bits; a changed, added, symlinked or oversized copy is
+  refused.
 * Enabled evidence areas staged for a session. Where the materializer creates a symlink, it
   points to the canonical store. A staged copy or copy fallback has the same read-only contract.
 * A staged `<sandbox>/feedback/original_submission/` copy (the reviewer-visible manuscript).

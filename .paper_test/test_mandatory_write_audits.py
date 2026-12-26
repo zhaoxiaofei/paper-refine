@@ -436,6 +436,151 @@ class WriteAuditTests(unittest.TestCase):
         (self.output / "manuscript.tracking-original.docx").write_bytes(b"derived copy")
         self.assertEqual(pp.write_quality_problem(self.sb, "response", self.rec), "")
 
+    def test_postcheck_bookkeeping_reports_are_not_writer_inputs(self):
+        self.audit()
+        for name in ("FORMAT_FIX_author.json", "CODE_SCANS_before.json",
+                     "CODE_SCANS_after.json", "PKG2_author.json"):
+            pp.write_json_atomic(self.sb / name, {"ok": True})
+        self.assertEqual(pp.write_quality_problem(self.sb, "response", self.rec), "")
+
+    def test_postcheck_reseal_seals_final_bytes_without_hiding_input_changes(self):
+        (self.output / "submit-a-0xAAAAAAAAAAAA.docx").write_text("old token bytes")
+        self.audit()
+        old = self.rec["write_quality"]["artifact_digest"]
+        # Deterministic postcheck: generation-token rename + changed bytes,
+        # evidence backfill, bookkeeping table and a root report.
+        (self.output / "submit-a-0xAAAAAAAAAAAA.docx").unlink()
+        (self.output / "submit-a-0xBBBBBBBBBBBB.docx").write_text("new token bytes")
+        (self.output / "raw-data").mkdir()
+        (self.output / "raw-data" / "x.tsv").write_text("x\n")
+        (self.output / "MANUAL_TODO.csv").write_text("new table")
+        pp.write_json_atomic(self.sb / "FORMAT_FIX_author.json", {"changes": 1})
+        self.assertIn("stale", pp.write_quality_problem(self.sb, "response", self.rec))
+
+        sb = self.sb
+
+        class Ctx:
+            def sandbox_of(self, rec):
+                return sb
+
+        problem = pp.reseal_write_quality_after_postcheck(Ctx(), self.rec)
+        self.assertEqual(problem, "")
+        self.assertEqual(pp.write_quality_problem(self.sb, "response", self.rec), "")
+        wq = self.rec["write_quality"]
+        self.assertEqual(wq["audit_artifact_digest"], old)
+        self.assertNotEqual(wq["artifact_digest"], old)
+        self.assertTrue(wq.get("postcheck_reseal"))
+        result = json.loads((self.sb / "write_quality" / "RESULT.json").read_text())
+        self.assertTrue(pp._write_receipt_authentic(result, self.sb))
+
+        # A real writer-input change must never be hidden by the re-seal.
+        (self.sb / "PROMPT.md").write_text("changed mandate")
+        problem = pp.reseal_write_quality_after_postcheck(Ctx(), self.rec)
+        self.assertIn("changed writer inputs", problem)
+        self.assertIn("stale", pp.write_quality_problem(self.sb, "response", self.rec))
+
+    def test_postcheck_wires_the_reseal_after_a_writer_handler(self):
+        self.audit()
+        sb = self.sb
+
+        class Ctx:
+            def sandbox_of(self, rec):
+                return sb
+
+            def log(self, *args, **kwargs):
+                pass
+
+        def handler(ctx, rec):
+            (self.output / "letter.md").write_text("changed by the postcheck")
+            return True, [], [], None
+
+        rec = {"id": "author", "kind": "response", "round": 1,
+               "status": "running", "write_quality": self.rec["write_quality"]}
+        with patch.object(pp, "rescue_misplaced_deliverable", return_value=[]), \
+             patch.object(pp, "relocate_stray_signal", return_value=[]), \
+             patch.dict(pp.POSTCHECK_HANDLERS, {"response": handler}), \
+             patch.object(pp, "capture_agent_session_id", return_value=None), \
+             patch.object(pp, "record_attempt"), \
+             patch.object(pp, "freshness_vid", return_value=None):
+            ok = pp.postcheck(Ctx(), rec)
+        self.assertTrue(ok, rec.get("postcheck"))
+        self.assertTrue(rec["write_quality"].get("postcheck_reseal"))
+        self.assertEqual(pp.write_quality_problem(sb, "response", rec), "")
+
+    def test_postcheck_reseal_requires_an_authenticated_receipt(self):
+        self.audit()
+        sb = self.sb
+
+        class Ctx:
+            def sandbox_of(self, rec):
+                return sb
+
+        (self.output / "letter.md").write_text("changed after audit")
+        wq = self.rec["write_quality"]
+        wq.pop(pp._WRITE_RECEIPT_MAC, None)
+        problem = pp.reseal_write_quality_after_postcheck(Ctx(), self.rec)
+        self.assertIn("not authentic", problem)
+        self.assertIsNone(wq.get(pp._WRITE_RECEIPT_MAC))
+        self.assertIn("stale", pp.write_quality_problem(self.sb, "response", self.rec))
+
+    def test_postcheck_refuses_to_reseal_an_artifact_changed_before_it(self):
+        self.audit()
+        sb = self.sb
+
+        class Ctx:
+            def sandbox_of(self, rec):
+                return sb
+
+            def log(self, *args, **kwargs):
+                pass
+
+        def handler(ctx, rec):
+            return True, [], [], None
+
+        (self.output / "letter.md").write_text("changed outside the pipeline postcheck")
+        rec = {"id": "author", "kind": "response", "round": 1,
+               "status": "running", "write_quality": self.rec["write_quality"]}
+        with patch.object(pp, "rescue_misplaced_deliverable", return_value=[]), \
+             patch.object(pp, "relocate_stray_signal", return_value=[]), \
+             patch.dict(pp.POSTCHECK_HANDLERS, {"response": handler}), \
+             patch.object(pp, "capture_agent_session_id", return_value=None), \
+             patch.object(pp, "record_attempt"), \
+             patch.object(pp, "freshness_vid", return_value=None):
+            ok = pp.postcheck(Ctx(), rec)
+        self.assertTrue(ok, rec.get("postcheck"))
+        self.assertTrue(any("changed before the postcheck" in w
+                            for w in (rec.get("postcheck") or {}).get("warnings") or []),
+                        rec.get("postcheck"))
+        self.assertIn("stale", pp.write_quality_problem(self.sb, "response", rec))
+
+    def test_failed_postcheck_still_reseals_its_deterministic_transformation(self):
+        self.audit()
+        sb = self.sb
+
+        class Ctx:
+            def sandbox_of(self, rec):
+                return sb
+
+            def log(self, *args, **kwargs):
+                pass
+
+        def handler(ctx, rec):
+            (self.output / "letter.md").write_text("deterministic postcheck change")
+            return False, ["the postcheck rejected the attempt"], [], None
+
+        rec = {"id": "author", "kind": "response", "round": 1,
+               "status": "running", "write_quality": self.rec["write_quality"]}
+        with patch.object(pp, "rescue_misplaced_deliverable", return_value=[]), \
+             patch.object(pp, "relocate_stray_signal", return_value=[]), \
+             patch.dict(pp.POSTCHECK_HANDLERS, {"response": handler}), \
+             patch.object(pp, "capture_agent_session_id", return_value=None), \
+             patch.object(pp, "record_attempt"), \
+             patch.object(pp, "freshness_vid", return_value=None):
+            ok = pp.postcheck(Ctx(), rec)
+        self.assertFalse(ok)
+        self.assertTrue(rec["write_quality"].get("postcheck_reseal"))
+        self.assertEqual(pp.write_quality_problem(sb, "response", rec), "")
+
     def test_guideline_conform_preserves_source_content_and_evidence(self):
         source = self.sb / "source"
         (source / "submit-manuscript.md").write_text("Original scientific claim.\n")

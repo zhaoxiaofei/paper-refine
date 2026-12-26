@@ -9647,6 +9647,7 @@ def postcheck(ctx: Ctx, rec: dict, source: str = "postcheck") -> bool:
     # The same rule covers the stage's REQUIRED bookkeeping deliverables (a
     # reviser's `revision_report.json` written into the sandbox root instead of
     # `revised/`): adopt the file the session actually wrote, never author one.
+    reseal_before = postcheck_reseal_baseline(ctx, rec)
     stray_notes = rescue_misplaced_deliverable(ctx, rec) + relocate_stray_signal(ctx, rec)
     handler = POSTCHECK_HANDLERS.get(kind)
     if handler is None:
@@ -9662,6 +9663,7 @@ def postcheck(ctx: Ctx, rec: dict, source: str = "postcheck") -> bool:
             ok, errs, warns = False, [
                 f"postcheck raised {type(e).__name__}: {e} "
                 f"(treated as a failed attempt; the sandbox is rebuilt on retry)"], []
+    warns = list(warns) + postcheck_reseal_warnings(ctx, rec, reseal_before)
     if ok and kind == "response":
         quality_error = write_quality_problem(sb=ctx.sandbox_of(rec), kind=kind, rec=rec)
         if quality_error:

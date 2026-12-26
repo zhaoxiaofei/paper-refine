@@ -224,6 +224,26 @@ def _write_owned_digest(root: Path) -> str:
     return hashlib.sha256(json.dumps(owned, sort_keys=True).encode()).hexdigest()
 
 
+def _write_input_names(sb: Path, output: str) -> set:
+    """Writer-input root entries, excluding pipeline reports and scratch.
+
+    A writer postcheck adds its own reports (`FORMAT_FIX_*`, `CODE_SCANS_*`,
+    `PKG2_*`) to the sandbox root after the audit seals the receipt. They are
+    bookkeeping, not writer inputs, and must not make the provenance stale.
+    """
+    return {p.name for p in sb.iterdir()
+            if p.name not in (WRITE_QUALITY_DIR, output)
+            and not p.name.startswith("_")
+            and not is_bookkeeping_name(p.name)
+            and not is_non_shippable_name(p.name)
+            and not _is_aux_doc(p.name)}
+
+
+def _write_input_digests(sb: Path, output: str) -> dict:
+    return {name: _write_input_digest(sb / name)
+            for name in sorted(_write_input_names(sb, output))}
+
+
 def _write_copy(source: Path, destination: Path) -> None:
     _write_manifest(source)
     shutil.copytree(source, destination)
@@ -1552,11 +1572,9 @@ def _quality_legacy_venue_artifact(sb: Path) -> Path:
 
 
 def _quality_chain_inputs(sb: Path, artifact: Path) -> dict:
-    return {
-        p.name: _write_input_digest(p) for p in sb.iterdir()
-        if p not in (artifact, sb / WRITE_QUALITY_DIR)
-        and not p.name.startswith("_")
-    }
+    # A chain is compared on the real writer inputs; root bookkeeping reports
+    # created by a postcheck are not inputs (same rule as the sealed receipt).
+    return _write_input_digests(sb, artifact.name)
 
 
 def _register_quality_chain(sb: Path, rec: dict, quality: Path, chain: dict) -> None:
@@ -2006,9 +2024,7 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
         elif selected is not None and selected != "verification":
             raise DepsNotMet(f"the audit has no repairable plan for {selected}")
         result.update(status="done", artifact_digest=_write_owned_digest(artifact),
-                      input_digests={p.name: _write_input_digest(p) for p in sb.iterdir()
-                                     if p.name not in (WRITE_QUALITY_DIR, output_rel)
-                                     and not p.name.startswith("_")},
+                      input_digests=_write_input_digests(sb, output_rel),
                       audited_digest=original_digest, checked_at=utcnow())
         if (locals().get("_pair_snapshot") is not None
                 and not result.get("withheld_candidate")):
@@ -2064,19 +2080,183 @@ def write_quality_problem(sb: Path, kind: str, rec: dict = None, output: str = N
         inputs = record.get("input_digests")
         if not isinstance(inputs, dict):
             return "mandatory independent write audit has no input provenance"
-        current_names = {p.name for p in sb.iterdir()
-                         if p.name not in (WRITE_QUALITY_DIR, output)
-                         and not p.name.startswith("_")}
-        if set(inputs) != current_names:
+        current_names = _write_input_names(sb, output)
+        # Records from before the bookkeeping filter may still name a root
+        # report (FORMAT_FIX/CODE_SCANS/PKG2) that a postcheck created. Filter
+        # the stored names by the SAME predicate as the current inventory so a
+        # bookkeeping-only delta does not look like a writer-input change.
+        stored_names = {name for name in inputs
+                        if name not in (WRITE_QUALITY_DIR, output)
+                        and not name.startswith("_")
+                        and not is_bookkeeping_name(name)
+                        and not is_non_shippable_name(name)
+                        and not _is_aux_doc(name)}
+        if stored_names != current_names:
             return "mandatory independent write audit is stale: writer inputs changed"
-        for name, digest in inputs.items():
+        for name in sorted(stored_names):
             if _unsafe_package_rel(name) or "/" in name or "\\" in name:
                 return "invalid independent write audit input path"
-            if digest != _write_input_digest(sb / name):
+            if inputs.get(name) != _write_input_digest(sb / name):
                 return "mandatory independent write audit is stale: writer inputs changed"
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         return "mandatory independent write audit is missing/invalid: " + str(exc)
     return ""
+
+
+def write_quality_artifact_digest(sb: Path, rec: dict):
+    """Current owned digest of a writer's artifact before its postcheck, or None."""
+    kind = str((rec or {}).get("kind") or "")
+    if kind not in WRITE_ARTIFACTS:
+        return None
+    record = rec.get("write_quality")
+    if (not isinstance(record, dict) or record.get("status") != "done"
+            or str(record.get("role") or "") != kind):
+        return None
+    output = str(WRITE_ARTIFACTS.get(kind) or "")
+    if not output or output == ".":
+        return None
+    artifact = sb / output
+    if not artifact.is_dir() or artifact.is_symlink():
+        return None
+    try:
+        return _write_owned_digest(artifact)
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def postcheck_reseal_baseline(ctx, rec: dict):
+    """The writer artifact digest captured before the postcheck handler runs.
+
+    None when this run kind has no audited writer receipt. The entry digest is
+    what lets the re-seal keep an out-of-band artifact edit stale while still
+    accepting the pipeline's own deterministic postcheck transformations.
+    """
+    if str((rec or {}).get("kind") or "") not in WRITE_ARTIFACTS:
+        return None
+    try:
+        sb = Path(ctx.sandbox_of(rec))
+    except (AttributeError, TypeError, OSError):
+        return None
+    return write_quality_artifact_digest(sb, rec)
+
+
+def reseal_write_quality_after_postcheck(ctx, rec: dict, before_digest: str = None) -> str:
+    """Re-seal the audited writer receipt after the deterministic postcheck.
+
+    The independent audit certifies the writer's authored output. The writer
+    postcheck then runs pipeline-owned transformations (format normalization,
+    generation-token rename, evidence backfill, the non-shippable sweep and its
+    own reports). They are not writer edits, so the receipt is re-sealed against
+    the final package bytes while preserving the audit-time digest. A changed
+    real writer input, a missing/extra input, a pending RECHECK, an artifact
+    that already differed when the postcheck started (a change outside the
+    pipeline's transformations), or an unauthenticated receipt is never
+    re-sealed; that leaves the stale gate to reject it at decision time.
+
+    `before_digest` is the artifact digest captured before the postcheck
+    handler ran. When it differs from the receipt's audited digest, the
+    artifact changed before the deterministic transformations could have made
+    it, so the reseal is refused. Callers that invoke this after their own
+    deterministic changes pass no value.
+
+    Returns "" on success/no-op, else a human-readable refusal reason.
+    """
+    kind = str((rec or {}).get("kind") or "")
+    if kind not in WRITE_ARTIFACTS:
+        return ""
+    try:
+        sb = Path(ctx.sandbox_of(rec))
+    except (AttributeError, TypeError, OSError):
+        return ""
+    quality = sb / WRITE_QUALITY_DIR
+    if (quality / "RECHECK").exists():
+        return ""
+    record = rec.get("write_quality")
+    if (not isinstance(record, dict) or record.get("status") != "done"
+            or str(record.get("role") or "") != kind):
+        return ""
+    if not _write_receipt_authentic(record, sb):
+        return "postcheck reseal refused: the audit receipt is not authentic"
+    if (before_digest is not None
+            and str(before_digest) != str(record.get("artifact_digest") or "")):
+        return ("postcheck reseal refused: the writer artifact changed before "
+                "the postcheck")
+    chain = None
+    try:
+        chain = _write_read_json(quality / "CHAIN.json")
+    except (OSError, ValueError):
+        chain = None
+    # The expected output is the run kind's artifact, never the agent-writable
+    # CHAIN.json field: a planted path must not choose what gets hashed/signed.
+    output = str(WRITE_ARTIFACTS.get(kind) or "")
+    if not output or output == ".":
+        return ""
+    artifact = sb / output
+    if not artifact.is_dir() or artifact.is_symlink():
+        return ""
+    old_inputs = record.get("input_digests")
+    if not isinstance(old_inputs, dict):
+        return "postcheck reseal refused: the audit receipt has no input provenance"
+    old_kept = {name: digest for name, digest in old_inputs.items()
+                if name not in (WRITE_QUALITY_DIR, output)
+                and not name.startswith("_")
+                and not is_bookkeeping_name(name)
+                and not is_non_shippable_name(name)
+                and not _is_aux_doc(name)}
+    try:
+        current_inputs = _write_input_digests(sb, output)
+    except (OSError, ValueError, TypeError) as exc:
+        return f"postcheck reseal refused: writer inputs are unreadable ({exc})"
+    for name, digest in old_kept.items():
+        if name not in current_inputs:
+            return f"postcheck changed writer inputs: {name} disappeared"
+        if current_inputs[name] != digest:
+            return f"postcheck changed writer inputs: {name}"
+    added = sorted(set(current_inputs) - set(old_kept))
+    if added:
+        return "postcheck added writer input(s): " + ", ".join(added[:5])
+    try:
+        new_artifact = _write_owned_digest(artifact)
+    except (OSError, ValueError, TypeError) as exc:
+        return f"postcheck reseal refused: artifact is unreadable ({exc})"
+    old_artifact = str(record.get("artifact_digest") or "")
+    if new_artifact == old_artifact and set(old_inputs) == set(current_inputs):
+        return ""
+    if "audit_artifact_digest" not in record:
+        record["audit_artifact_digest"] = old_artifact
+    record["artifact_digest"] = new_artifact
+    record["input_digests"] = current_inputs
+    record["postcheck_resealed_at"] = utcnow()
+    _ff = rec.get("format_fix") if isinstance(rec.get("format_fix"), dict) else {}
+    _bf = rec.get("backfill") if isinstance(rec.get("backfill"), dict) else {}
+    _tok = rec.get("revision_token") if isinstance(rec.get("revision_token"), dict) else {}
+    record["postcheck_reseal"] = {
+        "superseded_digest": old_artifact,
+        "final_digest": new_artifact,
+        "format_fix_changes": int(_ff.get("changes") or 0),
+        "backfill_restored": len(_bf.get("restored") or []),
+        "revision_token": str(_tok.get("token") or ""),
+        "recorded_at": record["postcheck_resealed_at"],
+    }
+    record[_WRITE_RECEIPT_MAC] = _write_receipt_mac(record, sb)
+    write_json_atomic(quality / "RESULT.json", record)
+    if isinstance(chain, dict):
+        chain["accepted"] = new_artifact
+        chain["postcheck_resealed_at"] = record["postcheck_resealed_at"]
+        write_json_atomic(quality / "CHAIN.json", chain)
+    return ""
+
+
+def postcheck_reseal_warnings(ctx, rec: dict, before_digest: str = None) -> list:
+    """The postcheck's re-seal, as warning lines for the attempt record."""
+    if str((rec or {}).get("kind") or "") not in WRITE_ARTIFACTS:
+        return []
+    try:
+        problem = reseal_write_quality_after_postcheck(ctx, rec, before_digest)
+    except Exception as exc:                                      # noqa: BLE001
+        problem = ("the writer receipt could not be re-sealed after postcheck: "
+                   f"{type(exc).__name__}: {exc}")
+    return [problem] if problem else []
 
 
 def _candidate_author_work_warnings(rec: dict) -> list:

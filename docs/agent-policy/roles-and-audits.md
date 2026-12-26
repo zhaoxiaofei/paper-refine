@@ -70,7 +70,8 @@ role that owns it.
   repair. It GENERATES NO REVISED FILE and edits nothing (no manuscript, package, ledger or manual
   report); it does not re-review the submission and runs no discovery hunt; it neither scores nor
   selects (rule 7). It is mandatory in every revision mode unless the operator disables it at setup
-  with `--no-revision-audit` (`revision_audit_chain: off`); that opt-out disables the revision audit, its bounded repair and its verification, is recorded as a NAMED GAP in the round, the config and the decision, and no
+  with `--no-revision-audit` or `--revision-audit off` (both record `revision_audit_chain: off`);
+  that opt-out disables the revision audit, its bounded repair and its verification, is recorded as a NAMED GAP in the round, the config and the decision, and no
   output may call such a round clean. Environment opt-outs are ignored. In concern-scoped modes its object is concern resolution, authorized edits
   and the regressions those edits caused; it never expands the admitted concerns. In the linear chain the independent
   read-only verification is a further RUN (rule 13) that reports the unresolved reasons for the
@@ -143,7 +144,8 @@ role that owns it.
   judges nothing. Its output is optionally audited and bounded-repaired with
   `--integrate-audit on`; the default is off and records the unaudited candidate as a
   named gap. `on-with-both-judged` also runs the report-only pre/post pair panel over the
-  accepted candidate and its pre-repair snapshot when both exist.
+  accepted candidate and its pre-repair snapshot when the repair changed the bytes; a
+  concern-scoped or auto-promoted round materializes no audit pair panel (rule 1C).
 * DIVERSITY CANDIDATES ARE AUDITED AND JUDGED — REWRITE and INTEGRATE supply diversity and donor
   material. REWRITE consumes no findings. INTEGRATE consumes donor items under rules 1A and 1B.
   Both use the optional post-write audit/repair chain (`--rewrite-audit on` and
@@ -304,7 +306,11 @@ owns it) and is recorded as blocked/manual work. The one explicit exception is a
 the paragraph's visible text identically in `wrong` and `correct`, must keep the visible text,
 paragraph structure and every binary/embedded part unchanged, and must change the style-bearing
 XML (`word/document.xml` or `word/styles.xml`); any other formatting-only row stays rejected and
-belongs to the deterministic format fixer. Response repair changes only the response letter/map,
+belongs to the deterministic format fixer. A deterministic postcheck that runs after the writer
+audit (the format fixer, generation-token rename, evidence backfill, the non-shippable sweep and
+its own bookkeeping reports) re-seals the write-quality receipt against the final package bytes
+while retaining the audit-time digest; a changed authored byte or writer input still makes it
+stale. Response repair changes only the response letter/map,
 never the manuscript; conform repair changes only the conformed output, never the source, template
 or venue rules; profile repair changes only the staged store, never the published store. Missing
 scientific evidence or an unverifiable repair is recorded as blocked/manual work, never fabricated.
@@ -334,7 +340,10 @@ default with its own
 `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`). Both `--champion-audit` and
 `--revision-audit` default to `on-with-both-judged`;
 `--review-finding-filtering` is the review-disposition stage. `on-with-both-judged` performs the
-audit and repair when that stage runs. A report-only conform, rewrite or integrate pair panel is
+audit and repair when that stage runs. For the revision, conform, rewrite and integrate audits the
+pre/post pair panel requires `on-with-both-judged`; the champion audit's pre/post comparison runs
+after an accepted byte-changing repair whenever the champion audit is enabled (`on` or
+`on-with-both-judged`) and the judged field has at least two candidates. A report-only conform, rewrite or integrate pair panel is
 built from its accepted audit snapshot whenever the repair changed the bytes, even when the main
 field has fewer than two deduplicated candidates; the champion pair requires a judged field with
 at least two candidates, and the revision pair requires both `a{k}` and `a{k}r` in the main
