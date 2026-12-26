@@ -303,8 +303,14 @@ def test_check_id_coverage():
     sweeps = (WS / "paper-skills" / "paper-review" / "references" / "sweeps.md").read_text(
         encoding="utf-8")
     flat_skill = " ".join(skill.split())
-    coverage_line = flat_skill[flat_skill.find("5. Coverage table"):][:800]
-    acceptance_line = flat_skill[flat_skill.find("coverage table lists every"):][:800]
+    cov_at = flat_skill.find("5. Coverage table")
+    cov_end = flat_skill.find("6. Summary note", cov_at)
+    coverage_line = (flat_skill[cov_at:cov_end if cov_end != -1 else cov_at + 800]
+                     if cov_at != -1 else "")
+    acc_at = flat_skill.find("coverage table lists every")
+    acc_end = flat_skill.find("2. Every sweep", acc_at)
+    acceptance_line = (flat_skill[acc_at:acc_end if acc_end != -1 else acc_at + 800]
+                       if acc_at != -1 else "")
     format_line = next((l for l in sweeps.splitlines() if l.startswith("check:")), "")
     check("SKILL.md's coverage table lists the adopted M21-M24",
           "M21–M24" in coverage_line or all(c in coverage_line

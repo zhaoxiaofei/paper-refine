@@ -6575,7 +6575,7 @@ def backfill_missing_files(ctx: Ctx, rec: dict, base_sources: list, warns: list)
 
     Coverage is wider than the document-set check on purpose: the check only
     protects EDITABLE_DOC_EXTS, which left raw-data PDFs (source-hierarchy
-    tier 2: "data in raw-data/"), .tsv tables and .pptx figure sources with
+    tier 2: local raw-data), .tsv tables and .pptx figure sources with
     NO protection at all. The backfill restores every missing base file, so a
     dropped figure asset is repaired too -- and reported.
     Exclusions, so recovery never undoes a DELIBERATE exclusion:

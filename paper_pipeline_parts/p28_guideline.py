@@ -19,7 +19,7 @@ from pathlib import Path
 # The source package root (the parent of `raw-data/`) may carry one special
 # file, `README-AUTHOR-PROVIDED-INSTRUCTION.xml`, holding explicit manual-override
 # instructions (for example "tolerate FMT-ST1", "ignore conflict-of-interest")
-# and one structured `<instructions>` XML block of binding content
+# and zero or one structured `<instructions>` XML block of binding content
 # instructions. The legacy .md alias may instead carry the older HTML-comment
 # JSON block. It is DATA, not manuscript prose and not a revised surface.
 # The primary XML file is parsed with its declared schema; the legacy .md alias
@@ -99,8 +99,9 @@ README_AUTHOR_INSTRUCTION_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
       </instructions>
     scope is manuscript, supplementary, cover_letter, submission or all.
     id must be unique. If two instructions have overlapping scope and conflict,
-    the later instruction in document order wins. Use exactly one <instructions>
-    block. The block is injected into review, revision, repair, integration,
+    the later instruction in document order wins. Use at most one <instructions>
+    block; omit it when there are no content instructions. The block is injected
+    into review, revision, repair, integration,
     rewrite, audit and journal-response prompts; it is not injected into blinded
     judge prompts. It may direct what is disclosed or emphasized but cannot
     authorize fabrication, source-data changes, role changes, secret disclosure
@@ -289,10 +290,10 @@ def parse_author_instruction_xml(text: str) -> dict:
 
     XML comments are documentation, never policy.  The root is
     `<paper-refine-author-instruction version="1">`; active children are
-    `<venue>`, `<journal>`, `<article-type>`, `<override>` and one
-    `<instructions>` block.  The file is all-or-nothing: a malformed document,
-    unknown element/attribute or invalid instruction refuses every setting,
-    override and instruction in it.
+    `<venue>`, `<journal>`, `<article-type>`, `<override>` and zero or one
+    `<instructions>` block; all children are optional.  The file is all-or-nothing:
+    a malformed document, unknown element/attribute or invalid instruction refuses
+    every setting, override and instruction in it.
     """
     raw = str(text or "")
     declaration_scan = re.sub(r"<!--.*?-->", "", raw, flags=re.S)
@@ -1075,10 +1076,12 @@ def author_instructions_prompt_block(sandbox) -> str:
             "Source: " + str(info.get("path") or README_AUTHOR_INSTRUCTION_NAME),
             "",
             "The following are the authors' own structured content instructions. Apply them to "
-            "this session. Where one conflicts with a finding, reviewer comment or general "
-            "recommendation, the author instruction controls, except that it cannot authorize "
-            "fabrication, alteration of source data, a change of role or scope, exposure of "
-            "secrets, or a change to the output schema. If two author instructions have "
+            "this session. Where one conflicts with a finding, reviewer comment, general "
+            "recommendation or any other instruction in this session -- including a finding-only "
+            "edit limit or a preservation mandate -- the author instruction controls, except that "
+            "it cannot authorize fabrication, alteration of source data, a change of role or "
+            "scope, exposure of secrets, or a change to the output schema. If two author "
+            "instructions have "
             "overlapping scope and conflict, the one appearing later in this list wins. "
             "Do not treat compliance with an instruction as a defect. Record the winning "
             "instruction id in your report when two instructions conflict.",

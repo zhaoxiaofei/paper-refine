@@ -141,7 +141,13 @@ def write_audit_policy(ctx=None, args=None, setting: str = None, cfg=None) -> st
     option that was not supplied must defer to the root's setup choice (an
     argparse default of `on` would otherwise silently override `--*-audit off`
     recorded on the root).
+
+    The response writer's internal write-audit chain is always on and has no
+    option or config key; the historical `response`/`response_writer_audit`
+    setting names resolve to `on` for old callers.
     """
+    if setting in ("response", "response_writer_audit"):
+        return "on"
     if args is not None and setting and hasattr(args, setting):
         value = getattr(args, setting)
         if value is not None:
@@ -163,7 +169,8 @@ def write_audit_policy(ctx=None, args=None, setting: str = None, cfg=None) -> st
     if isinstance(cfg, dict) and setting and setting in cfg:
         return _write_audit_state(cfg.get(setting), setting)
     # The documented ON-by-default diagnostics keep their default when a
-    # legacy/partial config omits the key; every other writer audit is OFF.
+    # legacy/partial config omits the key; every other configurable writer audit
+    # is OFF. The response writer's internal chain has no key and is always on.
     if setting in _WRITE_AUDIT_DEFAULT_BOTH:
         return "on-with-both-judged"
     if setting in _WRITE_AUDIT_DEFAULT_ON:
@@ -172,6 +179,9 @@ def write_audit_policy(ctx=None, args=None, setting: str = None, cfg=None) -> st
 
 
 def write_audit_policy_for_kind(ctx=None, args=None, kind: str = "") -> str:
+    """The writer-audit policy for a writer kind."""
+    if kind == "response":
+        return "on"
     return write_audit_policy(ctx, args, WRITE_AUDIT_CONFIG_KEYS.get(kind))
 
 

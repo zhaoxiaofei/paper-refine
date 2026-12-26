@@ -666,6 +666,10 @@ class WriteAuditTests(unittest.TestCase):
             if kind == "response":
                 continue
             self.assertIn(kind, pp.WRITE_AUDIT_CONFIG_KEYS, kind)
+        # The response writer's internal write-audit chain is always on, not a
+        # configurable/off-by-default writer gate.
+        self.assertEqual(pp.write_audit_policy_for_kind(None, None, "response"), "on")
+        self.assertEqual(pp.write_audit_policy(None, None, "response_writer_audit"), "on")
 
     def test_non_writer_and_bounded_repair_do_not_start_audit_chain(self):
         for kind in ("bounded-repair", "write-repair", "guided_review",

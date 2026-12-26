@@ -2321,7 +2321,8 @@ def auto_champion_vid(ctx, r: int, mode: str = None) -> str:
         die(f"unknown champion-selection mode {mode!r}; use "
             f"{'|'.join(CHAMPION_SELECT_MODES)}")
     if mode == "judge":
-        die("auto_champion_vid() asked for a version in judge mode; the panel selects it")
+        die("auto_champion_vid() asked for a version in judge mode; the judge panel's "
+            "scoring result selects it")
     m, n = round_counts(ctx, r)
     if n != 1:
         die(f"--champion-select {mode} needs exactly ONE review-and-revise arm in round {r}, "

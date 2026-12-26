@@ -95,6 +95,9 @@ def test_xml_parser() -> None:
     check("the XML template's comments create no instruction",
           pp.parse_author_instructions(pp.README_AUTHOR_INSTRUCTION_TEMPLATE)
           == {"instructions": [], "problems": []})
+    check("the XML template says the instructions block is optional",
+          "Use at most one <instructions>" in pp.README_AUTHOR_INSTRUCTION_TEMPLATE
+          and "Use exactly one <instructions>" not in pp.README_AUTHOR_INSTRUCTION_TEMPLATE)
     root_only = pp.parse_author_instruction_xml(
         '<paper-refine-author-instruction version="1"/>')
     check("omitted setting elements are allowed and leave every field unset",
@@ -243,6 +246,8 @@ def test_prompt_injection() -> None:
           and "Disclose the artifact in the supplement." in p)
     check("the last-win rule is in the prompt",
           "the one appearing later in this list wins" in p)
+    check("author-instruction precedence covers finding-only and preservation limits",
+          "finding-only edit limit" in p and "preservation mandate" in p)
     check("the instructions remain in document order",
           0 <= p.find("- AI-001") < p.find("- AI-002"))
     check("no supersedes attribute label remains in the prompt",

@@ -2928,11 +2928,12 @@ def table_value_index(tables: list) -> dict:
 # --------------------------------------------------------------------------
 # M30 -- THE SOURCE-HIERARCHY RECONCILIATION SEED.
 #
-# The hierarchy (github code > raw data > main figures > ... > supplementary
-# text) is stated as a RESOLUTION rule: it decides which side wins when two
-# sources already disagree.  Nothing enumerated the DETECTION side -- a written
-# number, parameter, sample size or label that disagrees with the code or the
-# raw data that produced it was found only if a human happened to compare them.
+# The hierarchy (github/gitlab code > local raw-data > local raw-code > main
+# figures > ... > supplementary text) is stated as a RESOLUTION rule: it decides
+# which side wins when two sources already disagree.  Nothing enumerated the
+# DETECTION side -- a written number, parameter, sample size or label that
+# disagrees with the code or raw data that produced it was found only if a human
+# happened to compare them.
 # The M30 sweep closes that gap in the review; these functions are the part of
 # it the code can prove for itself:
 #   * `table_column_stats` describes every shipped table column (size, min/max/
