@@ -8,6 +8,10 @@ wrote (rule 7), and records out-of-mandate matters for the owning role. Binding 
 instructions (rule 5) take precedence over the finding-only and preservation limits in these roles,
 except that they cannot change a role or scope.
 
+`LLM-WRITE` means an LLM session that owns and writes a deliverable or record (authoring or
+repair). It includes finding-consuming writers and no-list writers; finding-generating review,
+audit, disposition and judge sessions are read-only and are not LLM-WRITE just for writing reports.
+
 * REWRITE — an alternative of the base with the same documents, claims, data and conclusions,
   reorganized and rewritten; not the correction surface. It edits no input and is judged like any
   candidate; `--rewrite-audit on` is optional.
@@ -152,8 +156,8 @@ self-audit or the always-on response-writer internal write-audit chain. Both `--
 `--revision-audit` default to `on-with-both-judged`; `--review-finding-filtering` is the
 review-disposition stage. The revision, conform, rewrite and integrate pre/post panels require
 `on-with-both-judged`; champion compares pre/post after an accepted byte-changing repair whenever
-enabled. Uppercase `ON`/`OFF`/`ON-WITH-BOTH-JUDGED` override lowercase conflicts; an explicit `off`
-records a named gap.
+enabled. Values are case-sensitive; uppercase `ON`/`OFF`/`ON-WITH-BOTH-JUDGED` override lowercase
+conflicts, and an explicit `off` records a named gap.
 
 In the linear chain, revision audit, bounded repair and verification are separate runs; revised
 bytes stay frozen at their postcheck as `a{k}`, and repaired bytes are candidate `a{k}r`. Repaired

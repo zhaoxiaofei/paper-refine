@@ -95,6 +95,16 @@ def test_xml_parser() -> None:
     check("the XML template's comments create no instruction",
           pp.parse_author_instructions(pp.README_AUTHOR_INSTRUCTION_TEMPLATE)
           == {"instructions": [], "problems": []})
+    root_only = pp.parse_author_instruction_xml(
+        '<paper-refine-author-instruction version="1"/>')
+    check("omitted setting elements are allowed and leave every field unset",
+          root_only["problems"] == [] and root_only["settings"] == {}, root_only)
+    partial = pp.parse_author_instruction_xml(
+        '<paper-refine-author-instruction version="1"><venue>generic</venue>'
+        '</paper-refine-author-instruction>')
+    check("a partial XML file supplies only its present setting",
+          partial["problems"] == [] and partial["settings"] == {"venue": "generic"},
+          partial)
     bad = pp.parse_author_instruction_xml(
         '<paper-refine-author-instruction version="1"><bogus/></paper-refine-author-instruction>')
     check("an unknown XML element is refused",
@@ -158,6 +168,12 @@ def test_loader() -> None:
           and got["author_instructions"][0]["id"] == "AI-001", got)
     check("the XML setting is read for inference",
           pp.read_guideline_settings_from_source(tmp) == {"venue": "generic"})
+    empty_xml = scratch("ai_loader_empty_xml_")
+    (empty_xml / pp.README_AUTHOR_INSTRUCTION_NAME).write_text(
+        '<paper-refine-author-instruction version="1"></paper-refine-author-instruction>\n',
+        encoding="utf-8")
+    check("an XML file with no setting elements leaves the next resolution level to infer",
+          pp.read_guideline_settings_from_source(empty_xml) == {})
     check("load has no problems for a valid XML file", got["problems"] == [], got["problems"])
     report = pp.author_guideline_report_lines(ctx, got)
     check("the decision report names the binding instruction",

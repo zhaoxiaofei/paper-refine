@@ -995,10 +995,11 @@ audit is **off by default** and enabled by its own `--<stage>-audit on|off|on-wi
 option (`--conform-audit`, `--add-venue-audit`, `--config-fill-audit`, `--response-draft-audit`,
 `--feedback-audit`, `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`, `--response-audit`).
 `--all-audit on|off|on-with-both-judged|auto` sets every stage-audit switch together; `auto` (the
-default) leaves each stage-specific option in force. Lowercase values and uppercase
-`ON`/`OFF`/`ON-WITH-BOTH-JUDGED` are accepted, and an uppercase choice overrides any lowercase
-conflict across flags — for example, `--all-audit off --revision-audit ON` turns every audit off
-except the revision audit. It does not toggle review-finding filtering, which is not an audit. An
+default) leaves each stage-specific option in force. Values are case-sensitive: lowercase
+`on`/`off`/`on-with-both-judged` and uppercase `ON`/`OFF`/`ON-WITH-BOTH-JUDGED` are accepted;
+mixed case is not. An uppercase choice overrides any lowercase conflict across flags — for
+example, `--all-audit off --revision-audit ON` turns every audit off except the revision audit.
+It does not toggle review-finding filtering, which is not an audit. An
 `off` is recorded as a named gap. A non-empty audit plan opens ONE bounded repair session.
 Verification is independent where the chain defines it: the concern-ledger repair has no separate
 post-repair audit (its postcheck is the acceptance check), and the response repair is verified only
@@ -1836,11 +1837,13 @@ manuscript files:
   author-policy file at the TOP LEVEL of the source package (the parent of
   `raw-data/`, which `setup` materializes as `non-revised/`) or inside `raw-data/`. XML comments are
   documentation. The root is `<paper-refine-author-instruction version="1">`.
-  Active children are `<venue>`, `<journal>`, `<article-type>`,
-  `<override action="ignore|tolerate" target="..."/>`, and one `<instructions>`
-  block. Unknown elements, unknown attributes, duplicate ids, invalid scopes,
-  DOCTYPE/ENTITY declarations and malformed XML refuse the whole file and make
-  `setup` fail, never guessed at.
+  Active children are optional: `<venue>`, `<journal>`, `<article-type>`,
+  `<override action="ignore|tolerate" target="..."/>`, and zero or one `<instructions>`
+  block. Omitting a setting element leaves that field to the next resolution level
+  (auto-infer); omitting overrides or the instructions block applies nothing. A present
+  setting element with no text is still invalid. Unknown elements, unknown attributes,
+  duplicate ids, invalid scopes, DOCTYPE/ENTITY declarations and malformed XML refuse the
+  whole file and make `setup` fail, never guessed at.
   `ignore` removes a target from the gated findings and `tolerate` keeps it
   reported but advisory, where a target is a finding id (`F-002`), a check/rule
   code (`FMT-ST1`, `PKG-18`, `M32`) or a class (`conflict-of-interest`,
@@ -2823,8 +2826,9 @@ candidate.
 
 Rule 1C specifies the independent audit/repair gates for revision, response, conform and profile
 writers; its switches and defaults govern when each gate runs. **Writer-side gates are always on
-(rule 1D).** Every LLM-WRITE session — the authoring
-roles below and every bounded or scoped repair session — re-verifies its finding/donor/repair
+(rule 1D).** Every LLM-WRITE session — an LLM session that owns and writes a deliverable or record
+(authoring or repair), including finding-consuming and no-list writers; finding-generating review,
+audit, disposition and judge sessions are read-only — re-verifies its finding/donor/repair
 list before editing, or grounds every fact, quote, path, identifier, role and selection in its
 inputs when no such list is handed to it. After writing, it performs its own scoped post-write
 self-audit of the produced artifact before it finishes (before its completion marker where one

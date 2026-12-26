@@ -1114,6 +1114,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "Values: on, off, on-with-both-judged (audit/repair and judge both the "
                          "pre- and post-repaired versions where applicable). Uppercase "
                          "ON/OFF/ON-WITH-BOTH-JUDGED override lowercase values in a conflict. "
+                         "Values are case-sensitive. "
                          "`auto` (the default) leaves each stage-specific decision in force")
     ps.add_argument("--review-finding-filtering", dest="audit",
                     choices=list(REVIEW_FINDING_FILTERING_MODES),

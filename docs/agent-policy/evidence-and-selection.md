@@ -140,9 +140,11 @@ The source package (top level, parent of `raw-data/`, or inside `raw-data/`) may
 READ-ONLY XML data file, the author's submission decision, gate-override and content-policy file.
 XML comments are documentation, never policy. The root is
 `<paper-refine-author-instruction version="1">`; active children are `<venue>`, `<journal>`,
-`<article-type>`, `<override>` and one `<instructions>`. Unknown elements/attributes, duplicate
-ids, invalid scopes, DOCTYPE/ENTITY declarations and malformed XML refuse the file and make `setup`
-fail.
+`<article-type>`, `<override>` and zero or one `<instructions>`. All children are optional:
+omitting `<venue>`, `<journal>` or `<article-type>` leaves that field to the next resolution level
+(auto-infer), and omitting overrides or the instructions block applies nothing. A present setting
+element with no text still fails; unknown elements/attributes, duplicate ids, invalid scopes,
+DOCTYPE/ENTITY declarations and malformed XML refuse the file and make `setup` fail.
 
 `<override action="ignore|tolerate" target="..."/>` disposes a reported item: `tolerate` keeps it
 advisory, `ignore` removes it from the gate. A target is a finding id, check/rule code or named
