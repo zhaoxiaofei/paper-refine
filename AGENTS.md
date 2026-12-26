@@ -51,8 +51,11 @@ preserves the order of the binding rules.
   handed over; grounding still applies. Follow the writer-specific audit,
   bounded repair, and final verification requirements. By default the champion
   audit (`--champion-audit` defaults to `on-with-both-judged`) and the revision
-  audit (`--revision-audit` defaults to `on-with-both-judged`) run, along with
-  review-finding filtering; every other writer audit is opt-in through its own
+  audit (`--revision-audit` defaults to `on-with-both-judged`) are on, along
+  with review-finding filtering, in the modes that stage them (the champion audit
+  is not staged in concern-scoped or auto-promoted rounds, or when the
+  deduplicated field has fewer than two candidates); every other writer
+  audit is opt-in through its own
   `--<stage>-audit on|off|on-with-both-judged` option. An
   explicit `off` is recorded as a named gap. Record the setup revision-audit
   opt-out as a named gap.
@@ -86,13 +89,17 @@ preserves the order of the binding rules.
   eligible bytes. Apply the explicit provisional rules when an operator requests
   auto-promotion.
 - Keep each review within its defined object and record coverage gaps with the
-  prerequisites for inspecting them. The two review roles are OPEN-ENDED: the
-  guided review surfaces every problem (including prose quality and every issue
-  a rewrite can fix), its checklist is a floor rather than a ceiling, and its
-  discovery round is an open-ended second sweep that may read the review's own
-  artifacts and file any remaining defect under a free-form class. The
-  cold-start review receives no checklist, class list, seeded candidate
-  inventory or scope and files any problem on its own judgment. An audit
+  prerequisites for inspecting them. In a full-scope review not replaced by a
+  journal mode, the two review roles are OPEN-ENDED: the guided review surfaces
+  every problem (including prose quality and every issue a rewrite can fix), its
+  checklist is a floor rather than a ceiling, and its discovery round is an
+  open-ended second sweep that may read the review's own artifacts and file any
+  remaining defect under a free-form class. The cold-start review receives no
+  checklist, class list, seeded candidate inventory or scope and files any
+  problem on its own judgment. A scoped review surface narrows the object, records
+  its exclusions, and runs no split review B or cold-start review; a journal mode
+  that replaces the general review uses
+  the admitted concern ledger. An audit
   disposes findings against the mandate of the producer that generated them and
   never drops a finding merely because no recorded rule or check id names it.
   Every downstream consumer (review-finding filtering, revise, integrate, the

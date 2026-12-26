@@ -27,11 +27,13 @@ that report.
 
 ## Rule 3.
 
-**No rule the venue did not state.** A venue is a recorded rule set. A journal name selects nothing.
+**No rule the venue did not state.** A venue is a recorded rule set. A journal name is not itself a
+rule set; a journal that uniquely matches a shipped profile reuses that profile (Stage 2 below);
+more than one match refuses.
 The pipeline carries NO default venue for a new resolution. Venue, journal and article type are resolved by
 ONE chain -- command line, then environment (`PAPER_VENUE`/`PAPER_DEFAULT_VENUE`,
 `PAPER_JOURNAL`, `PAPER_ARTICLE_TYPE`), then the `paper-refine.config.json` a published corpus
-carries, then the venue profile's own default journal/article type, then an LLM -- where
+carries, then the author guideline, then the venue profile's own default journal/article type, then an LLM -- where
 `auto-infer` at any level defers to the next one. When nothing
 decides, it falls back to `generic` (no journal, no venue rules) and says so. A legacy root
 whose `pipeline_config.json` carries NO recorded venue key at all is the one
@@ -50,9 +52,10 @@ defect in the pipeline, not in the paper.
 
 At `setup`, configuration filling is three separate stages and never selects the article
 type from the `generic` placeholder vocabulary. Stage 1 (`config-fill` in venue mode) infers
-the venue and journal only. Stage 2 resolves the venue profile: a journal that already matches
+the venue and journal only. Stage 2 resolves the venue profile: a journal that uniquely matches
 a shipped profile is reused rather than rebuilt (unless the operator passes
-`--force-rebuild-profile`), a journal that no installed profile covers is authored and installed
+`--force-rebuild-profile`), more than one match refuses, and a journal that no installed profile
+covers is authored and installed
 through the audited add-venue flow with `--auto-journal on` (the default), `--auto-journal off`
 leaves the venue at `generic`, and `--no-build-profile` postpones the build instead of guessing
 rules. Stage 3 (`config-fill` in article-type mode) selects the best article type from the FINAL
@@ -64,10 +67,10 @@ manuscript evidence. A failed or invalid article-type fill refuses setup with an
 rather than accepting an unaudited `profile-default` such as `research-article` for a review; a
 single-type profile with no successful venue inference (or no inference command) may select its
 sole type deterministically. An operator-supplied article type is never reconciled and an
-invalid one remains refused. The champion audit, revision audit and review-finding filtering run
-by default (the champion audit and revision audit default to `on-with-both-judged`); every other
-write-stage audit is opt-in with its own `--<stage>-audit on|off|on-with-both-judged` option. An
-explicit `off` is a named gap.
+invalid one remains refused. The champion audit, revision audit and review-finding filtering are
+on by default in the modes that stage them (the champion audit and revision audit default to
+`on-with-both-judged`); every other write-stage audit is opt-in with its own
+`--<stage>-audit on|off|on-with-both-judged` option. An explicit `off` is a named gap.
 
 ## Rule 4.
 
@@ -93,8 +96,10 @@ For a competitive round, the exception is the operator's explicit `--champion-se
 hand-off, not a judged win. It may pin the selected bytes as the next round's provisional base and
 publish them, but the decision must say `provisional: true` and `certified: false`, its label must
 read `AUTO-PROMOTED — PROVISIONAL (NOT JUDGED)`, and it may never be reported, ranked or certified
-as a panel result. A mode that has no panel by rule 1 (a concern-scoped revision) records that its
-champion was not judged and why; it never presents the revision as a panel result.
+as a panel result. Auto-promotion plans no judge panel and no champion audit; `revise` plans no
+integration arm, while `integrate` promotes that round's integration arm. A mode that has no panel
+by rule 1 (a concern-scoped revision) records that its champion was not judged and why; it never
+presents the revision as a panel result.
 
 Tracking, redlines, PDF renders and post-hoc relabelling of the ledger do not move a pin, a score or
 an input manifest.
@@ -139,9 +144,12 @@ neither scores nor selects; the revision audit neither edits nor selects; the bo
 revision role and never selects; the session that scores does not select the champion. A candidate
 changed by the bounded repair is a new artifact.
 
-The round has one judge role, exercised by one or more independent judge sessions (the panel). The
-panel runs after bounded repair when a bounded repair runs, and after integration when integration
-is staged, and scores the eligible field. In the default linear chain the original revision (`a{k}`)
+**In a judged general round with at least two deduplicated candidates, the round has one
+judge role, exercised by one or more independent judge sessions (the panel). The panel runs after
+bounded repair when a bounded repair runs, and after integration when integration is staged, and
+scores the field.** Concern-scoped and auto-promoted rounds stage no panel (Rules 1 and
+5); a field with fewer than two deduplicated candidates is not judged. In the default linear chain the
+original revision (`a{k}`)
 and the accepted repair (`a{k}r`) both enter that field. Each distinct digest receives an opaque
 label. When no bounded repair runs, or the plan is empty, the arm’s revised version is its only candidate. A
 verification failure with unresolved planned rows or blocked work withholds the repaired candidate

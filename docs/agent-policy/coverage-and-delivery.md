@@ -29,12 +29,16 @@ selected review surface and preserve the recorded exclusions.
   out of scope, exempt or permanently unreviewable beyond the object the rule assigns that role. A
   class outside one role's object is inside another's, is a recorded gap, or — when no role and no
   gap can reach it — is a defect in the PROMPTS; it is never silently hidden.
-* The two review roles are OPEN-ENDED and their object is the whole inspectable corpus, not a
-  recorded checklist. The guided review surfaces every problem, including prose quality and every
-  issue a rewrite could fix; a defect no recorded check owns is filed as an X-* finding, and its
-  discovery round is an open-ended second sweep that reads the review's own artifacts as well as
-  the corpus. The cold-start review is given no checklist, class list, seeded candidate inventory
-  or scope restriction and files any problem on its own judgment. An audit that disposes those
+* In a full-scope review not replaced by a journal mode, the two review roles are OPEN-ENDED and
+  their object is the whole inspectable corpus, not a recorded checklist. The guided review
+  surfaces every problem, including prose quality and every issue a rewrite could fix; a defect no
+  recorded check owns is filed as an X-* finding, and its discovery round is an open-ended second
+  sweep that reads the review's own artifacts as well as the corpus. The cold-start review is given
+  no checklist, class list, seeded candidate inventory or scope restriction and files any problem
+  on its own judgment. A scoped review surface narrows the object to the selected surface and
+  records the exclusions (rule 8); a `formatting-writing` review scope runs no split review B and
+  no cold-start review. A journal mode that replaces the general review uses the
+  admitted concern ledger and records its gaps (rule 1). An audit that disposes those
   findings judges them against the producing role's mandate and never drops one merely because no
   recorded rule or check id names it. Every downstream consumer (review-finding filtering,
   revise, integrate, the revision audits and the champion audit) treats a free-form-class X-*

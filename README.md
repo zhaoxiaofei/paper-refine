@@ -118,7 +118,7 @@ python paper_refine_pipeline.py run-decide --root ./paper_rounds
 #   ./paper_rounds/reports/DECISION_REPORT.md
 #   ./paper_rounds/reports/decision.json
 #   ./paper_rounds/round<r>_winner/          the champion of each round
-#   ./paper_rounds/corpus_paper_rounds/   the champion prepared for the next round
+#   ./paper_rounds/corpus_paper_rounds-0x<digest12>/   the champion prepared for the next round
 #   ./paper_rounds/corpus_paper_rounds-0x<digest12>.zip  the corpus, zipped beside it
 #   ./paper_rounds/submission_paper_rounds-0x<digest12>.zip  only the submi* files (journal upload)
 #   ./paper_rounds/corpus.readme.md   its certification status
@@ -909,7 +909,7 @@ source package is never modified:
 
 ```bash
 python paper_refine_pipeline.py conform --root ./paper_rounds                 # -> <root>/template_package/
-python paper_refine_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/corpus_paper_rounds --dest ./submission_word
+python paper_refine_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/corpus_paper_rounds-0x<digest12> --dest ./submission_word
 python paper_refine_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/runs/r1_w1/rewritten --force
 ```
 
@@ -970,8 +970,8 @@ fallback, so non-Word sources are conformed in their own format; the stage is sk
 `--no-template-stage` (or when the mode does not stage it).
 
 **The bounded write repair corrects visible text only.** The champion audit and the revision
-audit (both default `on-with-both-judged`) and review-finding filtering are **on by default**;
-every other write-stage audit is **off by default** and enabled by its own
+audit (both default `on-with-both-judged`) and review-finding filtering are **on by default in
+the modes that stage them**; every other write-stage audit is **off by default** and enabled by its own
 `--<stage>-audit on|off|on-with-both-judged` option (`--conform-audit`,
 `--add-venue-audit`, `--config-fill-audit`, `--response-self-audit`, `--response-draft-audit`,
 `--feedback-audit`, `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`,
@@ -982,7 +982,8 @@ conflict across flags — for example, `--all-audit off --revision-audit ON` tur
 except the revision audit. It does not toggle review-finding filtering, which is not an audit.
 An `off` is recorded as a named gap. A non-empty audit plan opens ONE bounded repair session,
 then an independent verification.
-The one exception is the response writer's internal self audit: it is ADVISORY — it flags and
+The response writer's optional internal write-audit chain
+(`--response-self-audit`) is ADVISORY as a whole: it flags and
 repairs what it safely can, but an unresolved plan never fails the response; the
 response-audit/response-repair chain re-audits and owns that repair. A plan row must be a visible-text
 correction: its `wrong`
@@ -1349,16 +1350,16 @@ boxes.
 |---|---|---|
 | `a1` | `r<r>_a1` | the round's base: round 1 is the pristine copy, later rounds the previous champion (no agent) |
 | `rewrite` | `r<r>_w1…wM` | full alternative versions with a **declared level**. `--small-rewrites S` stages `sentence` arms (same organization, prose-level); `--large-rewrites L` stages `structural` arms (organization-level, reported in `## ORGANIZATION MAP`). Arms interleave structural then sentence, filling the remainder with the level left. When the plan requests both, the pool carries BOTH kinds of difference for the integration stage to weigh. `--rewrites M` is the compatibility alias: small=floor(M/2), large=ceil(M/2), preserving the pre-split odd=structural/even=sentence order |
-| `guided_review` | `r<r>_guided_review` | ONE frozen identification pass (`$paper-review`) — the GUIDED review (M1–M36 / J1–J5 + D0–D5) that feeds every revise session. The review is OPEN-ENDED: the checklist is a floor, not a ceiling, and it must surface every problem, including prose quality and every rewrite-fixable issue; anything no recorded check owns is filed as an X-* finding, and its discovery round is an open-ended second sweep that reads the review's own artifacts as well as the corpus. **on by default**; `setup --no-guided-review` runs the cold-start review alone and records the guided classes as a named gap (see "The GUIDED review and `--no-guided-review`"). Recorded as the run kind `guided_review`, the id `r<r>_guided_review` and the area `guided_review/` |
-| `cold_start_review` | `r<r>_cold_start_review` | **on by default** for every full-scope round **with at least one revision arm** (`--revises 0` plans no review, so no cold-start session either) (`setup --cold-start-review off` / `--no-cold-start-review` / `set-cold-start-review off` disables): an OPEN-ENDED, INDEPENDENT, cold-context discovery session launched IN PARALLEL with the review and given the corpus only (no checklist, no class list, no finding list, no seed inventory, no scope restriction). It is GENERIC — any problem may be filed on its own judgment — and wherever a defect can be shown by a computation the finding declares a re-runnable verifier; the orchestrator re-runs every declared verifier (a non-reproducing computation FAILS the attempt) and the findings ride in the frozen discovery list as `X-9xx` rows (reviser resolves, auditor disposes, integrator reconciles) |
+| `guided_review` | `r<r>_guided_review` | ONE frozen identification pass (`$paper-review`) — the GUIDED review (M1–M36 / J1–J5 + D0–D5 in a full-scope round) that feeds the revise sessions in the modes that stage it. In a full-scope round that stages the guided review, the review is OPEN-ENDED: the checklist is a floor, not a ceiling, and it must surface every problem, including prose quality and every rewrite-fixable issue; anything no recorded check owns is filed as an X-* finding, and its discovery round is an open-ended second sweep that reads the review's own artifacts as well as the corpus. A `formatting-writing` review scope restricts it to the surface sweeps, records the excluded checks, and runs no D0–D5 discovery round. **on by default**; `setup --no-guided-review` runs the cold-start review alone and records the guided classes as a named gap (see "The GUIDED review and `--no-guided-review`"). Recorded as the run kind `guided_review`, the id `r<r>_guided_review` and the area `guided_review/` |
+| `cold_start_review` | `r<r>_cold_start_review` | **on by default** for every full-scope round whose general review is not replaced by a journal mode and **with at least one revision arm** (`--revises 0` plans no review, so no cold-start session either) (`setup --cold-start-review off` / `--no-cold-start-review` / `set-cold-start-review off` disables): an OPEN-ENDED, INDEPENDENT, cold-context discovery session launched IN PARALLEL with the review and given the corpus only (no checklist, no class list, no finding list, no seed inventory, no scope restriction). It is GENERIC — any problem may be filed on its own judgment — and wherever a defect can be shown by a computation the finding declares a re-runnable verifier; the orchestrator re-runs every declared verifier (a non-reproducing computation FAILS the attempt) and the findings ride in the frozen discovery list as `X-9xx` rows (reviser resolves, auditor disposes, integrator reconciles) |
 | `review_finding_filtering` | `r<r>_review_finding_filtering` | **on by default** (`setup --review-finding-filtering off` / `--no-review-finding-filtering` disables): the finding-disposition stage between the reviewer and the revisers — it disposes every frozen finding (confirm, or drop WITH evidence), attacks the reviewer's boilerplate `OK` closures without filing new findings, and hands the filtered list to the revision arms |
 | `revise` | `r<r>_a2…a{1+N}` | reviewed-and-revised versions that consume the frozen review (or the audited list, when the auditor ran). **After its postcheck**, an independent REVISION AUDITOR writes `revision_audit/REPAIR_PLAN.json` (no edits), and a non-empty plan runs ONE bounded-repair session that re-validates and applies only confirmed rows, records the accepted package and `revised_postrepair/REPAIR_LEDGER.json` (the pre-repair baseline stays in `revised_prerepair/`), and re-passes the revise postcheck (scheduled by default in general and concern-scoped major/minor revisions) |
 | `integrate` | `r<r>_i1…iK` | "merge from the other versions": every pool member SELECTED by the round's `--integrators` mask reworked with the WHOLE pool as donors (the default mask 0xFFFFFFFF selects all K = 1+M+N members). It reconciles every frozen X-* id in its difference ledger — a dropped id is accounted for, never applied |
 | `revision_audit` | `r<r>_a<k>_audit` | (linear chain) the independent audit of revise arm `a<k>`; own sandbox; **not optional** — an audit that exhausts its attempts leaves the round `failed_hard` (only `repair_verify` may be skipped) |
 | `revision_repair` | `r<r>_a<k>r_repair` | (linear chain) the one bounded repair; produces the repaired candidate `a<k>r` in `revised_postrepair/`, re-tokenized to the post-repair content token; **not optional** — a repair that exhausts its attempts leaves the round `failed_hard` |
 | `repair_verify` | `r<r>_a<k>r_verify` | (linear chain) the plan-scoped verification of `a<k>r`; unresolved rows or blocked work are AUTHOR WARNINGS (`reports/REVISION_VERIFY_WARNINGS.md`) and withhold `a<k>r` from the judge field, while a clean verification admits it; never a loopback; optional |
-| `judge` | `judge_t…_j…` | blind pairwise panels over the round's field (the id is an opaque token: it carries no round and no arm) |
-| `champion_audit` / `champion_repair` | `r<r>_champion_audit` / `r<r>_champion_repair` | after the round selects its champion, an independent audit + ONE bounded repair produces `cr`; the pre-repair champion stays intact. **On by default** (`--no-champion-audit` skips it). Author-work blockers are advisory and do not withhold a repaired champion; unresolved repairable residuals or a repair-introduced regression still withhold it |
+| `judge` | `judge_t…_j…` | blind pairwise panels over the round's field (the id is an opaque token: it carries no round and no arm); when fewer than two deduplicated candidates remain, no judge wave is planned |
+| `champion_audit` / `champion_repair` | `r<r>_champion_audit` / `r<r>_champion_repair` | in a judged general round with at least two deduplicated candidates, when the champion audit is enabled, after the round selects its champion, an independent audit + ONE bounded repair produces `cr`; the pre-repair champion stays intact. **On by default** (`--no-champion-audit` skips it). Author-work blockers are advisory and do not withhold a repaired champion; unresolved repairable residuals or a repair-introduced regression still withhold it |
 | `post_repair_judge` | `judge_t…_j…` | blinded comparison of the pre-repaired and post-repaired champions, `--post-repair-judge` judges per side (default: the round's `--judges`); it chooses the round's final champion |
 | `concerns` | `r<r>_concerns` | (major/minor) the scoped reconciliation: one session writes the concern ledger and the only `JF` finding list the revise arm consumes. It sees HUMAN feedback only |
 | `concern_audit` | `r<r>_concern_audit` | **off by default** (`--concerns-audit on` enables the pair; an explicit skip is recorded): an INDEPENDENT session disposes every generated concern — `confirmed`, `defective` (with the exact current value, the replacement and a re-runnable basis) or `dropped` — against the HUMAN feedback and the base. It adds no concern; its observations go to `concern_audit/UNRESOLVED.md` |
@@ -2830,11 +2831,15 @@ not classified as writers merely because they produce reports.
 A **new independent session** audits the writer's exact bytes and writes an
 evidenced repair plan. In repair-enabled audits, a non-empty plan triggers **one
 separate bounded-repair session** that revalidates each row and edits only confirmed items.
-The response writer's internal self audit is advisory (flag and repair what it safely can, never
+The response writer's optional internal write-audit chain (`--response-self-audit`) is advisory
+(flag and repair what it safely can, never
 fail the writer); the response-audit and response-repair stages re-audit the letter and own its
-repair when enabled (`--response-audit`). The repaired artifact must pass the role's code-side
+repair when enabled (`--response-audit`). When a response repair changes the letter, a final
+verify-only write-quality audit re-checks its bytes; when that verification withholds the modified
+letter, the pre-repair response ships with an author advisory. A blocked verification fails. A
+repaired artifact must pass the role's code-side
 checks. In the linear revision chain,
-completed independent verification reports unresolved items as author warnings; an adverse verification with unresolved rows or blocked work withholds the repaired candidate `a{k}r` from the judge field, while a clean verification admits it. There is no recursive repair chain: a repair-introduced residual is withheld with the pre-repair candidate decided and an author advisory (or handled by a bounded trim/follow-up). Only true author-only required work blocks the affected output. On the champion-audit chain, author-work blockers are advisory and do not withhold a repaired champion, while unresolved repairable rows or a repair-introduced regression still withhold it. A skipped optional chain step leaves
+completed independent verification reports unresolved items as author warnings; an adverse verification with unresolved rows or blocked work withholds the repaired candidate `a{k}r` from the judge field, while a clean verification admits it. There is no recursive repair chain: a repair-introduced residual is withheld with the pre-repair candidate decided and an author advisory (or handled by a bounded trim/follow-up). Only true author-only required work blocks the affected output; candidate-producer arms and the champion-audit chain carry author-work blockers as advisory, and the response writer's internal write-audit chain is advisory as described above. On the champion-audit chain, unresolved repairable rows or a repair-introduced regression still withhold it. A skipped optional chain step leaves
 other eligible candidates available.
 
 The revision chain retains `revision_audit/REPAIR_PLAN.json` and, for the
@@ -2855,7 +2860,7 @@ workflow to accept the output after all required checks pass.
 
 Setup accepts `--revision-audit off` or `--no-revision-audit` and records the gap.
 The revision audit and the champion audit (both default `on-with-both-judged`) and
-review-finding filtering are on by default. The other writer-audit switches follow the same
+review-finding filtering are on by default in the modes that stage them. The other writer-audit switches follow the same
 `--<stage>-audit on|off|on-with-both-judged` form and default to `off`:
 `--config-fill-audit`, `--add-venue-audit`, `--conform-audit`,
 `--response-self-audit`, `--response-audit`, `--response-draft-audit`, `--feedback-audit`,
@@ -2894,7 +2899,7 @@ callers, while the paper's own Table S2 rank-biserial signs and donor-level medi
 did not support it — and the reviewer's own discovery probes had read that very table and reported
 "no anomalies".
 
-The **cold-start review** is one extra independent session per full-scope round (`r<r>_cold_start_review`,
+The **cold-start review** is one extra independent session per full-scope round whose general review is not replaced by a journal mode (`r<r>_cold_start_review`,
 planned in parallel with `r<r>_guided_review`; the auditor and the revision arms WAIT for it). It is deliberately
 OPEN-ENDED, cold-context and GENERIC — any problem may be reported on its own judgment. It belongs to the review STEP: the
 auditor and the revisers consume its findings, so `run --only review` (or `2:review`) drives the
@@ -2945,12 +2950,15 @@ content-level pass).
 
 ## The GUIDED review and `--no-guided-review`: running the cold-start review alone
 
-The round's two discovery roles are the **guided review** and the **cold-start review**. The guided
+The round's two discovery roles are the **guided review** and the **cold-start review**. In a
+full-scope round not replaced by a journal mode, the guided
 review is the checklist pass — the M1–M36 mechanical sweeps, the J1–J5 judgment passes and the
 D0–D5 discovery round — and it is OPEN-ENDED: the checklist is a floor, not a ceiling, so it must
 surface every problem (including prose quality and every rewrite-fixable issue), filing anything no
 recorded check owns as an X-* finding, and its discovery round is an open-ended second sweep that
-reads the review's own artifacts as well as the corpus. Its recorded names are `guided_review` (the run kind),
+reads the review's own artifacts as well as the corpus. A `formatting-writing` review scope
+restricts the guided review to the surface sweeps, records the excluded checks, and omits the
+D0–D5 discovery round. Its recorded names are `guided_review` (the run kind),
 `r<r>_guided_review` (the run id) and `guided_review/` (its output area); they were
 `review` / `r<r>_review` / `review/` before the 2026-10 guided-review rename. The cold-start
 review is the independent, cold, unanchored pass documented above.

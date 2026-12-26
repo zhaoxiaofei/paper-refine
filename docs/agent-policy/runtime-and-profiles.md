@@ -111,16 +111,18 @@ still has its own sandbox, attempts and postcheck.
   the failure in the same second while paying for a fresh sandbox. The retry budget is not spent;
   the operator fixes the credential and resets the run with `retry --run <id>`. Timeouts, 5xx
   responses and tool crashes keep the ordinary retry contract.
-* **Setup may run ONE inference session, and it fills every still-missing value.** `setup`
-  resolves the venue, journal, article type and document roles from the command line, then the
-  environment, then the carried `paper-refine.config.json`; whatever is still missing is asked
-  of a single inference session rather than one session per field. A session for the document
-  roles ALONE (when the operator already decided the other three) is opt-in
-  (`--infer-documents`, `PAPER_INFER_DOCUMENTS`), because an operator who named the venue has
-  not asked for an unattended agent call at setup; the run then warns that the name heuristics
-  decide which files are measured. The inference session defaults to the same timeout as the
-  stage sessions and ends as soon as its complete answer file is on disk; the timeout remains
-  the safety cap.
+* **Setup fills configuration stage by stage, not by one inference session for every missing
+  field.** `setup` resolves the venue, journal, article type and document roles from the command
+  line, then the environment, then the carried `paper-refine.config.json`; whatever is still
+  missing is filled by the stage that owns that decision. Configuration filling follows the
+  three-stage workflow in Rules 1C and 3: venue/journal fill-config, add-venue, then article-type
+  fill-config from the final profile's real types; a separate document-role fill-config runs only
+  when roles are missing (a roles-only fill is opt-in when the operator already decided the other
+  three fields, `--infer-documents` / `PAPER_INFER_DOCUMENTS`). Each fill has its own independent
+  audit/repair gate, and with `--no-build-profile` the two post-venue fills run at
+  `run`/`run-decide` after the profile build. A single-type profile needs no LLM article-type
+  choice; a failed or invalid inference is never a silent default. Each inference session uses
+  the stage timeout and ends as soon as its complete answer file is on disk.
 * **Every retry carries the previous attempt's failure.** A retry is a fresh sandbox re-materialized
   from the recorded inputs. Its prompt includes a budgeted failure summary in a
   `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` block and, when the sandbox write succeeds, the full record in
@@ -144,8 +146,15 @@ necessary to stop the repeat; the task's fixed read-only/evidence constraints st
   cold-start review -> review-finding filtering -> revise -> revision audit -> bounded repair ->
   verification -> integration of the whole pool -> judge wave -> champion audit -> champion
   bounded repair -> pre/post-repair champion judge -> round decision -> the next round's base from
-  this round's pin; the `deps_settled` edge into integration lets integration use available
-  repaired donors once the chain settles. There is
+  this round's pin. That is the general judged round; a concern-scoped round and the
+  `--champion-select revise|integrate` auto-promotion modes plan no judge panel or champion
+  audit, and a concern-scoped round and `revise` mode also plan no integration arm (Rules 1 and
+  5). A field with fewer than two deduplicated candidates also skips the judge wave and
+  champion audit (Rules 1 and 7). In a non-scoped feedback mode, the optional feedback stage
+  depends on the base and feeds the rewrites, guided review and response draft; the cold-start
+  review still starts from the base, and journal-mode concern/response stages follow Rule 1.
+  The `deps_settled` edge into integration lets integration use available repaired donors once
+  the chain settles. There is
   no in-place (nested) chain: `revision_chain` accepts only `linear`, and any other value is
   refused at startup.
 * **Compaction is the last step of `run-decide`, never a stage setting.**

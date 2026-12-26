@@ -14,18 +14,22 @@ role that owns it.
   other candidate. Its output is optionally audited and bounded-repaired with
   `--rewrite-audit on`; the default is off and records the unaudited candidate as a named gap.
 * GUIDED REVIEW (the checklist pass; run kind `guided_review`, directory `guided_review/`) — runs
-  the adopted sweeps and judgment passes (M1–M36, J1–J5) and the discovery round (D0–D5) over the
-  round's base. The review is OPEN-ENDED: the checklist is a floor, not a ceiling. It must surface
-  every problem the submission has, including prose quality, clarity, register, structure and every
-  issue a rewrite could fix; a problem no recorded check owns is filed as an X-* finding with its
-  own free-form class label. Its discovery round (D0–D5) is an open-ended second sweep that reads
-  the review's own artifacts as well as the corpus and files anything the first pass missed. When a
+  the round's selected review surface (rule 8): the adopted sweeps and judgment passes (M1–M36,
+  J1–J5) plus, in a full-scope review, the discovery round (D0–D5) over the round's base. The review
+  is OPEN-ENDED within that surface: the checklist is a floor, not a ceiling. A full-scope review
+  must surface every problem the submission has, including prose quality, clarity, register,
+  structure and every issue a rewrite could fix; a scoped review must surface every problem inside
+  its selected surface and records excluded classes under rule 8. A problem no recorded check owns
+  is filed as an X-* finding with its own free-form class label, within that surface. In a
+  full-scope review, the discovery round (D0–D5) is an open-ended second sweep that reads the
+  review's own artifacts as well as the corpus and files anything the first pass missed. When a
   prior round exists it reconciles that round's frozen findings and discovery
   list and reads the prior audit's `prior_audit/UNRESOLVED.md` observations (rule 8). It supplies F-* and X-* rows. The orchestrator freezes the combined list after
   collecting the enabled reviews, reserving X-9xx for cold-start findings;
   identification only, nothing edited, nothing scored.
-* COLD-START REVIEW — reads the same corpus cold and unanchored (no checklist, no class list, no
-  finding list, no review artifact, no seeded candidate inventory and no scope restriction) and
+* COLD-START REVIEW — in a full-scope review not replaced by a journal mode, when enabled, reads
+  the same corpus cold and unanchored (no checklist, no class list, no finding list, no review
+  artifact, no seeded candidate inventory and no scope restriction) and
   files ANY problem it judges defensible, on its own judgment and by any method it chooses, as
   X-9xx with a free-form class label. Its X-9xx rows join the reviewer's in the frozen list for
   the auditor's disposition; its independence from the checklist is the point.
@@ -109,8 +113,8 @@ role that owns it.
   `concerns/JF_concerns.json|md`, regenerates the `JF` finding list and `SEED_COVERAGE.md`, and
   updates its repair ledger and report. It never adds a concern, never edits the manuscript.
 * RESPONSE writes the final letter and response map from the admitted ledger and delivered package.
-  Its internal self audit is ADVISORY: it flags and repairs as much as it safely can under
-  `--response-self-audit` (default off), but an unresolved plan, blocked item or failed repair
+  Its optional internal write-audit chain (`--response-self-audit`, default off) is ADVISORY: it
+  flags and repairs as much as it safely can, but an unresolved plan, blocked item or failed repair
   never fails the response writer. The opt-in response-audit/response-repair chain re-audits
   the letter and owns its repair path when enabled: it is OFF by default, enabled with
   `--response-audit on`, and an explicit `off` records that chain as a named gap.
@@ -122,7 +126,11 @@ role that owns it.
   `response_map.json`: re-validates every audit row (rule 1B), applies only confirmed defects, edits only the response deliverable and writes its own
   `response_repair/REPAIR_LEDGER.json`. A claim the package does not support is corrected or
   downgraded to `planned`/`manual` with the exact author steps; a missing answer is added only when
-  the package supports it. Residuals are recorded for the round decision.
+  the package supports it. When the repair changed the letter, an independent verify-only
+  write-quality audit re-checks the final bytes; when that verification withholds the modified
+  letter, the pre-repair response ships with an author advisory, rather than starting a second
+  repair pass. A blocked verification fails the response verification. Residuals are recorded for
+  the round decision.
 * INTEGRATE — one run per selected pool member, reworking its own copy with every other member as donor. Its
   donor set is the caller-supplied candidate source under rule 1A, and it ports or mechanically
   merges a donor item only after the independent re-verification rule 1B requires and only where the
@@ -136,11 +144,12 @@ role that owns it.
   material. REWRITE consumes no findings. INTEGRATE consumes donor items under rules 1A and 1B.
   Both use the optional post-write audit/repair chain (`--rewrite-audit on` and
   `--integrate-audit on`; the default is off and records the unaudited candidate as a named
-  gap), and the panel still scores their eligible
+  gap), and the panel still scores their
   bytes in a judged round.
-* CHAMPION AUDIT AND BOUNDED REPAIR — after the round selects its champion, an independent
-  champion audit inspects that package, its base, the frozen findings and dispositions, and the
-  source hierarchy. A non-empty repairable plan opens ONE bounded repair session; the accepted
+* CHAMPION AUDIT AND BOUNDED REPAIR — in a judged general round with at least two deduplicated
+  candidates, when the champion audit is enabled, after the round selects its champion,
+  an independent champion audit inspects that package, its base, the frozen findings and
+  dispositions, and the source hierarchy. A non-empty repairable plan opens ONE bounded repair session; the accepted
   repaired package is a new candidate (`cr`), while the pre-repair champion stays intact. The
   pre-repaired and post-repaired champions are then compared by `--post-repair-judge` judges per
   side (default: the round's `--judges` value), and the round's final champion is the winner of
@@ -164,7 +173,9 @@ role that owns it.
   transfer/resubmit, pre-filtered LLM feedback alone in `llm`) into the complete enumerated concern ledger and, where the mode replaces the general
   review, into the finding list the single revision session follows. The concerns session reads that
   feedback as its object; it does not read the current round's general-review or cold-start
-  findings. Major and minor modes plan one scoped round. When a workflow with an earlier
+  findings. Major and minor modes plan one scoped round. A concern-scoped round has no judge
+  panel, no champion audit and no integration arm; the single concern-scoped revised arm is the
+  answer (rule 5). When a workflow with an earlier
   round uses concerns in place of general review, it also reconciles the prior frozen findings
   and discovery list and reads the prior audit's `prior_audit/UNRESOLVED.md`.
   Record the classes the pre-filter dropped and the scope of review outside the admitted ledger
@@ -246,10 +257,12 @@ candidate-source exception in rule 1A does not relax this rule.
 
 ## Rule 1C.
 
-**Independently audit the output of every covered authoring role.** The audit applies in both
-execution profiles. Bounded repairers have the separate checks in rule 1; REWRITE and INTEGRATE
-also use this writer audit/repair chain and remain judged candidates. A repairable finding
-triggers bounded repair for a repair-enabled audit. The response writer's internal self audit is
+**Audit each covered authoring role's output through its independent audit/repair gate when that
+gate is enabled.** The same audit contract applies in both execution profiles; the default states
+are below, and an explicit `off` is a named gap. Bounded repairers have the separate checks in
+rule 1; REWRITE and INTEGRATE also use this writer audit/repair chain and remain judged candidates.
+A repairable finding triggers bounded repair for a repair-enabled audit. The response writer's
+optional internal write-audit chain is
 advisory (it flags and repairs safely repairable items but never fails the writer); the
 response-audit/response-repair chain has its own switch (OFF by default) and owns the response
 repair when it is enabled; an explicit `off` records the skipped response repair as a named gap.
@@ -291,10 +304,10 @@ or venue rules; profile repair changes only the staged store, never the publishe
 scientific evidence or an unverifiable repair is recorded as blocked/manual work, never fabricated.
 For a REWRITE or INTEGRATE candidate the audit checks the candidate's own mandate: a pre-existing
 author decision, missing external evidence or unrepairable scientific defect that the candidate
-correctly records in its problems-surfaced report/ledger is carried as author work, not as a failed
-candidate. They are the author's or the review-finding-filtering-revise chain's to resolve, never a diversity
-arm's (rule 2). The candidate still fails on its own mandate violation or an unresolved repairable
-row.
+correctly records in its problems-surfaced report/ledger is carried as an advisory author-work
+item, not as a failed candidate. They are the author's or the review-finding-filtering-revise
+chain's to resolve, never a diversity arm's (rule 2). The candidate still fails on its own mandate
+violation or an unresolved repairable row.
 The champion audit applies the same advisory treatment to its author-work blockers (see
 CHAMPION AUDIT AND BOUNDED REPAIR): they are recorded as `author_work_advisory` and do not withhold
 a repaired champion whose repairable rows passed verification.
@@ -304,16 +317,20 @@ records the tolerated markers as a named gap. Without that record the strict ref
 
 There is at most ONE bounded-repair PASS per accepted writer attempt: one bounded plan, re-executed
 against the same confirmed rows at most a fixed number of times, never re-planned by the repairer.
-**The champion audit, the revision audit and review-finding filtering are ON by default;
-every other write-stage audit is OFF by default with its own
+**The champion audit, the revision audit and review-finding filtering are ON by default in the
+modes that stage them (the champion audit only where the round has a judged champion field;
+review-finding filtering only outside a concern-scoped round); every other write-stage audit is OFF by
+default with its own
 `--<stage>-audit on|off|on-with-both-judged` option**
 (`--config-fill-audit`, `--add-venue-audit`, `--conform-audit`,
 `--response-self-audit`, `--response-audit`, `--response-draft-audit`, `--feedback-audit`,
 `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`). Both `--champion-audit` and
 `--revision-audit` default to `on-with-both-judged`;
 `--review-finding-filtering` is the review-disposition stage. `on-with-both-judged` performs the
-audit and repair and judges both the pre- and post-repaired versions in a separate blinded pair
-panel; it is applicable only where both artifacts are judgeable manuscript/package versions
+audit and repair when that stage runs; in judged rounds where both the pre- and post-repaired
+versions exist, it also judges both in a separate blinded pair panel. With no judge panel, the
+pair panel is not materialized (for example, a revision audit in a concern-scoped or auto-promoted
+round still runs without one). It is applicable only where both artifacts are judgeable manuscript/package versions
 (champion, revision, conform, rewrite, integrate). The v1 pair panel is implemented for the champion and revision audits; the other applicable stages currently record a named gap. Other audits record a named gap. Uppercase
 `ON`/`OFF`/`ON-WITH-BOTH-JUDGED` override lowercase conflicts. An `off` value records a named
 gap and the affected output is reported unaudited.
@@ -349,13 +366,15 @@ under a new token does not re-key the rows it inherited, while a row it genuinel
 new severity at the same location, or the same rule at a new location) is still a regression. Second, a package may ship only ONE payload document per role: a second copy
 (two token generations of one role) is an error for the stage that INTRODUCED it and a reported
 item for a stage that only passed it on. Any other stage-level code check keeps its own contract.
-The separate independent verification never loops back into an earlier step and is never a failed
-attempt (rule 1); its unresolved rows or blocked work are AUTHOR WARNINGS. An ADVERSE
-VERIFICATION VERDICT with unresolved planned rows or blocked work withholds the repaired candidate
+The separate independent verification never loops back into an earlier step. An adverse verdict
+(unresolved planned rows or blocked work) is a completed verification whose reasons are AUTHOR
+WARNINGS, not a failed attempt (rule 1). Such an ADVERSE
+VERIFICATION VERDICT withholds the repaired candidate
 `a{k}r` from the judge field (the un-repaired `a{k}` stays the candidate); a clean verification
 admits it, and the warnings remain recorded for the author. A verification stage that
-produced no valid `AUDIT.json` has not recorded a verdict: that missing required record keeps
-`a{k}r` out of the judge field until it exists. A missing or invalid required audit or repair blocks acceptance of the output that depends on it.
+produced no valid `AUDIT.json` has not recorded a verdict: that missing required record fails the
+verification attempt and keeps `a{k}r` out of the judge field until a valid record exists. A
+missing or invalid required audit or repair blocks acceptance of the output that depends on it.
 An optional linear-chain step that exhausts its attempts is recorded as skipped. The round can
 continue with the original revision and other eligible candidates. A failed **required** repair is
 different: it leaves the round incomplete and keeps its dependent verification blocked, not
@@ -366,9 +385,10 @@ journal rules, so changing either requires a new conformance stage. A valid regi
 still owes journal finalization and its audited response where the mode requires one. Bounded repair
 never spawns an unbounded repair chain; a repair-introduced residual is withheld (with the
 pre-repair candidate decided and an author advisory) or handled by a bounded trim/follow-up,
-rather than staying terminal blocked/manual. Only true author-only work stays blocked. The
-champion audit is the exception: its author-work blockers are advisory (see CHAMPION AUDIT AND
-BOUNDED REPAIR).
+rather than staying terminal blocked/manual. Only true author-only work stays blocked, except
+where this policy makes author work advisory: REWRITE and INTEGRATE candidate producers, the
+champion-audit chain, and the response writer's optional `--response-self-audit` chain (see above
+and CHAMPION AUDIT AND BOUNDED REPAIR).
 
 ## Rule 1D.
 
