@@ -20,8 +20,13 @@ target journal's own author guide and say which source you used.
 - `WORK` = `./guided_review/work` — corpus, scripts, state
 - `raw-data/` (the raw-data area) — when SUBMISSION_DIR carries it: the **evidence
   area**, not submission content (see below)
-- `ZOTERO_SKILL` = the path in the `$ZOTERO_SKILL` environment variable (set by `./install_dependencies.sh`, normally `external/openai-plugins/plugins/zotero/skills/zotero/scripts/zotero.py` relative to that checkout; override if the user provides one; if absent → fall back to manual-verification)
-- `ZOT_CLI` = `zot` (pyzotero-cli) and the `$zotero-use` skill — the reference route for resolving citations read-only (`zot --local ... items list|get|citation|bib`, `zot fulltext get`). This review never edits a citation field and never writes to the Zotero library.
+- `ZOTERO_SKILL` = the path in the `$ZOTERO_SKILL` environment variable (set by
+  `./install_dependencies.sh`, normally
+  `external/openai-plugins/plugins/zotero/skills/zotero/scripts/zotero.py` relative to that
+  checkout; override if the user provides one; if absent → fall back to manual-verification)
+- `ZOT_CLI` = `zot` (pyzotero-cli) and the `$zotero-use` skill — the reference route for resolving
+  citations read-only (`zot --local ... items list|get|citation|bib`, `zot fulltext get`). This
+  review never edits a citation field and never writes to the Zotero library.
 
 If `SUBMISSION_DIR` does not exist or is empty: **STOP and ask the user.**
 
@@ -50,7 +55,33 @@ the journal modes' concern reconciliation and response letter are built from.
 
 ## Mission
 
-Diagnose, do not fix. Produce a findings report + artifacts that the revision skill (`paper-revise`) can consume mechanically. Length rule (replaces the former blanket exemption): **the venue profile's abstract/main-text limits apply, relaxed by the profile's own margins** — the numbers come from the run's venue profile (they are stated verbatim in the run's prompt and in `venue_profiles/<id>.json`; the pipeline assumes no journal) — e.g. a profile may set abstract ≤ 150 words +10% (≤ 165) and main text ≤ 3,000 words +25% (≤ 3,750, excluding abstract, Methods, references and figure legends; the profile's `counting.main_text.excludes` states its own span — the default leaves those four out, Frontiers counts Methods); another content type uses its own caps with the same margins. Words are maximal runs of non-space characters with a newline treated as space. Sweep **M19** reports over-cap sections as formatting findings; never cut content to meet a limit, never flag under-length abstract or main text (the limits are upper bounds and invent no minimum; the cover-letter preference is the one configured floor), and never strengthen or weaken a claim (in either direction) to reach one — a hedge the evidence requires is content, and stripping it is an overclaim. Sweep **M18** always enumerates every figure legend's word count (the venue profile requires legends to respect the article type's limit but publishes no number; an optional proxy cap only changes the disposition). Sweep **M20** always audits the OOXML style/formatting rows the pipeline's code-side scan seeds (break-only paragraph/blank page, running head on the title page, legend spacing, heading style drift, unintended italics incl. field-protected Zotero rows, character/word/sentence formatting islands, whole-paragraph formatting drift, inconsistent line-spacing/indent/alignment values, paragraph font-family/size drift, mixed URL/email treatments, mixed quotation marks, em-dash density). The cover letter's persuading part is measured against the venue profile's own `cover_letter` bound — a range, or a one-sided `at most N words` / `at least N words`; the built-in 300-500-word preference applies only when the profile configures no cover-letter block — and is a Minor formatting item, never a journal requirement; the letter's TOTAL content (salutation, body, disclosures and signature) is compared with the profile's `cover_letter.total_max` when one is configured; the shipped profiles set none, so that count is reported without a cap (also a Minor formatting item, never a gate). All output in English.
+Diagnose, do not fix. Produce a findings report + artifacts that the revision skill (`paper-revise`)
+can consume mechanically. Length rule (replaces the former blanket exemption):
+**the venue profile's abstract/main-text limits apply, relaxed by the profile's own margins** — the
+numbers come from the run's venue profile (they are stated verbatim in the run's prompt and in
+`venue_profiles/<id>.json`; the pipeline assumes no journal) — e.g. a profile may set abstract ≤ 150
+words +10% (≤ 165) and main text ≤ 3,000 words +25% (≤ 3,750, excluding abstract, Methods,
+references and figure legends; the profile's `counting.main_text.excludes` states its own span — the
+default leaves those four out, Frontiers counts Methods); another content type uses its own caps
+with the same margins. Words are maximal runs of non-space characters with a newline treated as
+space. Sweep **M19** reports over-cap sections as formatting findings; never cut content to meet a
+limit, never flag under-length abstract or main text (the limits are upper bounds and invent no
+minimum; the cover-letter preference is the one configured floor), and never strengthen or weaken a
+claim (in either direction) to reach one — a hedge the evidence requires is content, and stripping
+it is an overclaim. Sweep **M18** always enumerates every figure legend's word count (the venue
+profile requires legends to respect the article type's limit but publishes no number; an optional
+proxy cap only changes the disposition). Sweep **M20** always audits the OOXML style/formatting rows
+the pipeline's code-side scan seeds (break-only paragraph/blank page, running head on the title
+page, legend spacing, heading style drift, unintended italics incl. field-protected Zotero rows,
+character/word/sentence formatting islands, whole-paragraph formatting drift, inconsistent
+line-spacing/indent/alignment values, paragraph font-family/size drift, mixed URL/email treatments,
+mixed quotation marks, em-dash density). The cover letter's persuading part is measured against the
+venue profile's own `cover_letter` bound — a range, or a one-sided `at most N words` /
+`at least N words`; the built-in 300-500-word preference applies only when the profile configures no
+cover-letter block — and is a Minor formatting item, never a journal requirement; the letter's TOTAL
+content (salutation, body, disclosures and signature) is compared with the profile's
+`cover_letter.total_max` when one is configured; the shipped profiles set none, so that count is
+reported without a cap (also a Minor formatting item, never a gate). All output in English.
 
 **The review is OPEN-ENDED.** The M1–M36 sweeps and J1–J5 passes are a floor, not a ceiling.
 After them, surface every problem the submission has — including prose quality (clarity,
@@ -64,31 +95,84 @@ check names has not met this mandate. The discovery round is the same open-ended
 it reads the review's own artifacts as well as the corpus and files anything the first pass
 missed.
 
-Guidelines source: prefer a local copy of the author guidelines if present in the directory; otherwise the TARGET VENUE's own author guide -- the pipeline's venue profile names it
-(`venue_profiles/<id>.json`; the default profile's source is Nature Biotechnology's
-"Information for Authors" / Nature Portfolio author guide); **name the source/version you relied on in the summary.** Label every guideline-dependent finding `[required at initial submission]`, `[required at revised-submission stage — prepare now]`, or `[recommended]`. Never present convenience conventions as blocking requirements: when the venue's guide says
-initial submissions are format-flexible (Nature Portfolio's do), say so explicitly.
+Guidelines source: prefer a local copy of the author guidelines if present in the directory;
+otherwise the TARGET VENUE's own author guide -- the pipeline's venue profile names it
+(`venue_profiles/<id>.json`; the default profile's source is Nature Biotechnology's "Information for
+Authors" / Nature Portfolio author guide); **name the source/version you relied on in the summary.**
+Label every guideline-dependent finding `[required at initial submission]`,
+`[required at revised-submission stage — prepare now]`, or `[recommended]`. Never present
+convenience conventions as blocking requirements: when the venue's guide says initial submissions
+are format-flexible (Nature Portfolio's do), say so explicitly.
 
 ## Why this skill is built this way (read once)
 
-A plain "review my manuscript" prompt reliably misses low-salience mechanical issues (undefined acronyms, citation mismatches, inconsistent numbers), because LLM attention aggregates and skips when a single read spans thousands of tokens. The countermeasure is procedure, not intent: every mechanical check must **ENUMERATE every instance into an artifact table, then audit the table row by row**. Coverage comes from the artifact, not from attention. A sweep that reports zero findings without an artifact proves nothing — it is indistinguishable from "didn't check".
+A plain "review my manuscript" prompt reliably misses low-salience mechanical issues (undefined
+acronyms, citation mismatches, inconsistent numbers), because LLM attention aggregates and skips
+when a single read spans thousands of tokens. The countermeasure is procedure, not intent: every
+mechanical check must
+**ENUMERATE every instance into an artifact table, then audit the table row by row**. Coverage comes
+from the artifact, not from attention. A sweep that reports zero findings without an artifact proves
+nothing — it is indistinguishable from "didn't check".
 
 ## Hard rules
 
 1. **Identification only** — findings, never edits. Never modify any file in SUBMISSION_DIR.
-2. **Never invent.** Unresolvable value → status `unresolvable` (and list the manual verification it needs). Guideline rule you cannot verify → `guideline-dependent`. Missing data → note a placeholder may be needed; never fabricate.
-3. **No silent skips.** Every check ID must end up in the coverage table with a real disposition (`N findings` / `clean — basis: <artifact/locations>` / `unable — <reason>`), and the verdict goes in the row's `disposition` cell: `detail` is free text and is read only to accept a bare verdict whose `Basis:`/`Reason:` is written there, so a zero-finding row is `clean — basis: <artifact>` in `disposition`, not a bare `clean`. "Not checked" is not an allowed value.
-4. **Mechanical sweeps M1–M17 are EXHAUSTIVE and MANDATORY, and M18 (figure-legend lengths), M19 (abstract/main-text length plus the cover-letter preference) and M20 (OOXML style/formatting uniformity, enumerated by the pipeline's code-side scan) always run with them, together with the adopted sweeps M21–M24 (correspondence policy, data/code-availability integrity, supplementary parity, concept/term families), the REWRITE-PARITY checks M25–M29 (figure-artwork/text parity, house-style/orthographic conventions, claim→evidence coverage, sibling-definition symmetry, caption-promise vs printed-schema parity), the SOURCE-HIERARCHY reconciliation M30 (a written claim against the code/raw data that produced it) and the EVIDENCE-INTEGRITY sweeps M31–M36 (artwork-versus-legend consistency, a headline statistic against the correction the paper itself states, availability-locator finality, figure-source-data coverage, disclosure/provenance completeness, and M36's Zotero live-field refresh parity).** M18's optional proxy cap only changes whether an over-count legend is reported as an over-cap item. Only judgment passes J1–J5 may be prioritized; J5 (architecture & rewrite-class) produces scope-level rows in `OUT/ARCHITECTURE.md`, not per-sentence findings. The word "non-exhaustive" never applies to a mechanical sweep.
-5. **One finding per instance.** "Several acronyms are undefined" is not a finding; each undefined acronym is its own finding with its own ID, quote, and location.
-   M1(a) "used before it is defined" includes the acronym-first compound: a sentence that prints the short form first and the expansion after it (`MALBAC-sequenced (multiple annealing …)`) has used the token before defining it. When the sentence itself prints the expansion, the token IS an abbreviation being defined, so "it is a tool/proper name" is not a disposition.
-6. **Sweep pattern for every mechanical check:** ENUMERATE (script preferred; scripts live in `WORK/`) → ARTIFACT (`OUT/artifacts/<ID>.md` for the M1/M2/M4–M17 tables; term/value occurrence enumerations are written to `WORK/occurrences_<slug>.md`; for M8 those are the RAW enumerations, and the required consolidated M8 artifact is `OUT/artifacts/M8_terms.md` (entity | variant forms | counts | locations | consistent?) — pass `--out OUT/artifacts` if you prefer the raw files alongside the others; every instance gets a row, including rows later judged OK; the artifact spans the whole submission corpus, not one file) → AUDIT (each row gets: a finding ID, `OK`, or `unable — <reason>`) → REPORT (findings derived only from artifact rows, never from general impression).
+2. **Never invent.** Unresolvable value → status `unresolvable` (and list the manual verification it
+   needs). Guideline rule you cannot verify → `guideline-dependent`. Missing data → note a
+   placeholder may be needed; never fabricate.
+3. **No silent skips.** Every check ID must end up in the coverage table with a real disposition
+   (`N findings` / `clean — basis: <artifact/locations>` / `unable — <reason>`), and the verdict
+   goes in the row's `disposition` cell: `detail` is free text and is read only to accept a bare
+   verdict whose `Basis:`/`Reason:` is written there, so a zero-finding row is
+   `clean — basis: <artifact>` in `disposition`, not a bare `clean`. "Not checked" is not an allowed
+   value.
+4. **Mechanical sweeps M1–M17 are EXHAUSTIVE and MANDATORY, and M18 (figure-legend lengths), M19
+   (abstract/main-text length plus the cover-letter preference) and M20 (OOXML style/formatting
+   uniformity, enumerated by the pipeline's code-side scan) always run with them, together with the
+   adopted sweeps M21–M24 (correspondence policy, data/code-availability integrity, supplementary
+   parity, concept/term families), the REWRITE-PARITY checks M25–M29 (figure-artwork/text parity,
+   house-style/orthographic conventions, claim→evidence coverage, sibling-definition symmetry,
+   caption-promise vs printed-schema parity), the SOURCE-HIERARCHY reconciliation M30 (a written
+   claim against the code/raw data that produced it) and the EVIDENCE-INTEGRITY sweeps M31–M36
+   (artwork-versus-legend consistency, a headline statistic against the correction the paper itself
+   states, availability-locator finality, figure-source-data coverage, disclosure/provenance
+   completeness, and M36's Zotero live-field refresh parity).** M18's optional proxy cap only
+   changes whether an over-count legend is reported as an over-cap item. Only judgment passes J1–J5
+   may be prioritized; J5 (architecture & rewrite-class) produces scope-level rows in
+   `OUT/ARCHITECTURE.md`, not per-sentence findings. The word "non-exhaustive" never applies to a
+   mechanical sweep.
+5. **One finding per instance.** "Several acronyms are undefined" is not a finding; each undefined
+   acronym is its own finding with its own ID, quote, and location. M1(a) "used before it is
+   defined" includes the acronym-first compound: a sentence that prints the short form first and the
+   expansion after it (`MALBAC-sequenced (multiple annealing …)`) has used the token before defining
+   it. When the sentence itself prints the expansion, the token IS an abbreviation being defined, so
+   "it is a tool/proper name" is not a disposition.
+6. **Sweep pattern for every mechanical check:** ENUMERATE (script preferred; scripts live in
+   `WORK/`) → ARTIFACT (`OUT/artifacts/<ID>.md` for the M1/M2/M4–M17 tables; term/value occurrence
+   enumerations are written to `WORK/occurrences_<slug>.md`; for M8 those are the RAW enumerations,
+   and the required consolidated M8 artifact is `OUT/artifacts/M8_terms.md` (entity | variant
+   forms | counts | locations | consistent?) — pass `--out OUT/artifacts` if you prefer the raw
+   files alongside the others; every instance gets a row, including rows later judged OK; the
+   artifact spans the whole submission corpus, not one file) → AUDIT (each row gets: a finding ID,
+   `OK`, or `unable — <reason>`) → REPORT (findings derived only from artifact rows, never from
+   general impression).
 7. **A sweep with zero findings is INVALID unless its artifact exists and every row is disposed.**
-8. **The evidence areas (`raw-data/`, `human-review-feedback/`, `llm-review-feedback/`) are EVIDENCE, not submission content.** Their text never feeds a written-surface sweep (M1–M29), a word count (M18/M19), a file-hygiene row (M9) or a finding's evidence quote; the same holds for a feedback/response document kept elsewhere in the corpus, by name. M30 alone reads `raw-data/`, as the producer side of a written claim; the human feedback (and, when supplied, the pre-filtered LLM review) drives the concern reconciliation. Editors'/reviewers'/LLM-review feedback is external prose and is never attributed to the authors.
-   The child `human-review-feedback/original_submission/`, when present, is the manuscript version the previous journal's reviewers actually saw — evidence for resolving what a concern refers to and whether the current submission already answers it, never a submission document, a sweep surface, a quotation source or a candidate version.
+8. **The evidence areas (`raw-data/`, `human-review-feedback/`, `llm-review-feedback/`) are
+   EVIDENCE, not submission content.** Their text never feeds a written-surface sweep (M1–M29), a
+   word count (M18/M19), a file-hygiene row (M9) or a finding's evidence quote; the same holds for a
+   feedback/response document kept elsewhere in the corpus, by name. M30 alone reads `raw-data/`, as
+   the producer side of a written claim; the human feedback (and, when supplied, the pre-filtered
+   LLM review) drives the concern reconciliation. Editors'/reviewers'/LLM-review feedback is
+   external prose and is never attributed to the authors. The child
+   `human-review-feedback/original_submission/`, when present, is the manuscript version the
+   previous journal's reviewers actually saw — evidence for resolving what a concern refers to and
+   whether the current submission already answers it, never a submission document, a sweep surface,
+   a quotation source or a candidate version.
 
 ## Bundled scripts (use them — they exist so enumeration is deterministic)
 
-All stdlib-only Python, runnable anywhere Python 3.9+ exists. Copy them into `WORK/` or invoke them in place; keep any adaptations in `WORK/` so runs are reproducible.
+All stdlib-only Python, runnable anywhere Python 3.9+ exists. Copy them into `WORK/` or invoke them
+in place; keep any adaptations in `WORK/` so runs are reproducible.
 
 | script | purpose |
 |---|---|
@@ -100,27 +184,71 @@ All stdlib-only Python, runnable anywhere Python 3.9+ exists. Copy them into `WO
 | `scripts/enumerate_conventions.py` | M26 house-style/orthographic convention sweep: every occurrence of a US/UK spelling, hyphenation or preverb variant, from a built-in family list plus data-driven candidate pairs, one row per occurrence. Also reused by paper-revise for the convention propagation pass. |
 | `scripts/count_words.py` | M19: counts a document's abstract, main text and cover letter with the pipeline's word rule (maximal runs of non-space characters, newline = space); reads `.tex`/`.ltx` sources (abstract environment, section headings, `\caption` lines) like the other formats; `--section cover-letter` counts the persuading part (salutation/signature/disclosures excluded) against the venue profile's own `cover_letter` bound (a range, or a one-sided `at most N`/`at least N`; the built-in 300-500 preference only when the profile configures no cover-letter block) AND, when the profile sets `cover_letter.total_max`, the letter's TOTAL content against that operator cap; `--json` for the artifact rows and `--base-abstract`/`--base-main-text` for another content type. It LOCATES figure/table captions to subtract them from the main-text count but has no per-caption enumeration mode: M18 enumerates each legend from the corpus and applies the same word rule (`document | caption id | word count`) |
 
-If a script misses a case class (e.g., a citation style it can't parse), **extend it in `WORK/`** rather than falling back to eyeballing.
+If a script misses a case class (e.g., a citation style it can't parse), **extend it in `WORK/`**
+rather than falling back to eyeballing.
 
 ## Phases (in order; each completes before the next)
 
-**Phase 1 — Setup.** Run `convert_corpus.py` on SUBMISSION_DIR. Review the inventory: role classification, editable vs read-only, conversion status. Every conversion failure is recorded, never skipped. Images are marked `visually unverifiable` unless OCR/VLM is available; when a renderer exists, render and LOOK. Zotero live fields: the converter marks them `[[FIELD: ...]]`; check the rendered text; an unreadable or incomplete field goes to the manual-verification list (tell the user to verify it in Word). Resolve citations READ-ONLY with `ZOT_CLI` / `$ZOTERO_SKILL` (parent bibliographic item keys, never attachment keys; confirm title, creators, year, DOI) and never write to the library: a suspected metadata error becomes a finding with the proposed correction.
+**Phase 1 — Setup.** Run `convert_corpus.py` on SUBMISSION_DIR. Review the inventory: role
+classification, editable vs read-only, conversion status. Every conversion failure is recorded,
+never skipped. Images are marked `visually unverifiable` unless OCR/VLM is available; when a
+renderer exists, render and LOOK. Zotero live fields: the converter marks them `[[FIELD: ...]]`;
+check the rendered text; an unreadable or incomplete field goes to the manual-verification list
+(tell the user to verify it in Word). Resolve citations READ-ONLY with `ZOT_CLI` / `$ZOTERO_SKILL`
+(parent bibliographic item keys, never attachment keys; confirm title, creators, year, DOI) and
+never write to the library: a suspected metadata error becomes a finding with the proposed
+correction.
 
-**Phase 2 — Sweeps.** Mechanical sweeps M1–M17 plus M18 (legend lengths, always enumerated), M19 (abstract/main-text length plus the cover-letter preference) and M20 (OOXML style/formatting uniformity; the pipeline seeds `guided_review/work/FORMAT_SCAN.json` and `guided_review/artifacts/M20_formatting.md`, and every row must be disposed), the adopted sweeps M21–M24 (correspondence policy, data/code-availability integrity, supplementary parity, concept/term families), the rewrite-parity checks M25–M29 (artwork/text parity, house-style conventions, claim→evidence coverage, sibling-definition symmetry, caption-promise parity), the source-hierarchy reconciliation M30 (the seeded `guided_review/artifacts/M30_hierarchy_reconciliation.md` rows, disposed, plus the producers the code cannot see), the evidence-integrity sweeps M31–M36 (the seeded `guided_review/artifacts/M31_artwork_legend.md` through `guided_review/artifacts/M36_zotero_parity.md` artifacts, every row disposed) and judgment passes J1–J5 (J5 writes `OUT/ARCHITECTURE.md`, one row per scope): procedures, artifact columns, finding rules, classification, and the finding format are specified in the appendix below — follow it exactly. One sweep at a time; finish one artifact before starting the next. For long documents, sweep file by file, then merge so every artifact spans the whole corpus. **Then run the OPEN-ENDED pass** (appendix, §OPEN-ENDED PASS): the checklist is a floor; surface every remaining problem, including prose quality and every rewrite-fixable issue, filing anything no check owns as an X-* finding with its own free-form class label.
+**Phase 2 — Sweeps.** Mechanical sweeps M1–M17 plus M18 (legend lengths, always enumerated), M19
+(abstract/main-text length plus the cover-letter preference) and M20 (OOXML style/formatting
+uniformity; the pipeline seeds `guided_review/work/FORMAT_SCAN.json` and
+`guided_review/artifacts/M20_formatting.md`, and every row must be disposed), the adopted sweeps
+M21–M24 (correspondence policy, data/code-availability integrity, supplementary parity, concept/term
+families), the rewrite-parity checks M25–M29 (artwork/text parity, house-style conventions,
+claim→evidence coverage, sibling-definition symmetry, caption-promise parity), the source-hierarchy
+reconciliation M30 (the seeded `guided_review/artifacts/M30_hierarchy_reconciliation.md` rows,
+disposed, plus the producers the code cannot see),
+the evidence-integrity sweeps M31–M36 (the seeded `guided_review/artifacts/M31_artwork_legend.md`
+through
+`guided_review/artifacts/M36_zotero_parity.md` artifacts, every row disposed) and judgment passes
+J1–J5 (J5 writes `OUT/ARCHITECTURE.md`, one row per scope): procedures, artifact columns, finding
+rules, classification, and the finding format are specified in the appendix below — follow it
+exactly. One sweep at a time; finish one artifact before starting the next. For long documents,
+sweep file by file, then merge so every artifact spans the whole corpus.
+**Then run the OPEN-ENDED pass** (appendix, §OPEN-ENDED PASS): the checklist is a floor; surface
+every remaining problem, including prose quality and every rewrite-fixable issue, filing anything no
+check owns as an X-* finding with its own free-form class label.
 
-**Phase 3 — Discovery round.** D0–D5 per `references/discovery.md`: this is the OPEN-ENDED second sweep — it reads the review's own findings and artifacts and hunts ANY problem the first pass missed, including prose quality and every rewrite-fixable issue, not only issue classes outside the checklist; outputs `OUT/round2/findings_extra.{md,json}` and `OUT/round2/new_sweeps.md`. If the user passes `discover` as the argument, run ONLY this phase against existing findings and stop.
+**Phase 3 — Discovery round.** D0–D5 per `references/discovery.md`: this is the OPEN-ENDED second
+sweep — it reads the review's own findings and artifacts and hunts ANY problem the first pass
+missed, including prose quality and every rewrite-fixable issue, not only issue classes outside the
+checklist; outputs `OUT/round2/findings_extra.{md,json}` and `OUT/round2/new_sweeps.md`. If the user
+passes `discover` as the argument, run ONLY this phase against existing findings and stop.
 
 ## Output (write incrementally — never assemble only at the end)
 
-Truncation silently drops exactly the tail-end mechanical findings, so append each artifact and finding block to the files as it is produced.
+Truncation silently drops exactly the tail-end mechanical findings, so append each artifact and
+finding block to the files as it is produced.
 
 `OUT/findings.md`:
 1. File inventory (from Phase 1).
 2. All sweep artifacts as titled appendix tables (or pointers to `OUT/artifacts/`).
-3. Findings grouped by category 0–5, each entry: ID (`F-001`…), location (document/section/paragraph/line/figure/table; a J5 architecture finding names its paragraph-range scope instead and records it in a `scope` key), category, check ID (M1–M36, J1–J5, and any adopted sweep IDs M37+), severity, short verbatim evidence quote (J5: the current → proposed outline), concise explanation, status (`resolvable` / `unresolvable` / `guideline-dependent`).
+3. Findings grouped by category 0–5, each entry: ID (`F-001`…), location
+   (document/section/paragraph/line/figure/table; a J5 architecture finding names its
+   paragraph-range scope instead and records it in a `scope` key), category, check ID (M1–M36,
+   J1–J5, and any adopted sweep IDs M37+), severity, short verbatim evidence quote (J5: the current
+   → proposed outline), concise explanation, status (`resolvable` / `unresolvable` /
+   `guideline-dependent`).
 4. Per-document index of finding IDs.
-5. Coverage table: every check ID (M1–M17, J1–J5, M18 (legend counts), M19 (abstract/main-text/cover-letter lengths), M20 (OOXML style/formatting rows from the pipeline's scan), M21–M24 (the earlier adopted sweeps), M25–M29 (the rewrite-parity checks), M30 (the source-hierarchy reconciliation), M31–M36 (the evidence-integrity sweeps, including M36's Zotero live-field refresh parity) and any further adopted sweep IDs M37+) → `N findings` / `clean — basis` / `unable — <reason>`.
-6. Summary note: counts by category/severity; unresolved gaps; missing-citation issues; ambiguous context; unresolvable contradictions; the manual-verification list (incl. Zotero fields); guidelines source/version; items to re-check against the current author guide.
+5. Coverage table: every check ID (M1–M17, J1–J5, M18 (legend counts), M19
+   (abstract/main-text/cover-letter lengths), M20 (OOXML style/formatting rows from the pipeline's
+   scan), M21–M24 (the earlier adopted sweeps), M25–M29 (the rewrite-parity checks), M30 (the
+   source-hierarchy reconciliation), M31–M36 (the evidence-integrity sweeps, including M36's Zotero
+   live-field refresh parity) and any further adopted sweep IDs M37+) → `N findings` /
+   `clean — basis` / `unable — <reason>`.
+6. Summary note: counts by category/severity; unresolved gaps; missing-citation issues; ambiguous
+   context; unresolvable contradictions; the manual-verification list (incl. Zotero fields);
+   guidelines source/version; items to re-check against the current author guide.
 
 `OUT/findings.json` (machine-readable, consumed by paper-revise):
 ```json
@@ -132,19 +260,34 @@ Truncation silently drops exactly the tail-end mechanical findings, so append ea
  "coverage": [{"check": "M1", "disposition": "N findings", "detail": "..."}]}
 ```
 
-**Verification pass before finalizing:** confirm every artifact row has a disposition; confirm every check ID is present in the coverage table; add any missed findings with new IDs; state in the summary that the pass was performed.
+**Verification pass before finalizing:** confirm every artifact row has a disposition; confirm every
+check ID is present in the coverage table; add any missed findings with new IDs; state in the
+summary that the pass was performed.
 
 ## Execution discipline
 
 - One sweep at a time; artifact complete before the next begins.
 - Prefer scripts over attention for all enumeration; judgment only classifies rows.
-- Long sessions: maintain `WORK/STATE.md` (current sweep, pending steps, open questions) so the workflow resumes without loss.
-- Grow the skill: after the discovery round, validate the proposals in `OUT/round2/new_sweeps.md` with the user and append them to `references/sweeps.md` as M37, M38… (M18–M20 are reserved by the pipeline and M21–M36 are adopted — see `references/sweeps.md`) — the checklist converges toward exhaustiveness over successive runs instead of pretending to be exhaustive on day one. If the skill directory is read-only (common for an installed skill), do not fight it: keep the accepted text in `OUT/round2/new_sweeps.md` and hand the user the exact block to append.
+- Long sessions: maintain `WORK/STATE.md` (current sweep, pending steps, open questions) so the
+  workflow resumes without loss.
+- Grow the skill: after the discovery round, validate the proposals in `OUT/round2/new_sweeps.md`
+  with the user and append them to `references/sweeps.md` as M37, M38… (M18–M20 are reserved by the
+  pipeline and M21–M36 are adopted — see `references/sweeps.md`) — the checklist converges toward
+  exhaustiveness over successive runs instead of pretending to be exhaustive on day one. If the
+  skill directory is read-only (common for an installed skill), do not fight it: keep the accepted
+  text in `OUT/round2/new_sweeps.md` and hand the user the exact block to append.
 
 ## Acceptance checks (for the human, after the run)
 
-1. `findings.md` coverage table lists every defined check ID: M1–M17, J1–J5, M18 (legend counts), M19 (abstract/main-text/cover-letter lengths), M20 (OOXML style/formatting rows), M21–M24 (the earlier adopted sweeps), M25–M29 (the rewrite-parity checks), M30 (the source-hierarchy reconciliation), M31–M36 (the evidence-integrity sweeps, including M36's Zotero live-field refresh parity) and any further adopted sweep IDs from M37 upward.
-2. Every sweep with findings has a matching artifact file in `guided_review/artifacts/` (for M8, the consolidated `guided_review/artifacts/M8_terms.md` is the artifact; its raw occurrence enumerations live in `guided_review/work/occurrences_*.md`). A sweep with findings but no artifact means it worked from impression — re-run that sweep.
+1. `findings.md` coverage table lists every defined check ID: M1–M17, J1–J5, M18 (legend counts),
+   M19 (abstract/main-text/cover-letter lengths), M20 (OOXML style/formatting rows), M21–M24 (the
+   earlier adopted sweeps), M25–M29 (the rewrite-parity checks), M30 (the source-hierarchy
+   reconciliation), M31–M36 (the evidence-integrity sweeps, including M36's Zotero live-field
+   refresh parity) and any further adopted sweep IDs from M37 upward.
+2. Every sweep with findings has a matching artifact file in `guided_review/artifacts/` (for M8, the
+   consolidated `guided_review/artifacts/M8_terms.md` is the artifact; its raw occurrence
+   enumerations live in `guided_review/work/occurrences_*.md`). A sweep with findings but no
+   artifact means it worked from impression — re-run that sweep.
 3. Each finding points to a specific word/number/phrase with a verbatim quote, not a whole passage.
 4. `findings.json` exists and every finding has all eight fields.
 
@@ -204,12 +347,19 @@ view; see the judge prompt's evidence-area rule.)
 ## CLASSIFICATION
 
 Categories (stable labels, used in findings):
-- **0 — Editor/Reviewer Concerns**: scope fit, rigor, overclaiming, ethics, data availability, figure quality (anything an editor or reviewer at the target venue could raise).
-- **1 — Completeness & Factual Integrity**: mandatory items missing; factual errors; reference integrity; cross-document inconsistencies.
-- **2 — Writing Quality, Logic, and Repetition**: grammar, narrative flow, one-message-per-paragraph, redundant phrasing, terminology conventions, document hygiene.
-- **3 — Plagiarism and AI-Generated Content**: uncited related work, duplication, unattributed copying, evidence-based AI-content suspicion (always "possible", never an accusation), Springer Nature genative-AI policy compliance.
-- **4 — Technical Formatting**: per-format rules (LaTeX refs, docx styles), alignment, fonts, headings, numbering, caption placement, math/notation, mixed formats.
-- **5 — Missing / Unneeded Information**: guideline-required info beyond §1's list; superfluous files/content (drafts, internal notes, uncited items, PII).
+- **0 — Editor/Reviewer Concerns**: scope fit, rigor, overclaiming, ethics, data availability,
+  figure quality (anything an editor or reviewer at the target venue could raise).
+- **1 — Completeness & Factual Integrity**: mandatory items missing; factual errors; reference
+  integrity; cross-document inconsistencies.
+- **2 — Writing Quality, Logic, and Repetition**: grammar, narrative flow,
+  one-message-per-paragraph, redundant phrasing, terminology conventions, document hygiene.
+- **3 — Plagiarism and AI-Generated Content**: uncited related work, duplication, unattributed
+  copying, evidence-based AI-content suspicion (always "possible", never an accusation), Springer
+  Nature genative-AI policy compliance.
+- **4 — Technical Formatting**: per-format rules (LaTeX refs, docx styles), alignment, fonts,
+  headings, numbering, caption placement, math/notation, mixed formats.
+- **5 — Missing / Unneeded Information**: guideline-required info beyond §1's list; superfluous
+  files/content (drafts, internal notes, uncited items, PII).
 
 Severity has THREE rungs, and it is a DISTANCE FROM CORRECT -- in every category and in every
 scored class (correctness, preservation, completeness, consistency, writing, formatting), not
@@ -332,15 +482,15 @@ direction, never a neutral preference for caution. The review's J3 rows and the
 claim-strength pair; the other pairs are stated in their own sweep (M5, M21,
 M22, M27/M29) and in the class table above.
 
-Propagation order (which occurrence you update FIRST when a correction
-propagates — never which value wins):
-**supplementary tables > supplementary figures/notes > main figures & legends > Methods > main text (Results/Discussion) > abstract > cover letter.**
-When two sources disagree about a VALUE, the standing source hierarchy decides
-which value is authoritative (`github/gitlab code > local raw-data > local raw-code > main figures >
-supplementary figures > main tables > supplementary tables > main text >
-supplementary text`); this list only orders the occurrences you update.
-If the authoritative value cannot be determined (e.g., only visible inside a
-read-only image), mark the finding `unresolvable` and list the manual verification it needs.
+Propagation order (which occurrence you update FIRST when a correction propagates — never which
+value wins): **supplementary tables > supplementary figures/notes > main figures & legends >
+Methods > main text (Results/Discussion) > abstract > cover letter.**
+When two sources disagree about a VALUE, the standing source hierarchy decides which value is
+authoritative
+(`github/gitlab code > local raw-data > local raw-code > main figures > supplementary figures > main tables > supplementary tables > main text > supplementary text`);
+this list only orders the occurrences you update. If the authoritative value cannot be determined
+(e.g., only visible inside a read-only image), mark the finding `unresolvable` and list the manual
+verification it needs.
 
 Statuses: `resolvable` / `unresolvable` / `guideline-dependent` (list the manual verification an
 `unresolvable` finding needs beside the finding, never in the status cell).
@@ -474,7 +624,10 @@ form as written | excerpt) -- audit each of those rows individually.
 - (e) two or more different acronyms for the same entity
 - (f) redefined in main text after first definition
 - (g) non-standard acronym used in a figure legend or table footnote without a local definition
-- (h) non-exempt acronym in the title, or in the abstract that is not defined at first use within the abstract. Label these `[recommended]` (Minor) unless the current author guide makes them mandatory; the target venue may ask titles to avoid abbreviations (Nature Biotechnology does), but never present a convenience convention as a blocking requirement.
+- (h) non-exempt acronym in the title, or in the abstract that is not defined at first use within
+  the abstract. Label these `[recommended]` (Minor) unless the current author guide makes them
+  mandatory; the target venue may ask titles to avoid abbreviations (Nature Biotechnology does), but
+  never present a convenience convention as a blocking requirement.
 - (i) inconsistent formatting (scRNAseq vs scRNA-seq; hyphenation; case) -- an
   inflectional plural is NOT a formatting variant: `HSPs` (like `CNs` in rule
   (c)) is an accepted use of `HSP`, so report only a non-inflectional
@@ -549,13 +702,13 @@ every in-text call-out (one row) + auto-derived mismatches.
 - listed but never cited (uncited entry)
 - duplicate reference entries
 - misordered numeric call-outs / list numbering gaps
-- wrong citation content: authors, year, journal, volume/pages, DOI (verify against internal knowledge; flag suspected hallucinated/nonexistent references — flag, never guess)
-- **an entry's DOI that resolves to a DIFFERENT work than the entry names**
-  (`M2_references.md`: the resolver's record names a different work — different
-  authors, journal, volume/pages, or a title that is not a short/full-length
-  variant of the entry's title — not merely a shorter/fuller title or an
-  online-first vs issue year). Evidence: the verdict row with the returned
-  title, year and creators beside the entry's own text. This is a correctness finding, and the fix is the entry's
+- wrong citation content: authors, year, journal, volume/pages, DOI (verify against internal
+  knowledge; flag suspected hallucinated/nonexistent references — flag, never guess)
+- **an entry's DOI that resolves to a DIFFERENT work than the entry names** (`M2_references.md`: the
+  resolver's record names a different work — different authors, journal, volume/pages, or a title
+  that is not a short/full-length variant of the entry's title — not merely a shorter/fuller title
+  or an online-first vs issue year). Evidence: the verdict row with the returned title, year and
+  creators beside the entry's own text. This is a correctness finding, and the fix is the entry's
   identifier — never deleting the DOI so the row disappears;
 - **an entry whose stated DOI is not registered** (verdict `absent`: neither
   metadata agency — Crossref or DataCite — returned a record AND the DOI handle
@@ -683,16 +836,15 @@ priority.
 **Purpose:** every item the submission must contain, checked across the
 ENTIRE directory regardless of editability.
 
-**Enumeration — the checklist itself is the enumeration:**
-cover letter (addressed to editor; significance; plain formatting) · title
-page (title, authors, affiliations, corresponding author + email, ORCID) ·
-abstract · main text · Methods · references · figures with legends · tables ·
-combined Supplementary Information (where required) · the venue's
-own reporting summary (the Nature Portfolio Reporting Summary when that is the venue) · data availability statement · code availability
-statement · author contributions · competing interests declaration ·
-funding/acknowledgements · ethics/consent statements (IRB/animal approval
-where applicable) · permissions for reused material · accession numbers ·
-(preprint disclosure; clinical-trial registration if applicable).
+**Enumeration — the checklist itself is the enumeration:** cover letter (addressed to editor;
+significance; plain formatting) · title page (title, authors, affiliations, corresponding author +
+email, ORCID) · abstract · main text · Methods · references · figures with legends · tables ·
+combined Supplementary Information (where required) · the venue's own reporting summary (the Nature
+Portfolio Reporting Summary when that is the venue) · data availability statement · code
+availability statement · author contributions · competing interests declaration ·
+funding/acknowledgements · ethics/consent statements (IRB/animal approval where applicable) ·
+permissions for reused material · accession numbers · (preprint disclosure; clinical-trial
+registration if applicable).
 
 **Artifact:** `M5_mandatory.md`, with TWO tables because the sweep runs in
 both directions:
@@ -770,7 +922,8 @@ gene/protein symbols: enumerate each symbol's occurrences.
 locations | consistent?
 
 **Finding rules:**
-- same entity referred to by 2+ different terms/variants (one finding per entity, listing both variants' locations)
+- same entity referred to by 2+ different terms/variants (one finding per entity, listing both
+  variants' locations)
 - species names not italicized / genus abbreviated before first full mention
 - gene vs protein nomenclature convention violations ( italics, capitalization per convention)
 - mixed spelling conventions (US vs UK English within the same document)
@@ -989,13 +1142,12 @@ disposition
 
 ## M18 — Figure-legend length (always enumerated; the cap is optional)
 
-**Purpose:** the target venue's formatting guide requires a figure legend
-not to exceed "the word limit of the article type" but publishes no number (the
-run's venue profile (the profile the pipeline resolved for this submission; its own limits and statement vocabulary are authoritative): checked against its submission
-guidelines, 2026-09-19). M18 therefore ALWAYS
-enumerates every legend's word count; the orchestration pipeline may add a proxy
-cap (`--caption-limit N`, default 0 = no cap) to turn a count into a reportable
-over-cap item.
+**Purpose:** the target venue's formatting guide requires a figure legend not to exceed "the word
+limit of the article type" but publishes no number (the run's venue profile (the profile the
+pipeline resolved for this submission; its own limits and statement vocabulary are authoritative):
+checked against its submission guidelines, 2026-09-19). M18 therefore ALWAYS enumerates every
+legend's word count; the orchestration pipeline may add a proxy cap (`--caption-limit N`, default
+0 = no cap) to turn a count into a reportable over-cap item.
 
 **Enumeration:** every figure caption / legend in the corpus (the leading
 "Figure N |" label and title count; labels drawn inside the artwork do not)
@@ -1068,14 +1220,13 @@ journal requirement and never gated. `count_words.py --section cover-letter` cou
 **Enumeration:** for every document that carries one, one row per section into
 `M19_length.md`: document | section (abstract / main text / cover letter) | word
 count | the relaxed cap applied and its source | disposition
-(OK / over cap → finding id / over cap but not compressible without losing
-content → manual verification item). Say in the artifact which text was counted
-as the main text. Only SUBMISSION documents are counted — `raw-data/` files and
-the editors'/reviewers' feedback inside it are evidence, never an abstract, main
-text or cover letter, whatever their names. When no editable manuscript or cover letter exists and the
-text lives only in a PDF/slide rendering, the row is `unable — the only copy is
-not editable; the author must convert/count it` (a manual item), never a silent
-skip.
+(OK / over cap → finding id / over cap but not compressible without losing content → manual
+verification item). Say in the artifact which text was counted as the main text. Only SUBMISSION
+documents are counted — `raw-data/` files and the editors'/reviewers' feedback inside it are
+evidence, never an abstract, main text or cover letter, whatever their names. When no editable
+manuscript or cover letter exists and the text lives only in a PDF/slide rendering, the row is
+`unable — the only copy is not editable; the author must convert/count it` (a manual item), never a
+silent skip.
 
 **Finding rules (one per instance):**
 - abstract over the cap → CATEGORY-4 (technical formatting) finding
@@ -1086,12 +1237,12 @@ skip.
 - a section that cannot be brought within the cap without losing content →
   `unable — needs the author's judgement`, listed for manual action
 
-**Never:** flag UNDER-length abstract or main text (the limits are upper bounds;
-no minimum is invented -- the cover-letter preference is the one configured
-floor, so a persuading part outside it is a MINOR item in both directions), cut
-text that is within the cap for length reasons, or delete scientific content,
-claims, limitations, data or needed methodological detail to reach a cap. Length is never a gate: it never makes a version ineligible and
-only ever enters a comparison through the formatting tier.
+**Never:** flag UNDER-length abstract or main text (the limits are upper bounds; no minimum is
+invented -- the cover-letter preference is the one configured floor, so a persuading part outside it
+is a MINOR item in both directions), cut text that is within the cap for length reasons, or delete
+scientific content, claims, limitations, data or needed methodological detail to reach a cap. Length
+is never a gate: it never makes a version ineligible and only ever enters a comparison through the
+formatting tier.
 
 **What compression may remove -- and what it may not.** Redundancy, repeated
 statistics and hedging that carries no meaning are removable. A hedge that
@@ -1645,17 +1796,16 @@ sweep.
 (document/line) | count | authoritative form (from STYLE_CONVENTIONS.md) |
 excerpt | disposition.
 
-**Finding rules (one finding per deviating occurrence, never per family).**
-The variant that is not the authoritative form is the finding (`consistency`;
-`correctness` when the variant is a different term of art or changes a claim's
-meaning). Quoted titles and proper names are never findings. The family's own first
-use is only an authority cue when no stronger basis decides the family: when a
-stated venue rule (or a different corpus majority) establishes another form,
-the first use is a deviating occurrence like every other. A family with both variants present and no decidable authority is
-`guideline-dependent` (name the venue rule if the profile states one);
-never guess a spelling into a claim. The revision stage resolves the finding
-by substitution (never by re-wording the sentence around it) and re-runs this
-sweep: every edited occurrence must be gone, or carry a recorded reason.
+**Finding rules (one finding per deviating occurrence, never per family).** The variant that is not
+the authoritative form is the finding (`consistency`; `correctness` when the variant is a different
+term of art or changes a claim's meaning). Quoted titles and proper names are never findings. The
+family's own first use is only an authority cue when no stronger basis decides the family: when a
+stated venue rule (or a different corpus majority) establishes another form, the first use is a
+deviating occurrence like every other. A family with both variants present and no decidable
+authority is `guideline-dependent` (name the venue rule if the profile states one); never guess a
+spelling into a claim. The revision stage resolves the finding by substitution (never by re-wording
+the sentence around it) and re-runs this sweep: every edited occurrence must be gone, or carry a
+recorded reason.
 
 ## M27 — Claim→evidence coverage
 
@@ -2093,8 +2243,15 @@ Phase 2 sweeps.
 
 **Inputs:**
 - `SUBMISSION_DIR` = the reviewed directory (default `./non-revised`)
-- `PRIOR` = `./guided_review/findings.json` (canonical prior findings; also `./guided_review/findings.md`)
-- `WORK` = `./guided_review/work` — converted corpus from the prior run. REUSE a converted file only when you have established it is FRESH for the current `SUBMISSION_DIR`: its source exists, and the source's size/mtime (or hash, when the converter recorded one) matches what the converted text was made from. A file that is missing, changed, or cannot be shown fresh is reconverted before any finding is judged; when freshness cannot be established for the corpus, reconvert all of it. Applying prior findings and prior extracted text to changed source bytes is a stale-evidence error, not a shortcut.
+- `PRIOR` = `./guided_review/findings.json` (canonical prior findings; also
+  `./guided_review/findings.md`)
+- `WORK` = `./guided_review/work` — converted corpus from the prior run. REUSE a converted file only
+  when you have established it is FRESH for the current `SUBMISSION_DIR`: its source exists, and the
+  source's size/mtime (or hash, when the converter recorded one) matches what the converted text was
+  made from. A file that is missing, changed, or cannot be shown fresh is reconverted before any
+  finding is judged; when freshness cannot be established for the corpus, reconvert all of it.
+  Applying prior findings and prior extracted text to changed source bytes is a stale-evidence
+  error, not a shortcut.
 - `OUT2` = `./guided_review/round2` (create it; ALL outputs here)
 
 If PRIOR is missing, STOP and tell the user to run the standard review first.

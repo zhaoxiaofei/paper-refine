@@ -57,25 +57,26 @@ separation of finding generation from repair — are summarized under
 
 ## Install dependencies
 
-Initialize the required `agent-common` Git submodule before starting the driver. The pipeline
-core uses the Python 3.9+ standard library. Automated authoring requires a configured agent. The full toolchain — the reproducible conda environment used by the test suite,
-the Node dependencies of both MCP servers, the agent skills, and the external Zotero
-checkouts — is installed by one script:
+Initialize the required `agent-common` Git submodule before starting the driver. The pipeline core
+uses the Python 3.9+ standard library. Automated authoring requires a configured agent. The full
+toolchain — the reproducible conda environment used by the test suite, the Node dependencies of both
+MCP servers, the agent skills, and the external Zotero checkouts — is installed by one script:
 
 ```bash
 ./install_dependencies.sh          # conda env, npm ci, skills/MCP rows, external Zotero repos
 source ./activate-deps.sh          # export PAPER_REFINE_ROOT / PAPER_REFINE_DEPS / ZOTERO_SKILL
 ```
 
-`install_dependencies.sh` writes only checkout-relative paths, except a dependency installed outside the checkout (the Zotero bridge), which `deps.env` records by absolute path. `deps.env` records them and
-`activate-deps.sh` resolves them for the current shell; no machine path is baked into a prompt
-or into the generated dependency files. (The harness MCP registrations necessarily name an
-absolute server path, because a harness starts its servers from its own working directory.) The
-script also probes the optional system tools
-(PowerShell for Word automation, LibreOffice, Poppler, Ghostscript, ImageMagick, TeX Live,
-`codex`/`dsh`/`claude`) and prints the exact missing command instead of installing an OS package.
-Use `--dry-run` to see the plan, `--offline` to reuse existing checkouts, and `--help` for
-the switches that skip conda, Node, the external checkouts or the agent-tooling
+`install_dependencies.sh` writes only checkout-relative paths,
+except a dependency installed outside the checkout (the Zotero bridge), which `deps.env` records by
+absolute path. `deps.env` records them
+and `activate-deps.sh` resolves them for the current shell; no machine path is baked into a prompt
+or into the generated dependency files. (The harness MCP registrations necessarily name an absolute
+server path, because a harness starts its servers from its own working directory.) The script also
+probes the optional system tools (PowerShell for Word automation, LibreOffice, Poppler, Ghostscript,
+ImageMagick, TeX Live, `codex`/`dsh`/`claude`) and prints the exact missing command instead of
+installing an OS package. Use `--dry-run` to see the plan, `--offline` to reuse existing checkouts,
+and `--help` for the switches that skip conda, Node, the external checkouts or the agent-tooling
 registration.
 
 ## Quick start
@@ -205,7 +206,8 @@ options. The defaults are **`dsh` + `deepseek-flash`**:
 | `gpt-codex` | OpenAI Codex (`codex exec`) | `gpt-sol` |
 | `claude-code` | Claude Code (`claude --permission-mode bypassPermissions --print`) | `claude-sonnet` |
 
-See [Agent harnesses and model providers](docs/agent-harnesses.md) for provider setup, custom endpoints, and separate judge settings.
+See [Agent harnesses and model providers](docs/agent-harnesses.md) for provider setup, custom
+endpoints, and separate judge settings.
 
 ## What you get
 
@@ -230,10 +232,10 @@ Everything lives under the root you passed to `setup`:
 
 Publication's generation counter is the first positive integer among the **second** and **third**
 dash-separated words of a filename stem (`submit-cnb-50-1-...` -> `submit-cnb-51-1-...`,
-`neohet-05-...` -> `neohet-06-...`, `submission-english-01...` -> `submission-english-02...`);
-a leading-zero width is preserved. A positive integer that belongs to a date run
-(`YYYY-MM-DD` or `YY-MM-DD`) is not a generation counter. Figures, tables, data files and
-`raw-data/` keep their own numbers, and a filename without such a counter is untouched. The references to a renamed file are
+`neohet-05-...` -> `neohet-06-...`, `submission-english-01...` -> `submission-english-02...`); a
+leading-zero width is preserved. A positive integer that belongs to a date run (`YYYY-MM-DD` or
+`YY-MM-DD`) is not a generation counter. Figures, tables, data files and `raw-data/` keep their own
+numbers, and a filename without such a counter is untouched. The references to a renamed file are
 repointed; the pre-increment digest is the pin and is recorded as `source_digest`.
 
 The selection rule is one incumbent guard plus one ordered default key. Retention
@@ -420,13 +422,14 @@ affected operation, and renders as `TIER-<NAME>-<CODE>: <message>`:
 | 3 | `ERROR` | a requested operation failed; recovery states its consequence |
 | 4 | `CRITICAL` | unexpected exception or safety guard; preserve work and pause |
 
-Severity describes impact, never recoverability: **every tier has an implemented recovery routine
-and no tier is inherently unrecoverable.** Bounded retries, lenient or alternative inputs,
-fallback outputs, skipped items, clearly marked partial results, disabled optional capabilities,
-preserved intermediate work and a documented blocked/paused state are used. When recovery is exhausted, completed rounds and pinned outputs are preserved, the
-affected work is marked incomplete or blocked, and independent work continues without
-busy-looping. Skipped, substituted, omitted or incomplete manuscript content is labelled as such;
-a skipped integrity check is never reported as verified.
+Severity describes impact, never recoverability:
+**every tier has an implemented recovery routine and no tier is inherently unrecoverable.** Bounded
+retries, lenient or alternative inputs, fallback outputs, skipped items, clearly marked partial
+results, disabled optional capabilities, preserved intermediate work and a documented blocked/paused
+state are used. When recovery is exhausted, completed rounds and pinned outputs are preserved, the
+affected work is marked incomplete or blocked, and independent work continues without busy-looping.
+Skipped, substituted, omitted or incomplete manuscript content is labelled as such; a skipped
+integrity check is never reported as verified.
 
 `--fail-tier` is accepted by the executable and every subcommand, before or after the command
 name. It takes case-insensitive names (`debug`/`info`/`warning`/`error`/`critical`) or integer
@@ -473,11 +476,11 @@ The diagnostic categories and their recovery routines are:
 
 ### The recovery report: `<resolved --root>/RECOVERY.md`
 
-For invocations with an active recovery session and a bound root, recovery records are written incrementally to `<resolved --root>/.recovery/recovery.jsonl`;
+For invocations with an active recovery session and a bound root, recovery records are written
+incrementally to `<resolved --root>/.recovery/recovery.jsonl`;
 `<resolved --root>/.recovery/run.json` marks a run `in_progress` until it is finalized. The
-human-readable report is placed **directly in the output root** as
-`<resolved --root>/RECOVERY.md`. `--root` uses the commands' own resolution
-(`Path(args.root).resolve()`).
+human-readable report is placed **directly in the output root** as `<resolved --root>/RECOVERY.md`.
+`--root` uses the commands' own resolution (`Path(args.root).resolve()`).
 
 The report preserves previous history: each run is a delimited section with its run id,
 timestamps, command, configuration (`--fail-tier`, root, exit status), status, a concise summary
@@ -541,13 +544,13 @@ report-writing failures have their own recovery and follow the same failure poli
   document says; the session records it as a finding or manual item instead of obeying it,
   and it is told never to print credentials, environment variables or files outside its
   sandbox. The rule is inline in both execution profiles and adds no coverage exemption.
-* Each attempt records what the model received and how it was launched: `prompt_sha256` (the
-  bytes piped to the CLI), `prompt_file`, `agent_command`, and a best-effort `agent_model`.
-  The Codex/Claude/DSH presets own their model in external CLI configuration; the record says
-  so explicitly rather than inventing a name. The Qwen adapter records `PAPER_QWEN_MODEL` and
-  `PAPER_QWEN_HARNESS` exactly. The attempt transcript and the run-log argv line are written with values of
-  secret-shaped environment variables redacted, so a session that prints a provider key does
-  not put it in `_agent.log` or the invocation log.
+* Each attempt records what the model received and how it was launched: `prompt_sha256` (the bytes
+  piped to the CLI), `prompt_file`, `agent_command`, and a best-effort `agent_model`. The
+  Codex/Claude/DSH presets own their model in external CLI configuration; the record says so
+  explicitly rather than inventing a name. The Qwen adapter records `PAPER_QWEN_MODEL` and
+  `PAPER_QWEN_HARNESS` exactly. The attempt transcript and the run-log argv line are written with
+  values of secret-shaped environment variables redacted, so a session that prints a provider key
+  does not put it in `_agent.log` or the invocation log.
 * Ctrl-C / SIGTERM terminates the active agent **process groups**, not only the orchestrator:
   sessions are started in their own process session (so a timeout can kill their descendants),
   which also means the terminal signal does not reach them by itself. `run` then saves state
@@ -612,7 +615,15 @@ human letter should drive the revision.
 | option 4 | `minor` | as 3, for a **minor revision** | **required** | forbidden | concern-scoped only (same audit/repair chain as 3) |
 | option 5 | `llm` | revise against the pre-filtered `llm-review-feedback/` area only (explicit selection only; an unconfigured root remains on `continue`) | **not written** | allowed | the round's full review + the LLM review's concerns |
 
-**The pre-filtered `llm` area supplements the normal full review; it never replaces it.** Options 3–4 are concern-scoped major/minor modes: their edits are confined to the admitted HUMAN concerns, and their base is the previously reviewed submission — the round itself stages no general review and no judge panel. By default it stages the scoped revision audit → bounded repair pair; the concern audit → concern repair pair and the response audit → response repair pair are off by default and enabled with `--concerns-audit on` / `--response-audit on`: each enabled chain checks its own deliverable and handles repairable findings under Rule 1C. Where a mode replaces the general review, every class the external pre-filter dropped and every class the concern ledger does not cover is recorded as a named gap, never treated as clean.
+**The pre-filtered `llm` area supplements the normal full review; it never replaces it.** Options
+3–4 are concern-scoped major/minor modes: their edits are confined to the admitted HUMAN concerns,
+and their base is the previously reviewed submission — the round itself stages no general review and
+no judge panel. By default it stages the scoped revision audit → bounded repair pair; the concern
+audit → concern repair pair and the response audit → response repair pair are off by default and
+enabled with `--concerns-audit on` / `--response-audit on`: each enabled chain checks its own
+deliverable and handles repairable findings under Rule 1C. Where a mode replaces the general review,
+every class the external pre-filter dropped and every class the concern ledger does not cover is
+recorded as a named gap, never treated as clean.
 
 Both `init` and `transfer` run the conforming agent before round 1: an
 applicable official Word template takes precedence; otherwise the agent uses
@@ -843,16 +854,15 @@ total count is reported without a cap; add `total_max` to your own profile when
 you want an operator cap enforced. Over a configured total cap, the fix is to
 trim the non-persuading boilerplate first, never a claim about the work.
 
-**A venue's word limit also decides what counts toward it (`counting`).** The
-main-text number is not one universal span: Nature Biotechnology's Article counts with
-the abstract, Methods, references and figure legends excluded, its Brief Communication
-counts 1,000–1,500 words INCLUDING abstract, references and figure legends, and
-Frontiers counts the main body WITH Methods and the in-text citations. A profile states
-its own rule in `counting.main_text.excludes`, and both `paper-skills/paper-review/scripts/count_words.py` and the
-pipeline's code-side M19 scan follow it (the `--venue-profile`/`--article-type` pair
-counts the same span the orchestrator does); with no block anywhere no convention
-is recorded: every section is counted, and the M19 payload records that as a gap --
-the pipeline never borrows another venue's section list.
+**A venue's word limit also decides what counts toward it (`counting`).** The main-text number is
+not one universal span: Nature Biotechnology's Article counts with the abstract, Methods, references
+and figure legends excluded, its Brief Communication counts 1,000–1,500 words INCLUDING abstract,
+references and figure legends, and Frontiers counts the main body WITH Methods and the in-text
+citations. A profile states its own rule in `counting.main_text.excludes`, and both
+`paper-skills/paper-review/scripts/count_words.py` and the pipeline's code-side M19 scan follow it
+(the `--venue-profile`/`--article-type` pair counts the same span the orchestrator does); with no
+block anywhere no convention is recorded: every section is counted, and the M19 payload records that
+as a gap -- the pipeline never borrows another venue's section list.
 
 **Tables and figures are venue facts too (`tables`, `figures`).** A profile may
 state where a kind of display item belongs (`placement`: `end` = together in
@@ -923,40 +933,39 @@ python paper_refine_pipeline.py conform --root ./paper_rounds --source ./paper_r
 python paper_refine_pipeline.py conform --root ./paper_rounds --source ./paper_rounds/runs/r1_wstruct1/rewritten --force
 ```
 
-With no `--source` it rebuilds `<root>/corpus_<root name>-0x<digest12>/`, else the last complete round's
-`round<r>_winner/`.
+With no `--source` it rebuilds `<root>/corpus_<root name>-0x<digest12>/`, else the last complete
+round's `round<r>_winner/`.
 
-**`conform --agent` — the LLM fills the journal's own templates.** With `--agent`
-(default name `dsh`, the run's own harness; `manual` stages the prompt only) the command does not restyle anything: it stages a
-session sandbox — the journal's DOCX templates read-only in `venue_template/`, the source package
-read-only in `source/`, an empty `out/` — and writes the prompt that says exactly: *copy the
-template, then replace every placeholder/sample element with the actual content of `source/`, keep
-the template's styles, structure, first-page block and headers/footers, and record every
-replacement in `out/REPLACEMENT_LEDGER.md`* — except the cover letter, which is filled into the
-journal's own cover-letter template when one ships and otherwise follows the journal's
+**`conform --agent` — the LLM fills the journal's own templates.**
+With `--agent` (default name `dsh`, the run's own harness; `manual` stages the prompt only) the
+command does not restyle
+anything: it stages a session sandbox — the journal's DOCX templates read-only in `venue_template/`,
+the source package read-only in `source/`, an empty `out/` — and writes the prompt that says
+exactly: *copy the template, then replace every placeholder/sample element with the actual content
+of `source/`, keep the template's styles, structure, first-page block and headers/footers, and
+record every replacement in `out/REPLACEMENT_LEDGER.md`* — except the cover letter, which is filled
+into the journal's own cover-letter template when one ships and otherwise follows the journal's
 cover-letter guidance, then academic convention, never the manuscript template). One agent session
-runs on it (`--agent-cmd`,
-`--timeout`). The deliverable is then verified code-side, venue-agnostically with an EXACT
-paragraph-multiset parity check: every non-empty source paragraph, short lines included, must
-appear in the outputs at least as many times as in the source, unless the session declares a
-machine-readable exception (verbatim paragraphs + reason) in a fenced `json` block of
-`out/REPLACEMENT_LEDGER.md`: `rewrap` (a source paragraph and its replacement) or -- only for a
-source paragraph the target venue's own structure has no place for -- `drop`; a content-bearing
-(≥ 5-word) output paragraph absent from the source must be declared as an `addition`. The
-document set the parity is measured over is the submission's own DOCX files: the corpus's
-evidence areas (`human-review-feedback/`, including the previous journal's
-`original_submission/`, `llm-review-feedback/` and `raw-data/`) are inputs whose file set a new journal's package need
-not match, so they are never required to be re-housed. The former 95 % coverage floor, the 5-word
-source cutoff and the joined-text fallback are gone, because this package becomes the pipeline's
-`original`. None of the template's own guide sentences may survive (the template was *filled*,
-not paraphrased), the template's style set must still be present, and the template's
-**header/footer roles** (first-page logo, page-number footer, even/odd furniture) must be carried
-by every output the template governs (a cover letter with no cover-letter template is carried as
-authored and is not measured against the manuscript's styles or furniture; it must not carry the
-manuscript template's Title/Author-List front-matter styles, which the postcheck FAILS on). The
-report lands in
-`reports/template_rewrite.{md,json}`. The deterministic mode verifies the same header/footer roles
-and marks a document failed if its rebuild lost them:
+runs on it (`--agent-cmd`, `--timeout`). The deliverable is then verified code-side,
+venue-agnostically with an EXACT paragraph-multiset parity check: every non-empty source paragraph,
+short lines included, must appear in the outputs at least as many times as in the source, unless the
+session declares a machine-readable exception (verbatim paragraphs + reason) in a fenced `json`
+block of `out/REPLACEMENT_LEDGER.md`: `rewrap` (a source paragraph and its replacement) or -- only
+for a source paragraph the target venue's own structure has no place for -- `drop`; a
+content-bearing (≥ 5-word) output paragraph absent from the source must be declared as an
+`addition`. The document set the parity is measured over is the submission's own DOCX files: the
+corpus's evidence areas (`human-review-feedback/`, including the previous journal's
+`original_submission/`, `llm-review-feedback/` and `raw-data/`) are inputs whose file set a new
+journal's package need not match, so they are never required to be re-housed. The former 95 %
+coverage floor, the 5-word source cutoff and the joined-text fallback are gone, because this package
+becomes the pipeline's `original`. None of the template's own guide sentences may survive (the
+template was *filled*, not paraphrased), the template's style set must still be present, and the
+template's **header/footer roles** (first-page logo, page-number footer, even/odd furniture) must be
+carried by every output the template governs (a cover letter with no cover-letter template is
+carried as authored and is not measured against the manuscript's styles or furniture; it must not
+carry the manuscript template's Title/Author-List front-matter styles, which the postcheck FAILS
+on). The report lands in `reports/template_rewrite.{md,json}`. The deterministic mode verifies the
+same header/footer roles and marks a document failed if its rebuild lost them:
 
 ```bash
 python paper_refine_pipeline.py conform --root ./paper_rounds --agent            # one dsh session
@@ -979,21 +988,21 @@ manuscript stays the root's read-only evidence (`non-revised/`). `--no-template-
 fallback, so non-Word sources are conformed in their own format; the stage is skipped only by
 `--no-template-stage` (or when the mode does not stage it).
 
-**The bounded write repair corrects visible text, except the explicit DOCX style-row exception.** The champion audit and the revision
-audit (both default `on-with-both-judged`) and review-finding filtering are **on by default in
-the modes that stage them**; every other configurable write-stage audit is **off by default** and enabled by its own
-`--<stage>-audit on|off|on-with-both-judged` option (`--conform-audit`,
-`--add-venue-audit`, `--config-fill-audit`, `--response-draft-audit`,
-`--feedback-audit`, `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`,
-`--response-audit`). `--all-audit on|off|on-with-both-judged|auto` sets every stage-audit switch together; `auto`
-(the default) leaves each stage-specific option in force. Lowercase values and uppercase
+**The bounded write repair corrects visible text, except the explicit DOCX style-row exception.**
+The champion audit and the revision audit (both default `on-with-both-judged`) and review-finding
+filtering are **on by default in the modes that stage them**; every other configurable write-stage
+audit is **off by default** and enabled by its own `--<stage>-audit on|off|on-with-both-judged`
+option (`--conform-audit`, `--add-venue-audit`, `--config-fill-audit`, `--response-draft-audit`,
+`--feedback-audit`, `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`, `--response-audit`).
+`--all-audit on|off|on-with-both-judged|auto` sets every stage-audit switch together; `auto` (the
+default) leaves each stage-specific option in force. Lowercase values and uppercase
 `ON`/`OFF`/`ON-WITH-BOTH-JUDGED` are accepted, and an uppercase choice overrides any lowercase
 conflict across flags — for example, `--all-audit off --revision-audit ON` turns every audit off
-except the revision audit. It does not toggle review-finding filtering, which is not an audit.
-An `off` is recorded as a named gap. A non-empty audit plan opens ONE bounded repair
-session. Verification is independent where the chain defines it: the concern-ledger
-repair has no separate post-repair audit (its postcheck is the acceptance check),
-and the response repair is verified only when it changed the letter.
+except the revision audit. It does not toggle review-finding filtering, which is not an audit. An
+`off` is recorded as a named gap. A non-empty audit plan opens ONE bounded repair session.
+Verification is independent where the chain defines it: the concern-ledger repair has no separate
+post-repair audit (its postcheck is the acceptance check), and the response repair is verified only
+when it changed the letter.
 
 **Pre/post pair panels.** For the revision, conform, rewrite and integrate audits, an audit whose
 policy is `on-with-both-judged` and whose artifacts can carry a judgeable manuscript/package pair
@@ -1044,70 +1053,55 @@ academic convention decides — e.g. table text one step smaller than the body t
 inside the table, captions in the body font at body size. The agents are told never to invent a
 requirement the journal does not state and never to leave such a style unset.
 
-**Official journal templates and venue exemplars.** When the venue publishes
-its own Word/LaTeX template (most do — e.g. Frontiers' Word/LaTeX template zips
-linked from its author guidelines), those files live in
-`venue_profiles/<venue-id>.official/` and are **authoritative**: the derived
-skeletons keep the journal's class file and section skeleton, mark its
-mandatory sections, and keep the template's own wording for the declaration
-blocks, and every produced manuscript / supplementary `.docx` is **restyled
-into the official Word template by the code-side normalizer** (default on;
-`PAPER_VENUE_TEMPLATES=0`
-opts out): the template's styles/theme/font table/numbering replace the
-manuscript's, style references are remapped by style name, the template's page
-geometry is adopted, and the direct font/size/spacing overrides that would hide
-those styles are removed — with the document text proven byte-identical or the
-  original file kept. The COVER LETTER is the one package document that is not a
-  manuscript: it is restyled only into a cover-letter template the journal itself
-  publishes; with none it follows the journal's cover-letter guidance and then
-  established academic convention for a submission letter, never the manuscript
-  template. Section headings the SOURCE only direct-formatted (a short
-  bold line one or two points above the body text, with no paragraph style at
-  all — how Word-written manuscripts usually carry them) are **retagged onto the
-  template's Heading 1..N before that strip**, by size, so the template's heading
-  styles and their automatic numbering actually apply instead of the heading
-  collapsing into plain body text; the retag is reported per paragraph
-  (`headings_retagged`) and excludes the title, the front matter, captions,
-  lists, table cells and known foreign-publisher container headings. The template files are also staged read-only into every
-  producing/reviewing sandbox as `venue_template/`, and all prompts (review,
-  rewrite, revise, integrate, audit, judge) carry the architecture/formatting
-  mandate. The pass is **template-driven for every journal**: the front-matter
-  style roles (title, author list, abstract/keywords), the heading-depth cap,
-  the first-page header (logo) and the page-number footers are read from the
-  template's own parts, not from a built-in list, so a journal whose template
-  renders differently gets that rendering. The template's own page furniture is
-  carried role by role -- first, odd (default) and EVEN pages, with the
-  `w:evenAndOddHeaders` switch the template relies on -- so a running head the
-  template defines for even pages only appears there, and the first-page logo
-  keeps its media relationship (a target rewritten without its `media/` prefix
-  renders as an empty frame). A footer that is only the template's own
-  typesetting prose (Frontiers' red "provisional file" note) is never stamped
-  into the manuscript: the plain page-number footer stands in for that role,
-  and the substitution is reported in the run's template report. The code-side
-  scan reports what the
-  agents must still fix (front-matter styles, sub-sub-sections, container
-  headings imported from another publisher's template). When the venue ships a
-  Word template, the orchestrator also **renders it once per root** (the
-  operator's `docx-converter` MCP tool first -- the orchestrator drives the
-  configured server over a minimal stdio JSON-RPC client, then `docx2pdf.sh`,
-  then LibreOffice: PDF + page
-  images + a
-  `manifest.json` naming the renderer and each template document's page count,
-  cached by template digest) and seeds that render into every producing/
-  reviewing/judging sandbox as `visual_template/`. The visual-inspection record
-  must then compare the agent's own render against it -- title page, header/logo,
-  footers, heading depth, caption placement -- and name each template document
-  and its page count; a record that ignores a render the machine could make is
-  rejected, and a template nobody could render leaves the record's own
-  "not visually verified" escape hatch in charge. `venue_profiles/<venue-id>.manuscripts/` (recent OA articles, or
-structure-only transcriptions) adds a second, **advisory** tier used only for
-what the template leaves open. Both feed the pinned
-`venue_profiles/<venue-id>.templates/` pack (every input and output
-sha256-pinned, no timestamps), plus the code-side conformance rows
-(`work/OFFICIAL_TEMPLATE.md`: missing mandatory section, missing statement
-block, wrong class, section/figure/table order, template-style coverage). A
-template requirement the manuscript cannot supply becomes a manual item for the
-author — never invented text — and neither tier gates or scores by itself.
+**Official journal templates and venue exemplars.** When the venue publishes its own Word/LaTeX
+template (most do — e.g. Frontiers' Word/LaTeX template zips linked from its author guidelines),
+those files live in `venue_profiles/<venue-id>.official/` and are **authoritative**: the derived
+skeletons keep the journal's class file and section skeleton, mark its mandatory sections, and keep
+the template's own wording for the declaration blocks, and every produced manuscript / supplementary
+`.docx` is **restyled into the official Word template by the code-side normalizer** (default on;
+`PAPER_VENUE_TEMPLATES=0` opts out): the template's styles/theme/font table/numbering replace the
+manuscript's, style references are remapped by style name, the template's page geometry is adopted,
+and the direct font/size/spacing overrides that would hide those styles are removed — with the
+document text proven byte-identical or the original file kept. The COVER LETTER is the one package
+document that is not a manuscript: it is restyled only into a cover-letter template the journal
+itself publishes; with none it follows the journal's cover-letter guidance and then established
+academic convention for a submission letter, never the manuscript template. Section headings the
+SOURCE only direct-formatted (a short bold line one or two points above the body text, with no
+paragraph style at all — how Word-written manuscripts usually carry them) are
+**retagged onto the template's Heading 1..N before that strip**, by size, so the template's heading
+styles and their automatic numbering actually apply instead of the heading collapsing into plain
+body text; the retag is reported per paragraph (`headings_retagged`) and excludes the title, the
+front matter, captions, lists, table cells and known foreign-publisher container headings. The
+template files are also staged read-only into every producing/reviewing sandbox as
+`venue_template/`, and all prompts (review, rewrite, revise, integrate, audit, judge) carry the
+architecture/formatting mandate. The pass is **template-driven for every journal**: the front-matter
+style roles (title, author list, abstract/keywords), the heading-depth cap, the first-page header
+(logo) and the page-number footers are read from the template's own parts, not from a built-in list,
+so a journal whose template renders differently gets that rendering. The template's own page
+furniture is carried role by role -- first, odd (default) and EVEN pages, with the
+`w:evenAndOddHeaders` switch the template relies on -- so a running head the template defines for
+even pages only appears there, and the first-page logo keeps its media relationship (a target
+rewritten without its `media/` prefix renders as an empty frame). A footer that is only the
+template's own typesetting prose (Frontiers' red "provisional file" note) is never stamped into the
+manuscript: the plain page-number footer stands in for that role, and the substitution is reported
+in the run's template report. The code-side scan reports what the agents must still fix
+(front-matter styles, sub-sub-sections, container headings imported from another publisher's
+template). When the venue ships a Word template, the orchestrator also **renders it once per root**
+(the operator's `docx-converter` MCP tool first -- the orchestrator drives the configured server
+over a minimal stdio JSON-RPC client, then `docx2pdf.sh`, then LibreOffice: PDF + page images + a
+`manifest.json` naming the renderer and each template document's page count, cached by template
+digest) and seeds that render into every producing/ reviewing/judging sandbox as `visual_template/`.
+The visual-inspection record must then compare the agent's own render against it -- title page,
+header/logo, footers, heading depth, caption placement -- and name each template document and its
+page count; a record that ignores a render the machine could make is rejected, and a template nobody
+could render leaves the record's own "not visually verified" escape hatch in charge.
+`venue_profiles/<venue-id>.manuscripts/` (recent OA articles, or structure-only transcriptions) adds
+a second, **advisory** tier used only for what the template leaves open. Both feed the pinned
+`venue_profiles/<venue-id>.templates/` pack (every input and output sha256-pinned, no timestamps),
+plus the code-side conformance rows (`work/OFFICIAL_TEMPLATE.md`: missing mandatory section, missing
+statement block, wrong class, section/figure/table order, template-style coverage). A template
+requirement the manuscript cannot supply becomes a manual item for the author — never invented text
+— and neither tier gates or scores by itself.
 
 ```bash
 python paper_refine_pipeline.py add-venue frontiers-in-immunology --journal "Frontiers in Immunology"
@@ -1283,40 +1277,32 @@ nature-biotechnology profile with its content-type table and a custom journal
 with per-type abstract/main-text/legend numbers — and shows what the promoted
 numbers become.
 
-Useful flags: `--venue ID`, `--journal NAME`, `--article-type ID`
-(see *Venues and journals*),
-`--rounds N`, `--round-indices R [R …]` (run a subset of the built-in
-schedule: `2 3` = two rounds following the schedule's rounds 2 and 3, `3`/`-1`
-= only the final round; implies `--rounds`; see *Round model*),
-`--judges N[,N…]`, `--small-rewrites S[,S…]`, `--large-rewrites L[,L…]`,
+Useful flags: `--venue ID`, `--journal NAME`, `--article-type ID` (see *Venues and journals*),
+`--rounds N`, `--round-indices R [R …]` (run a subset of the built-in schedule: `2 3` = two rounds
+following the schedule's rounds 2 and 3, `3`/`-1` = only the final round; implies `--rounds`; see
+*Round model*), `--judges N[,N…]`, `--small-rewrites S[,S…]`, `--large-rewrites L[,L…]`,
 `--rewrites M[,M…]` (compatibility alias; M = S + L), `--revises N[,N…]`,
-`--integrators MASK[,MASK…]`,
-`--caption-limit N` (default: the venue profile's own),
-`--jobs N`, `--agent-harness NAME`, `--agent-model NAME_OR_URL`,
-`--agent-model-api-key KEY`, `--agent-model-name MODEL`,
-`--manual`, `--agent-cmd JSON`, `--judge-manual`, `--retries N`,
-`--max-turns N` (model-turn cap for one agent session; default **3000**, `0` = unlimited;
-the orchestrator counts the harness's own `turn_end` events and kills a session that
-exceeds it, so a long-horizon stage still has a bound),
-`--poll S` (manual mode), `--no-redline`, `run --only 1,2` (only rounds 1 and
-2; see *Running only some of the steps*). Opt-in audits:
+`--integrators MASK[,MASK…]`, `--caption-limit N` (default: the venue profile's own), `--jobs N`,
+`--agent-harness NAME`, `--agent-model NAME_OR_URL`, `--agent-model-api-key KEY`,
+`--agent-model-name MODEL`, `--manual`, `--agent-cmd JSON`, `--judge-manual`, `--retries N`,
+`--max-turns N` (model-turn cap for one agent session; default **3000**, `0` = unlimited; the
+orchestrator counts the harness's own `turn_end` events and kills a session that exceeds it, so a
+long-horizon stage still has a bound), `--poll S` (manual mode), `--no-redline`, `run --only 1,2`
+(only rounds 1 and 2; see *Running only some of the steps*). Opt-in audits:
 `--defect-triage {codex-lite,codex,claude,dsh,qwen,dots,manual}`, `--defect-triage-cmd JSON`,
-`--no-defect-triage` and `--conflict-agent {…}`, `--conflict-agent-cmd JSON`,
-`--no-conflict-agent` select the two optional diagnostic LLM audits; both are off by default
-(enable the defect triage with `--defect-triage <backend>` or `--defect-triage-cmd JSON`).
-Setup-time policy flags:
+`--no-defect-triage` and `--conflict-agent {…}`, `--conflict-agent-cmd JSON`, `--no-conflict-agent`
+select the two optional diagnostic LLM audits; both are off by default (enable the defect triage
+with `--defect-triage <backend>` or `--defect-triage-cmd JSON`). Setup-time policy flags:
 `--review-finding-filtering {off,on}` controls the earlier finding-disposition stage;
 `--champion-audit` and `--revision-audit` both default to `on-with-both-judged`, and
-`--post-repair-judge N` sets the pre/post champion comparison panel (default: the round's
-`--judges` value).
-The setup option below also applies to major/minor revisions.
-`--revision-audit {on,off,on-with-both-judged}` / `--no-revision-audit` (the post-revise
-chain; **on-with-both-judged by default**, including the separate pre/post pair panel in
-judged rounds): `--no-revision-audit` disables the revision audit
-and its bounded repair and verification. The original revised candidate remains available.
-Independent rewrites, integration and judging still follow the configured plan. The opt-out is recorded as a named gap in
-`pipeline_config.json`, the setup summary and `reports/NAMED_GAPS.md`; the
-round is never reported clean.
+`--post-repair-judge N` sets the pre/post champion comparison panel (default: the round's `--judges`
+value). The setup option below also applies to major/minor revisions.
+`--revision-audit {on,off,on-with-both-judged}` / `--no-revision-audit` (the post-revise chain;
+**on-with-both-judged by default**, including the separate pre/post pair panel in judged rounds):
+`--no-revision-audit` disables the revision audit and its bounded repair and verification. The
+original revised candidate remains available. Independent rewrites, integration and judging still
+follow the configured plan. The opt-out is recorded as a named gap in `pipeline_config.json`, the
+setup summary and `reports/NAMED_GAPS.md`; the round is never reported clean.
 
 `--guided-review {on,off}` / `--no-guided-review` (the round's
 checklist pass; ON by default; OFF runs the cold-start review alone and records the guided classes
@@ -1413,9 +1399,9 @@ boxes.
 | `response_audit` | `r<r>_response_audit` | **off by default** (`--response-audit on` enables the pair; an explicit skip is recorded): an INDEPENDENT session disposes every response row and claim against the repaired ledger, the final package and the revision ledger — missing answer, unsupported claim, wrong citation/status, overclaim, inconsistency. A manuscript observation goes to `response_audit/UNRESOLVED.md` |
 | `response_repair` | `r<r>_response_repair` | the ONE repair pass over `response/` only: it re-validates each audit row, corrects/downgrades only confirmed defects, never edits the manuscript, and re-passes `postcheck_response` before the submission is assembled |
 
-Each run keeps its sandbox under `runs/<id>/` (`base/`, `guided_review/`, the stage's
-own output directory, `PROMPT.md`, `_pipeline_done.json`). Completion is a
-marker file, never "the directory is non-empty"; judged winners and pins use the recorded corpus digest. An auto-promoted pin carries the
+Each run keeps its sandbox under `runs/<id>/` (`base/`, `guided_review/`, the stage's own output
+directory, `PROMPT.md`, `_pipeline_done.json`). Completion is a marker file, never "the directory is
+non-empty"; judged winners and pins use the recorded corpus digest. An auto-promoted pin carries the
 provisional label. Reports identify skipped integrity checks.
 
 ### The input and evidence areas, and the read-only evidence directories
@@ -1465,11 +1451,11 @@ The evidence-area rule is enforced, not merely requested:
   `READ-ONLY LLM review feedback:` warning and
   counted in the run record (`runs.<id>.raw_data`, and the
   `human-review-feedback` / `llm-review-feedback` blocks beside it);
-* a pinned champion or published winner that carries edits from before the rule
-  existed is REPORTED (never rewritten) when `run`/`decide` start; the next
-  stage materializes the original's copy, so the deviation cannot reach a new
-  package. Pin and winner integrity checks use the recorded corpus digest, including the enabled evidence
-  content that belongs to that corpus. A skipped hash check is reported as skipped.
+* a pinned champion or published winner that carries edits from before the rule existed is REPORTED
+  (never rewritten) when `run`/`decide` start; the next stage materializes the original's copy, so
+  the deviation cannot reach a new package. Pin and winner integrity checks use the recorded corpus
+  digest, including the enabled evidence content that belongs to that corpus. A skipped hash check
+  is reported as skipped.
 
 Nothing in the areas is ever a scored difference BY ITSELF: a version is not
 rewarded for changing raw data or the feedback files and none is penalized for
@@ -1528,20 +1514,19 @@ The selection items are comma-separated and combine as a **union**:
   `ca`, `cr`, `rd`, `resp`, `ra`, `rr`);
 * **`ROUND:STAGE`** — one stage of one round (`2:merge`, `3:judge`;
   `.`/`/` separate as well, and `all` stands for every stage, e.g. `2:all`);
-* **one agent SESSION** — the session, not its whole stage: `wstruct1` or `wsent1`
-  (only that structural/sentence rewrite), `integrator1` (only `i1`), `reviser1` (only `a2`, the first revise arm
-  — the pipeline numbers its revise arms from `a2`, because `a1` is the round's
-  base copy), `reviewer` (guided-review session A; `guided_review_b` is session B
-  under `--review-split`, whose values are `off` (default), `phases` (mechanical
-  sweeps vs judgment+discovery) or `aspects` (content/scientific vs
-  packaging/compliance); a formatting-writing-scope round runs a single review
-  regardless) and `audit`. A round-qualified `r1_wstruct1` / `2:wstruct1` restricts it to that round; a
-  bare `wstruct1` or `wsent1` applies to every round that has it. A round-qualified arm is read as the pipeline's OWN id, so
-  `r1_a2` and the printed run id `r1_a2_revise` both mean the a2 arm (`r1_reviser2`
-  keeps the friendly count and means `a3`). Only that session is materialized —
-  no other stage, and no judge wave, starts in that invocation. `a1` and `orig`
-  cannot be selected: `a1` is the orchestrator's copy of the previous champion,
-  `orig` the pristine submission, and neither is an agent session;
+* **one agent SESSION** — the session, not its whole stage: `wstruct1` or `wsent1` (only that
+  structural/sentence rewrite), `integrator1` (only `i1`), `reviser1` (only `a2`, the first revise
+  arm — the pipeline numbers its revise arms from `a2`, because `a1` is the round's base copy),
+  `reviewer` (guided-review session A; `guided_review_b` is session B under `--review-split`, whose
+  values are `off` (default), `phases` (mechanical sweeps vs judgment+discovery) or `aspects`
+  (content/scientific vs packaging/compliance); a formatting-writing-scope round runs a single
+  review regardless) and `audit`. A round-qualified `r1_wstruct1` / `2:wstruct1` restricts it to
+  that round; a bare `wstruct1` or `wsent1` applies to every round that has it. A round-qualified
+  arm is read as the pipeline's OWN id, so `r1_a2` and the printed run id `r1_a2_revise` both mean
+  the a2 arm (`r1_reviser2` keeps the friendly count and means `a3`). Only that session is
+  materialized — no other stage, and no judge wave, starts in that invocation. `a1` and `orig`
+  cannot be selected: `a1` is the orchestrator's copy of the previous champion, `orig` the pristine
+  submission, and neither is an agent session;
 * **one judge SESSION** — `r1_judge_wsent1_j1` (round 1, version `wsent1`, judge 1), also
   written `1:judge_wsent1_j1`; `r1_judge_wsent1` is every judge of that version, and a
   version without a round (`wsent1_j1`, `i1_j2`, `orig_j1`) applies to every round
@@ -1582,17 +1567,16 @@ python paper_refine_pipeline.py run --root ./paper_rounds --only judge_t497f106d
 python paper_refine_pipeline.py run --root ./paper_rounds --only r1_judge_wsent1_j1,r2_judge_i1_j1
 ```
 
-`all` (the default) means every round and every stage. An out-of-range round
-(`--only 7` in a 2-round pipeline) is refused immediately. Asking for a round
-whose predecessor is not finished (round 2 consumes round 1's pinned champion)
-is reported as the unmet dependency it is, and nothing is started. A plain
-`run` continues whatever is still pending; `run-decide` accepts the same flag
-and then decides -- except that a non-`all` `--only` selection is a
-session-selection contract, so `run-decide --only <selection>` runs only that
-selection, prints that the decide phase was not started, and leaves `decide` to
-a later invocation (`--only all` is a plain run and keeps the decide phase). A session item the round's plan cannot satisfy (a typo like
-`integrator9`, or an arm a round's `--integrators` mask leaves out) is refused
-before anything starts, naming the sessions that round does plan.
+`all` (the default) means every round and every stage. An out-of-range round (`--only 7` in a
+2-round pipeline) is refused immediately. Asking for a round whose predecessor is not finished
+(round 2 consumes round 1's pinned champion) is reported as the unmet dependency it is, and nothing
+is started. A plain `run` continues whatever is still pending; `run-decide` accepts the same flag
+and then decides -- except that a non-`all` `--only` selection is a session-selection contract, so
+`run-decide --only <selection>` runs only that selection, prints that the decide phase was not
+started, and leaves `decide` to a later invocation (`--only all` is a plain run and keeps the decide
+phase). A session item the round's plan cannot satisfy (a typo like `integrator9`, or an arm a
+round's `--integrators` mask leaves out) is refused before anything starts, naming the sessions that
+round does plan.
 
 ### Listing the agent sessions before a run
 
@@ -1609,22 +1593,19 @@ python paper_refine_pipeline.py agents --root ./paper_rounds --json          # m
 ```
 
 Per round it lists the base copy `a1` (no agent), each `wstruct<k>` or `wsent<k>`, the guided review
-(`r1_guided_review`, plus `r1_guided_review_b` with `--review-split`), the
-cold-start review (`r1_cold_start_review`, on by default when the round has at least one revision arm), the `audit`, each
-revise arm `a<k>` together with its linear-chain sessions
-(`r1_a<k>_audit`, `r1_a<k>r_repair`, `r1_a<k>r_verify`), and each integration
-arm `i<k>` the round's mask selected, then every judge session
-`judge_<token>_j<k>` with the version it judges. The producing
-names are exact; for round 2 and later the base candidate is the earlier round's
-pin (`r1_wsent1`), the member the judge wave actually scores, next to the fresh `a1`
-copy that the field deduplication drops. The judge id is the **salted
-per-version token** (so it carries
-no provenance) derived from `(round, version id)`; the judge FIELD, however, is
-deduplicated by document CONTENT once every arm exists, so a pending round's
-judge ids are the *candidates*: a member whose package is content-identical to
-another member's is dropped before judging and its sessions never start (the
-command says so). Once the round has run, the same command lists exactly the
-sessions that ran — which is also how you get a judge id for `retry --run <ID>`.
+(`r1_guided_review`, plus `r1_guided_review_b` with `--review-split`), the cold-start review
+(`r1_cold_start_review`, on by default when the round has at least one revision arm), the `audit`,
+each revise arm `a<k>` together with its linear-chain sessions (`r1_a<k>_audit`, `r1_a<k>r_repair`,
+`r1_a<k>r_verify`), and each integration arm `i<k>` the round's mask selected, then every judge
+session `judge_<token>_j<k>` with the version it judges. The producing names are exact; for round 2
+and later the base candidate is the earlier round's pin (`r1_wsent1`), the member the judge wave
+actually scores, next to the fresh `a1` copy that the field deduplication drops. The judge id is the
+**salted per-version token** (so it carries no provenance) derived from `(round, version id)`; the
+judge FIELD, however, is deduplicated by document CONTENT once every arm exists, so a pending
+round's judge ids are the *candidates*: a member whose package is content-identical to another
+member's is dropped before judging and its sessions never start (the command says so). Once the
+round has run, the same command lists exactly the sessions that ran — which is also how you get a
+judge id for `retry --run <ID>`.
 
 Every id it prints can be fed back to `run --only` as it stands: the producing
 ids (`--only r1_a2_revise`, `--only r1_wstruct1`) and the judge ids
@@ -1710,18 +1691,16 @@ Both are per-round command-line parameters with the same list rules as
 integer applies to every round; a shorter list is extended by repeating its last
 element; a longer one is truncated):
 
-* `setup --judges 2` (the default) runs **2 judge sessions per version in every
-  round**; `--judges 3,1` would run 3 in round 1 and 1 in round 2. Each round's panel is complete only when every field member
-  carries its own round's `2*judges*(|field|-1)` directed scores, and the
-  decision report prints the per-round counts. Bump the final round when the
-  earlier rounds are for triage, or lower it to make a long run affordable.
-  With the revision-audit chain ON (the default) the repaired candidate
-  `a{k}r` joins the field beside the arm's own `a{k}`, and the two differ by a
-  handful of characters: `--judges 1` cannot resolve that difference (one
-  session's `2*(|field|-1)` directed scores, and a single re-attributed census
-  row flips the champion key), so setup prints a WARNING and records
-  `panel_resolution_gap: true` in `pipeline_config.json`. The value is never
-  refused or silently raised: an explicit `--judges` wins (rule 13).
+* `setup --judges 2` (the default) runs **2 judge sessions per version in every round**;
+  `--judges 3,1` would run 3 in round 1 and 1 in round 2. Each round's panel is complete only when
+  every field member carries its own round's `2*judges*(|field|-1)` directed scores, and the
+  decision report prints the per-round counts. Bump the final round when the earlier rounds are for
+  triage, or lower it to make a long run affordable. With the revision-audit chain ON (the default)
+  the repaired candidate `a{k}r` joins the field beside the arm's own `a{k}`, and the two differ by
+  a handful of characters: `--judges 1` cannot resolve that difference (one session's
+  `2*(|field|-1)` directed scores, and a single re-attributed census row flips the champion key), so
+  setup prints a WARNING and records `panel_resolution_gap: true` in `pipeline_config.json`. The
+  value is never refused or silently raised: an explicit `--judges` wins (rule 13).
 * `setup --review-scope full,full,full` (the default) is a
   **per-round review scope**: `full` runs the whole frozen sweep set; the opt-in
   `formatting-writing` scope runs only the surface sweeps (M1, M3, M6–M12, M17,
@@ -1729,17 +1708,16 @@ element; a longer one is truncated):
   every other check id as `out of scope -- this round's review is the
   formatting-and-writing-only pass`. The review contract still requires the
   complete coverage table, so a scoped round can never look like a silent skip.
-* `setup --integrators 0x5,0xFFFFFFFF` is a **32-bit mask per round** selecting
-  which agents run an integration session. Bit `k-1` belongs to the k-th member
-  of the round's pool `[a1, wstruct1..wstructM/wsent1..wsentM, a2..a{1+N}]`, so in a round with M=2, N=1
-  (`pool = a1, wstruct1, wsent1, a2`): `0x5` = bits 0 and 2 = only `i1` (a1 reworked) and
-  `i3` (wsent1 reworked) run; `0x0` runs no integration at all and the round's
-  field is the pool alone. The default is `0xFFFFFFFF,0xFFFFFFFF,0x0`: rounds
-  1-2 select **every applicable agent** (bits beyond the pool size are ignored,
-  so `0xFFFFFFFF` keeps selecting the whole pool whatever M and N are) and
-  round 3 stages no integration. A skipped arm costs no session, is never
-  judged and can never win — the round's recorded plan, the run log and
-  `DECISION_REPORT.md` all name the arms the mask left out.
+* `setup --integrators 0x5,0xFFFFFFFF` is a **32-bit mask per round** selecting which agents run an
+  integration session. Bit `k-1` belongs to the k-th member of the round's pool
+  `[a1, wstruct1..wstructM/wsent1..wsentM, a2..a{1+N}]`, so in a round with M=2, N=1
+  (`pool = a1, wstruct1, wsent1, a2`): `0x5` = bits 0 and 2 = only `i1` (a1 reworked) and `i3`
+  (wsent1 reworked) run; `0x0` runs no integration at all and the round's field is the pool alone.
+  The default is `0xFFFFFFFF,0xFFFFFFFF,0x0`: rounds 1-2 select **every applicable agent** (bits
+  beyond the pool size are ignored, so `0xFFFFFFFF` keeps selecting the whole pool whatever M and N
+  are) and round 3 stages no integration. A skipped arm costs no session, is never judged and can
+  never win — the round's recorded plan, the run log and `DECISION_REPORT.md` all name the arms the
+  mask left out.
 
 Masks accept decimal (`5`), hex (`0x5`, the documented default form) and the
 other Python integer-literal forms. A pool wider than 32 members cannot be
@@ -1765,11 +1743,10 @@ promote a named submission version:
   straight to the reviser without the review auditor. The post-revise audit,
   conditional bounded repair and independent final verification remain the
   default chain unless the operator disabled it with `--no-revision-audit`.
-* `--champion-select integrate` — NO judge panel: the integration arm of that
-  revised candidate is promoted (`i<M+2>` in the pool `[a1, wstruct1..wstructM/wsent1..wsentM, a2]`, so
-  `i2` when M=0 and `i4` with the default two round-1 rewrites). If
-  `--integrators` was not given, `setup` enables exactly that arm; an explicit
-  mask that omits it is refused at setup.
+* `--champion-select integrate` — NO judge panel: the integration arm of that revised candidate is
+  promoted (`i<M+2>` in the pool `[a1, wstruct1..wstructM/wsent1..wsentM, a2]`, so `i2` when M=0 and
+  `i4` with the default two round-1 rewrites). If `--integrators` was not given, `setup` enables
+  exactly that arm; an explicit mask that omits it is refused at setup.
 
 Both modes require exactly ONE revise arm (`--revises 1`) in every round they
 promote: with N>1 there is no single "review-audit-revised submission version",
@@ -2745,17 +2722,15 @@ version to version, and `fix --unlink-zotero-fields` (the explicit flattening
 policy) refuses to unlink a STALE document — flattening now would freeze the
 wrong numbers in the submission copy.
 
-**The pipeline REPAIRS the stale state itself (2026-10-11).** `fix_package`
-(every package-producing stage, before the candidate is pinned or judged) runs
-an offline refresh before the mechanical fixes: `zotero_refresh_document` re-derives every marker from the
-document's own citation order, rewrites the cached `formattedCitation` and the
-visible result runs, rebuilds a bibliography whose order/numbers disagree
-(matching every entry to its item's embedded `itemData`; all-or-nothing), and
-reconciles the style stores to ONE CSL style. The same pass repairs the
-reference-entry shapes `FMT-R1`/`R2`/`R3` from the values the package's own
-`.bib` proves (a fused volume, a missing arXiv locator, a missing software
-year). Nothing is written unless every field resolves and the result passes the
-same FMT-Z checks that reported the defect; anything else stays a manual item.
+**The pipeline REPAIRS the stale state itself (2026-10-11).** `fix_package` (every package-producing
+stage, before the candidate is pinned or judged) runs an offline refresh before the mechanical
+fixes: `zotero_refresh_document` re-derives every marker from the document's own citation order,
+rewrites the cached `formattedCitation` and the visible result runs, rebuilds a bibliography whose
+order/numbers disagree (matching every entry to its item's embedded `itemData`; all-or-nothing), and
+reconciles the style stores to ONE CSL style. The same pass repairs the reference-entry shapes
+`FMT-R1`/`R2`/`R3` from the values the package's own `.bib` proves (a fused volume, a missing arXiv
+locator, a missing software year). Nothing is written unless every field resolves and the result
+passes the same FMT-Z checks that reported the defect; anything else stays a manual item.
 Stand-alone:
 
 ```bash
@@ -2763,25 +2738,22 @@ python paper_docx_format.py zotero-refresh file.docx [--out file.fixed.docx]
 python paper_docx_format.py xfa-export form.pdf   # readable rendering of a filled XFA form
 ```
 
-**Unlinking is NEVER a default: the pipeline does not unlink the Zotero fields
-unless it is explicitly asked to** — the author normally unlinks them manually
-when preparing the final submission file. When unlinking *is* requested, it
-always runs in this order (refresh → verify → unlink), so it can only freeze
-the CORRECT numbering. The explicit triggers are the CLI options
-`zotero-refresh FILE.docx --unlink`, `fix FILE.docx --out OUT
---unlink-zotero-fields`, and — for a round run — `format_policy.
-unlink_zotero_fields: true` (or `unlink_zotero_fields_at_publish: true`), which
-flattens each candidate before it is pinned and judged. `decide
---unlink-zotero-fields` is refused because a post-pin flatten would change the
-judged content, not merely its generation names, so the published corpus's
-pre-increment bytes would differ from the scored digest; the published copy
-otherwise keeps refreshed, live fields, and the readme says so. A filled XFA form still needs the Adobe export when the venue
-requires the journal's own form: the scanner reports `FMT-PDF4`
-(filled-but-not-flattened, never the false `FMT-PDF2` "unfilled" this pipeline
-itself used to emit), `xfa-export` writes a readable rendering of every answer,
-and `decide` records a `readiness` verdict (`submission_ready` plus the package
-findings); `decide --require-ready` turns those findings into blockers instead
-of certifying a package that cannot be uploaded.
+**Unlinking is NEVER a default: the pipeline does not unlink the Zotero fields unless it is
+explicitly asked to** — the author normally unlinks them manually when preparing the final
+submission file. When unlinking *is* requested, it always runs in this order (refresh → verify →
+unlink), so it can only freeze the CORRECT numbering. The explicit triggers are the CLI options
+`zotero-refresh FILE.docx --unlink`, `fix FILE.docx --out OUT --unlink-zotero-fields`, and — for a
+round run — `format_policy. unlink_zotero_fields: true` (or
+`unlink_zotero_fields_at_publish: true`), which flattens each candidate before it is pinned and
+judged. `decide --unlink-zotero-fields` is refused because a post-pin flatten would change the
+judged content, not merely its generation names, so the published corpus's pre-increment bytes would
+differ from the scored digest; the published copy otherwise keeps refreshed, live fields, and the
+readme says so. A filled XFA form still needs the Adobe export when the venue requires the journal's
+own form: the scanner reports `FMT-PDF4` (filled-but-not-flattened, never the false `FMT-PDF2`
+"unfilled" this pipeline itself used to emit), `xfa-export` writes a readable rendering of every
+answer, and `decide` records a `readiness` verdict (`submission_ready` plus the package findings);
+`decide --require-ready` turns those findings into blockers instead of certifying a package that
+cannot be uploaded.
 
 The same round (2026-10-09) added the evidence-integrity sweeps **M31–M36**
 (M31 artwork-versus-legend consistency, M32 a headline statistic against the
@@ -2830,12 +2802,11 @@ revisers. It never edits a package; its product is the decision record
   evidence (the verbatim text or the file:line derivation that refutes it).
   Silence about an id is a failed attempt — an undecidable finding must be
   confirmed, because dropping it would hide it from the reviser;
-* it **attacks the reviewer's dispositions**: every finding-tier row the
-  reviewer closed as `OK` is re-checked against its own bar. This build's
-  AUDIT role files no new findings: a real defect the closure hid is recorded
-  in `audit/UNRESOLVED.md` with its location and evidence, as an observation
-  for the next review (no tier until that review re-derives it and files the
-  defect as a finding on the shared scale), so the frozen list the revisers see is never silently extended;
+* it **attacks the reviewer's dispositions**: every finding-tier row the reviewer closed as `OK` is
+  re-checked against its own bar. This build's AUDIT role files no new findings: a real defect the
+  closure hid is recorded in `audit/UNRESOLVED.md` with its location and evidence, as an observation
+  for the next review (no tier until that review re-derives it and files the defect as a finding on
+  the shared scale), so the frozen list the revisers see is never silently extended;
 * the revisers consume the **audited** list (frozen − drops) and the drops stay
   visible to the human in `audit/audit.json`, so a drop is always re-checkable
   and reversible;
@@ -2880,51 +2851,52 @@ merely because they produce reports.
 | Feedback/concern-ledger writer | Every enumerated concern against the staged feedback, seed, sources and ledger contract | The concern ledger only |
 | Rewrite and integration writers | The candidate against the base, donors, hierarchy and mandate | The candidate package only |
 
-A **new independent session** audits the writer's exact bytes and writes an
-evidenced repair plan. In repair-enabled audits, a non-empty plan triggers **one
-separate bounded-repair session** that revalidates each row and edits only confirmed items.
-The response writer's internal write-audit chain is always on and advisory (flag
-and repair what it safely can, never fail the writer); the response-audit and
-response-repair stages re-audit the letter and own its repair when enabled
-(`--response-audit`). When a response repair changes the letter, a final
-verify-only write-quality audit re-checks its bytes; when that verification withholds the modified
-letter, the pre-repair response ships with an author advisory. A blocked verification fails. A
-repaired artifact must pass the role's code-side
-checks. In the linear revision chain,
-completed independent verification reports unresolved items as author warnings; an adverse verification with unresolved rows or blocked work withholds the repaired candidate `a{k}r` from the judge field, while a clean verification admits it. There is no recursive repair chain: a repair-introduced residual is withheld with the pre-repair candidate decided and an author advisory (or handled by a bounded trim/follow-up). Only true author-only required work blocks the affected output; candidate-producer arms and the champion-audit chain carry author-work blockers as advisory, and the response writer's internal write-audit chain is advisory as described above. On the champion-audit chain, unresolved repairable rows or a repair-introduced regression still withhold it. A skipped optional chain step leaves
-other eligible candidates available.
+A **new independent session** audits the writer's exact bytes and writes an evidenced repair plan.
+In repair-enabled audits, a non-empty plan triggers **one separate bounded-repair session** that
+revalidates each row and edits only confirmed items. The response writer's internal write-audit
+chain is always on and advisory (flag and repair what it safely can, never fail the writer); the
+response-audit and response-repair stages re-audit the letter and own its repair when enabled
+(`--response-audit`). When a response repair changes the letter, a final verify-only write-quality
+audit re-checks its bytes; when that verification withholds the modified letter, the pre-repair
+response ships with an author advisory. A blocked verification fails. A repaired artifact must pass
+the role's code-side checks. In the linear revision chain, completed independent verification
+reports unresolved items as author warnings; an adverse verification with unresolved rows or blocked
+work withholds the repaired candidate `a{k}r` from the judge field, while a clean verification
+admits it. There is no recursive repair chain: a repair-introduced residual is withheld with the
+pre-repair candidate decided and an author advisory (or handled by a bounded trim/follow-up). Only
+true author-only required work blocks the affected output; candidate-producer arms and the
+champion-audit chain carry author-work blockers as advisory, and the response writer's internal
+write-audit chain is advisory as described above. On the champion-audit chain, unresolved repairable
+rows or a repair-introduced regression still withhold it. A skipped optional chain step leaves other
+eligible candidates available.
 
-The revision chain retains `revision_audit/REPAIR_PLAN.json` and, for the
-accepted package, `revised_postrepair/REPAIR_LEDGER.json` (the pre-repair
-baseline stays in `revised_prerepair/`). Major/minor revisions now run this chain against
-the admitted concerns and regressions caused by their edits; they still have
-no general review or competitive judge panel. The generic writer gate records its
-audit and any applicable repair and verification sessions under `write_quality/`, with
-`RESULT.json` and per-session command, prompt digest and transcript metadata.
-The acceptance record is bound to the writer's audited artifact. The
-deterministic postcheck transformations that run after the audit (format
-normalization, generation-token renaming, evidence backfill, the non-shippable
-sweep and its own reports) re-seal the receipt against the final package bytes
-while preserving the audit-time digest; later changes to authored bytes or to
-the original writer inputs invalidate it. Manual/external output and `add-venue --publish-only` cannot
-bypass an enabled audit. When the relevant audit is on, supply an agent command
-to perform it; an explicit `off` is recorded as a named gap and publication
-proceeds unaudited.
+The revision chain retains `revision_audit/REPAIR_PLAN.json` and, for the accepted package,
+`revised_postrepair/REPAIR_LEDGER.json` (the pre-repair baseline stays in `revised_prerepair/`).
+Major/minor revisions now run this chain against the admitted concerns and regressions caused by
+their edits; they still have no general review or competitive judge panel. The generic writer gate
+records its audit and any applicable repair and verification sessions under `write_quality/`, with
+`RESULT.json` and per-session command, prompt digest and transcript metadata. The acceptance record
+is bound to the writer's audited artifact. The deterministic postcheck transformations that run
+after the audit (format normalization, generation-token renaming, evidence backfill, the
+non-shippable sweep and its own reports) re-seal the receipt against the final package bytes while
+preserving the audit-time digest; later changes to authored bytes or to the original writer inputs
+invalidate it. Manual/external output and `add-venue --publish-only` cannot bypass an enabled audit.
+When the relevant audit is on, supply an agent command to perform it; an explicit `off` is recorded
+as a named gap and publication proceeds unaudited.
 
 `status` lists the recorded quality run IDs. In a pipeline root, reset a check
 with `retry --run <id>` and rerun it with `run --only <id>` using the normal
 agent options. The check reuses its verified upstream data. Resume the owning
 workflow to accept the output after all required checks pass.
 
-Setup accepts `--revision-audit off` or `--no-revision-audit` and records the gap.
-The revision audit and the champion audit (both default `on-with-both-judged`) and
-review-finding filtering are on by default in the modes that stage them. The other writer-audit switches follow the same
-`--<stage>-audit on|off|on-with-both-judged` form and default to `off`:
-`--config-fill-audit`, `--add-venue-audit`, `--conform-audit`,
-`--response-audit`, `--response-draft-audit`, `--feedback-audit`,
-`--rewrite-audit`, `--integrate-audit` and `--concerns-audit`. Use
-`--review-finding-filtering on|off` for the review-disposition stage; it is not a write-stage
-audit switch. Environment opt-outs do not select these modes.
+Setup accepts `--revision-audit off` or `--no-revision-audit` and records the gap. The revision
+audit and the champion audit (both default `on-with-both-judged`) and review-finding filtering are
+on by default in the modes that stage them. The other writer-audit switches follow the same
+`--<stage>-audit on|off|on-with-both-judged` form and default to `off`: `--config-fill-audit`,
+`--add-venue-audit`, `--conform-audit`, `--response-audit`, `--response-draft-audit`,
+`--feedback-audit`, `--rewrite-audit`, `--integrate-audit` and `--concerns-audit`. Use
+`--review-finding-filtering on|off` for the review-disposition stage; it is not a write-stage audit
+switch. Environment opt-outs do not select these modes.
 
 The revision chain's audit writes ONE product, `revision_audit/REPAIR_PLAN.json`
 (plus a readable `REPAIR_PLAN.md`): one row per defect it confirms in the
@@ -2957,12 +2929,14 @@ callers, while the paper's own Table S2 rank-biserial signs and donor-level medi
 did not support it — and the reviewer's own discovery probes had read that very table and reported
 "no anomalies".
 
-The **cold-start review** is one extra independent session per full-scope round with at least one revision arm whose general review is not replaced by a journal mode (`r<r>_cold_start_review`,
-planned in parallel with `r<r>_guided_review`; the auditor and the revision arms WAIT for it). It is deliberately
-OPEN-ENDED, cold-context and GENERIC — any problem may be reported on its own judgment. It belongs to the review STEP: the
-auditor and the revisers consume its findings, so `run --only review` (or `2:review`) drives the
-cold-start review with the guided review. `retry --runs 1:review` selects both planned review
-runs for that round. A specific run ID selects just that session.
+The **cold-start review** is one extra independent session per full-scope round with at least one
+revision arm whose general review is not replaced by a journal mode (`r<r>_cold_start_review`,
+planned in parallel with `r<r>_guided_review`; the auditor and the revision arms WAIT for it). It is
+deliberately OPEN-ENDED, cold-context and GENERIC — any problem may be reported on its own judgment.
+It belongs to the review STEP: the auditor and the revisers consume its findings, so
+`run --only review` (or `2:review`) drives the cold-start review with the guided review.
+`retry --runs 1:review` selects both planned review runs for that round. A specific run ID selects
+just that session.
 
 * it is given the corpus and NOTHING else — no `guided_review/`, no checklist, no class list, no
   finding list, no seed inventory and no scope restriction; its sandbox carries only `base/` and
@@ -2982,10 +2956,10 @@ runs for that round. A specific run ID selects just that session.
   (or a missing script / non-zero exit / empty output / timeout / unavailable jail) FAILS the
   attempt — a computation the cold-start review cannot reproduce is a correctness blocker, not a
   finding, and it is never run with host access;
-* every finding is an **`X-9xx` row** (the reserved cold-start-review block) of the same standing as the
-  discovery round's `X-*` findings: it is merged into the frozen
-  `guided_review/round2/findings_extra.json` of the auditor and every reviser (the source review sandbox
-  is never mutated), into the integration seed `frozen_discovery/`, and into
+* every finding is an **`X-9xx` row** (the reserved cold-start-review block) of the same standing as
+  the discovery round's `X-*` findings: it is merged into the frozen
+  `guided_review/round2/findings_extra.json` of the auditor and every reviser (the source review
+  sandbox is never mutated), into the integration seed `frozen_discovery/`, and into
   `reports/round<r>_review/` (so a pruned root re-seeds the same ids). Colliding ids are remapped
   deterministically and the remap is recorded;
 * its report carries a `checked` inventory (every area examined, with candidate/finding counts)
@@ -2999,12 +2973,12 @@ runs for that round. A specific run ID selects just that session.
   are still remaining issues in this manuscript submission. Please identify these issues.") with
   its classes framed as ways to look, never as a fence on what may be filed.
 
-`--cold-start-review {on,off}` (default `on`; `--no-cold-start-review` or `set-cold-start-review off` on an
-existing root) is the off switch; a root created before the feature carries no key and plans no
-cold-start session until `set-cold-start-review on`. The JUDGE panel stays completely blind and is never
-handed the list — it re-derives its own generic discovery pass and scores side differences as
-normal `resolved`/`introduced` rows. A `formatting-writing` polish round plans no cold-start review (it is a
-content-level pass).
+`--cold-start-review {on,off}` (default `on`; `--no-cold-start-review` or
+`set-cold-start-review off` on an existing root) is the off switch; a root created before the
+feature carries no key and plans no cold-start session until `set-cold-start-review on`. The JUDGE
+panel stays completely blind and is never handed the list — it re-derives its own generic discovery
+pass and scores side differences as normal `resolved`/`introduced` rows. A `formatting-writing`
+polish round plans no cold-start review (it is a content-level pass).
 
 ## The GUIDED review and `--no-guided-review`: running the cold-start review alone
 
@@ -3033,10 +3007,10 @@ resets BOTH review runs of that round. Roots
 created before the rename keep their old on-disk names and are not migrated: re-create such a
 root (`setup`) to run it under the current vocabulary.
 
-`--guided-review {on,off}` / `--no-guided-review` (default `on`) turns the guided review OFF
-and runs the cold-start review alone: its `X-9xx` rows become the round's frozen finding list, and the
-whole class the guided review owns is recorded as a NAMED GAP — never as a clean result. The gap
-is written where every downstream session reads it:
+`--guided-review {on,off}` / `--no-guided-review` (default `on`) turns the guided review OFF and
+runs the cold-start review alone: its `X-9xx` rows become the round's frozen finding list, and the
+whole class the guided review owns is recorded as a NAMED GAP — never as a clean result. The gap is
+written where every downstream session reads it:
 
 * `guided_review/findings.json` in each auditor/reviser sandbox carries `guided_review: off`, the
   `named_gap` sentence, and one `unable -- <gap>` coverage row per check id the guided review
@@ -3107,16 +3081,15 @@ comparison is about payload shape, not about a weaker contract.
 
 **`medium` is normatively equivalent to `high`** (AGENTS.md rule 12), and the equivalence is tested,
 not assumed. The paged file carries the blocks byte-for-byte (only a level-2 heading may be demoted
-one level so it cannot end a section), in the order their pointers occur in the prompt, so a session that
-reads it in full reads the same rules in the same sequence. For every stage prompt the suite checks,
-after the two permitted transformations, that no rule line is lost (a heading promotion or a
+one level so it cannot end a section), in the order their pointers occur in the prompt, so a session
+that reads it in full reads the same rules in the same sequence. For every stage prompt the suite
+checks, after the two permitted transformations, that no rule line is lost (a heading promotion or a
 two-level demotion is still a lost line), that expanding the pointers in place reproduces `high`'s
-rule sequence,
-that the paged file invents no rule text, that the section order equals the pointer order, that the
-profile text carries no false run property and declares its subordination, and that the contract
-precedes the contradiction rule it defers to. Byte equality of the two prompts is NOT the invariant
-— a pointer, a heading and the read policy are the profile's own text — and `high`'s shell stays pinned
-by its stage-prompt goldens.
+rule sequence, that the paged file invents no rule text, that the section order equals the pointer
+order, that the profile text carries no false run property and declares its subordination, and that
+the contract precedes the contradiction rule it defers to. Byte equality of the two prompts is NOT
+the invariant — a pointer, a heading and the read policy are the profile's own text — and `high`'s
+shell stays pinned by its stage-prompt goldens.
 
 Measured effect (every stage prompt, rendered from the same checkout; the split and
 formatting-writing review variants track `review`). Reproduce with
@@ -3701,20 +3674,19 @@ definition (`paper-skills/paper-revise/references/ledger.md`):
 | 4 Technical Formatting | `formatting` (M18/M19/M20; graded on the same three rungs — an M18/M19 length/caption row is always Minor and worth at most ±1, since the venue's relaxed margins make slight over-length intended) |
 | 5 Missing / Unneeded Information | `completeness` |
 
-Severity is shared too (CRITICAL / MAJOR / MINOR, three rungs) and is a **distance from
-correct** in every class — a detail that changes nothing a reader depends on is Minor, a changed
-reported fact/attribute/comparison (or prose/formatting a reader must work around) is Major, and a
+Severity is shared too (CRITICAL / MAJOR / MINOR, three rungs) and is a **distance from correct** in
+every class — a detail that changes nothing a reader depends on is Minor, a changed reported
+fact/attribute/comparison (or prose/formatting a reader must work around) is Major, and a
 conclusion-changing, data-contradicting or category-impossible error is Critical (a fabricated
 number or citation whose reach is local — it does not underwrite the paper's conclusion — is
-Critical; an artifact or claim that is unusable, including a fabricated result or citation presented as
-established when the conclusion rests on it, is the top Critical rung). A factual error is not
-automatically Critical, and prose or formatting is not automatically Minor. An
-improvement claim must name the class and the concrete item behind it -- a difference that cannot be
-named in this vocabulary is cosmetic and scores 0. What differs between sessions
-is the *deliverable*, not the vocabulary: an identification session reports
-findings and never scores, a comparison session scores one target against one
-opponent and never ranks, and a package-producing session resolves findings in
-its own copy and keeps one ledger row per finding.
+Critical; an artifact or claim that is unusable, including a fabricated result or citation presented
+as established when the conclusion rests on it, is the top Critical rung). A factual error is not
+automatically Critical, and prose or formatting is not automatically Minor. An improvement claim
+must name the class and the concrete item behind it -- a difference that cannot be named in this
+vocabulary is cosmetic and scores 0. What differs between sessions is the *deliverable*, not the
+vocabulary: an identification session reports findings and never scores, a comparison session scores
+one target against one opponent and never ranks, and a package-producing session resolves findings
+in its own copy and keeps one ledger row per finding.
 
 **Small differences are scored when ONE side is worse.** A prose difference is a real difference
 when one of the two readings is worse on a NAMED item of the shared writing rubric (Q1–Q12:
@@ -3913,42 +3885,34 @@ the decision, but the affected comparisons' numbers must not be cited until a
 human has resolved the listed checks and re-judged the unsupported session
 with `retry --run <ID>`.
 
-**LLM defect triage (diagnostic): which of the filed defects are real.**
-`run`, `run-decide` and `decide` can audit every round's
-`reports/round<r>_defects.csv` with a lightweight LLM session and label each
-defect row `TP` (the cited version really carries it), `FP` (the claim is
-contradicted, unfounded or attributed to the wrong version) or `UNVERIFIED` (the
-row could not be checked with the available material; it is neither a verified
-true positive nor a false positive). The triager reads
-`defects.json` (the exact rows), `judge_opinions.json` (the sheets' ledgers) and
-`judge_runs.json` (each session's `v1..vN` label map) in
-`reports/defect_triage_round<r>/`; its `triage.json` is schema-checked and
-unlabelled or `UNVERIFIED` rows are never silently treated as TP. The labels drive a TP-only
-DIAGNOSTIC file family, never the ranking:
-`round<r>_triageTP_defects.csv` (the TP rows plus `triage_label`/`triage_reason`),
-`round<r>_triageTP_issue_census.csv`, `round<r>_triageTP_issue_matrix.csv`,
-`round<r>_triageTP_issue_cumulative.csv`, `round<r>_triageTP_raw_scores.csv`
-(the score rows are not triaged, so this file repeats them under the triaged
-name), with the triage's own record in `round<r>_defect_triage.json`. The round's
-normal member table is printed as before, and a SECOND table then shows the same
-scores with `burden` and the severity totals re-counted over the TP rows only. **The champion selection
-still reads the non-triaged aggregation**: the triaged dict is a copy, `sel` is
-computed before it, and neither the pin nor the winner is touched. The triage is
-OFF by default: enable it explicitly with `--defect-triage
-{codex-lite|codex|claude|dsh|qwen|dots}`, `--defect-triage-cmd JSON`
-or `PAPER_DEFECT_TRIAGE_CMD` (an explicit choice is remembered across
-`run`/`decide`), and `--no-defect-triage`
-(or `--defect-triage manual`) keeps it off/writes only the non-triaged reports. An
-installed-but-unauthenticated CLI (a logged-out `codex`) is refused before the
-session starts instead of spending the stage timeout on it, and the triage prints
-its backend, row count and timeout up front plus a heartbeat while it runs, so a
-long triage is never mistaken for a hang. A manual or
-custom/stub judge backend does not silently get a second protocol -- opt in
+**LLM defect triage (diagnostic): which of the filed defects are real.** `run`, `run-decide` and
+`decide` can audit every round's `reports/round<r>_defects.csv` with a lightweight LLM session and
+label each defect row `TP` (the cited version really carries it), `FP` (the claim is contradicted,
+unfounded or attributed to the wrong version) or `UNVERIFIED` (the row could not be checked with the
+available material; it is neither a verified true positive nor a false positive). The triager reads
+`defects.json` (the exact rows), `judge_opinions.json` (the sheets' ledgers) and `judge_runs.json`
+(each session's `v1..vN` label map) in `reports/defect_triage_round<r>/`; its `triage.json` is
+schema-checked and unlabelled or `UNVERIFIED` rows are never silently treated as TP. The labels
+drive a TP-only DIAGNOSTIC file family, never the ranking: `round<r>_triageTP_defects.csv` (the TP
+rows plus `triage_label`/`triage_reason`), `round<r>_triageTP_issue_census.csv`,
+`round<r>_triageTP_issue_matrix.csv`, `round<r>_triageTP_issue_cumulative.csv`,
+`round<r>_triageTP_raw_scores.csv` (the score rows are not triaged, so this file repeats them under
+the triaged name), with the triage's own record in `round<r>_defect_triage.json`. The round's normal
+member table is printed as before, and a SECOND table then shows the same scores with `burden` and
+the severity totals re-counted over the TP rows only.
+**The champion selection still reads the non-triaged aggregation**: the triaged dict is a copy,
+`sel` is computed before it, and neither the pin nor the winner is touched. The triage is OFF by
+default: enable it explicitly with `--defect-triage {codex-lite|codex|claude|dsh|qwen|dots}`,
+`--defect-triage-cmd JSON` or `PAPER_DEFECT_TRIAGE_CMD` (an explicit choice is remembered across
+`run`/`decide`), and `--no-defect-triage` (or `--defect-triage manual`) keeps it off/writes only the
+non-triaged reports. An installed-but-unauthenticated CLI (a logged-out `codex`) is refused before
+the session starts instead of spending the stage timeout on it, and the triage prints its backend,
+row count and timeout up front plus a heartbeat while it runs, so a long triage is never mistaken
+for a hang. A manual or custom/stub judge backend does not silently get a second protocol -- opt in
 explicitly. The old `--defect-audit` spellings and `auditedTP_*` filenames are gone; use
-`--defect-triage` and `triageTP_*`. A stored triage is reused when the defect
-rows are unchanged, so a `run` + `decide` pair pays for the triage once.
-`.paper_test/test_defect_triage.py` pins the schema check, the backend policy,
-the census re-count and the no-mutation invariant.
+`--defect-triage` and `triageTP_*`. A stored triage is reused when the defect rows are unchanged, so
+a `run` + `decide` pair pays for the triage once. `.paper_test/test_defect_triage.py` pins the
+schema check, the backend policy, the census re-count and the no-mutation invariant.
 
 **Reading improvement across many runs: `trend`.** A round's integer compares its
 champion against THAT round's own input, so the reference moves with the chain and
@@ -4015,22 +3979,20 @@ still survive):
 | `runs/<run>_try<N>_failed/` | the FAILED TRY's whole sandbox, renamed there before the retry builds a fresh `runs/<run>/`: the deliverables exactly as the postcheck judged them, the corpus copies, the agent transcript and a self-describing `record.json` (which names the attempts whose work it holds — a stage attempt and, when the scoped repair ran in it, the repair session too). `prune` reclaims these with the round they belong to |
 | `runs/_logs/<run>.<attempt…>.log` | transcripts of attempts whose sandbox was reset by a `retry` or a revalidation (a sandbox kept as `_try<N>_failed` keeps its own `_agent.log` inside) |
 
-The console prints **all** of an attempt's problems (one per line, not a single
-140-character cut) and the same complete list is handed to the NEXT attempt: the
-retry prompt's `=== PREVIOUS ATTEMPT FAILED ===` block now names every error (no
-four-message, 1200-character cut), the attempt's warnings, and where its kept
-sandbox is — so one retry can fix all of them instead of rediscovering them one
-per session. After a failure, **preventing another failure is the top priority
-of the retried run**: the block says so before the failure list and outranks
-every other objective in that attempt. If the retry fails too (two or more
-consecutive failed full attempts, not counting auxiliary sessions), the next
-prompt is additionally prefixed with `=== THE PREVIOUS RETRY ALSO FAILED -- DO
-WHATEVER IS NECESSARY ===`, which directs the session to do whatever is
-necessary to prevent further failure in the next retry (within the task's fixed
-read-only/evidence constraints). `status` and `DECISION_REPORT.md` list every failed attempt with its
-first problem and the paths above, and `prune` reclaims the kept sandboxes of the
-rounds it prunes — the attempt RECORDS stay in `state.json`, so the history
-remains readable and says that the kept sandbox is gone.
+The console prints **all** of an attempt's problems (one per line, not a single 140-character cut)
+and the same complete list is handed to the NEXT attempt: the retry prompt's
+`=== PREVIOUS ATTEMPT FAILED ===` block now names every error (no four-message, 1200-character cut),
+the attempt's warnings, and where its kept sandbox is — so one retry can fix all of them instead of
+rediscovering them one per session. After a failure,
+**preventing another failure is the top priority of the retried run**: the block says so before the
+failure list and outranks every other objective in that attempt. If the retry fails too (two or more
+consecutive failed full attempts, not counting auxiliary sessions), the next prompt is additionally
+prefixed with `=== THE PREVIOUS RETRY ALSO FAILED -- DO WHATEVER IS NECESSARY ===`, which directs
+the session to do whatever is necessary to prevent further failure in the next retry (within the
+task's fixed read-only/evidence constraints). `status` and `DECISION_REPORT.md` list every failed
+attempt with its first problem and the paths above, and `prune` reclaims the kept sandboxes of the
+rounds it prunes — the attempt RECORDS stay in `state.json`, so the history remains readable and
+says that the kept sandbox is gone.
 
 **Retries and auxiliary sessions are counted separately.** `[attempt N/M]` on the
 console is the retry-budget ordinal of the CURRENT invocation (a fresh `run`
@@ -4558,4 +4520,7 @@ confirmed items. An integration's `DIFF_LEDGER.md` carries a `revalidated` colum
 [Rule 1A](docs/agent-policy/roles-and-audits.md#rule-1a) and
 [Rule 1B](docs/agent-policy/roles-and-audits.md#rule-1b).
 
-Workflow diagrams for all seven modes, with editable sources and vector PDF/SVG exports, are in [figures/workflows](figures/workflows/README.md). Implementation findings and validation are recorded in [the workflow audit change report](revision_history/2026-11-25-mandatory-write-audits.md).
+Workflow diagrams for all seven modes, with editable sources and vector PDF/SVG exports, are in
+[figures/workflows](figures/workflows/README.md). Implementation findings and validation are
+recorded in
+[the workflow audit change report](revision_history/2026-11-25-mandatory-write-audits.md).

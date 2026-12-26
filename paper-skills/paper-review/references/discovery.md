@@ -16,8 +16,15 @@ Phase 2 sweeps.
 
 **Inputs:**
 - `SUBMISSION_DIR` = the reviewed directory (default `./non-revised`)
-- `PRIOR` = `./guided_review/findings.json` (canonical prior findings; also `./guided_review/findings.md`)
-- `WORK` = `./guided_review/work` — converted corpus from the prior run. REUSE a converted file only when you have established it is FRESH for the current `SUBMISSION_DIR`: its source exists, and the source's size/mtime (or hash, when the converter recorded one) matches what the converted text was made from. A file that is missing, changed, or cannot be shown fresh is reconverted before any finding is judged; when freshness cannot be established for the corpus, reconvert all of it. Applying prior findings and prior extracted text to changed source bytes is a stale-evidence error, not a shortcut.
+- `PRIOR` = `./guided_review/findings.json` (canonical prior findings; also
+  `./guided_review/findings.md`)
+- `WORK` = `./guided_review/work` — converted corpus from the prior run. REUSE a converted file only
+  when you have established it is FRESH for the current `SUBMISSION_DIR`: its source exists, and the
+  source's size/mtime (or hash, when the converter recorded one) matches what the converted text was
+  made from. A file that is missing, changed, or cannot be shown fresh is reconverted before any
+  finding is judged; when freshness cannot be established for the corpus, reconvert all of it.
+  Applying prior findings and prior extracted text to changed source bytes is a stale-evidence
+  error, not a shortcut.
 - `OUT2` = `./guided_review/round2` (create it; ALL outputs here)
 
 If PRIOR is missing, STOP and tell the user to run the standard review first.

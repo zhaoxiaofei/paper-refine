@@ -33,8 +33,8 @@ conflicts to the same instruction.
   reading the file meets the same rules in the same sequence; omission, truncation, merge or
   reordering is a defect.
 * **No rule is added.** Profile-only text is the profile's own operating guidance (capacity
-  contract, read policy, pointer sentences and the subordination statement the next bullet requires) plus
-  section headings. It may state only what the profile itself does, not an untrue model/run/
+  contract, read policy, pointer sentences and the subordination statement the next bullet requires)
+  plus section headings. It may state only what the profile itself does, not an untrue model/run/
   environment property, and may not add a prohibition or obligation. Reading-economy guidance is
   HOW-to-read, never a limit on WHAT to read: it may not override a mandate to read a whole
   file/package/donor set or re-open a cited location (rule 1B), and must say so. Write-economy

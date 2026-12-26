@@ -634,20 +634,18 @@ touching this area:
   comparisons' numbers must not be cited until a human has resolved the listed
   checks and re-judged the unsupported session (`retry --run <ID>`).
   `.paper_test/test_judge_conflicts.py` pins the classes.
-* **The LLM defect audit is diagnostic; the champion never reads it**
-  (2026-10-06): `run`/`run-decide`/`decide` can label every
-  `reports/round<r>_defects.csv` row TP/FP (the auditor's schema-checked answer
-  lives in `reports/defect_audit_round<r>/audit.json` and
+* **The LLM defect audit is diagnostic; the champion never reads it** (2026-10-06):
+  `run`/`run-decide`/`decide` can label every `reports/round<r>_defects.csv` row TP/FP (the
+  auditor's schema-checked answer lives in `reports/defect_audit_round<r>/audit.json` and
   `round<r>_defect_audit.json`) and write the TP-only file family
-  (`round<r>_auditedTP_{defects.csv,issue_census.csv,issue_matrix.csv,
-  issue_cumulative.csv,raw_scores.csv}`; a legacy `dedup_audit.json` is
-  cleanup-only residue, never written) plus a second member table. It is OFF by default and runs only when explicitly requested with
-  `--defect-audit[-cmd]` / PAPER_DEFECT_AUDIT_CMD; `--no-defect-audit` is
-  accepted as an explicit opt-out. The audited aggregation is a
-  COPY: `select_champion`, the pin and the winner always read the non-audited
+  (`round<r>_auditedTP_{defects.csv,issue_census.csv,issue_matrix.csv, issue_cumulative.csv,raw_scores.csv}`;
+  a legacy `dedup_audit.json` is cleanup-only residue, never written) plus a second member table. It
+  is OFF by default and runs only when explicitly requested with `--defect-audit[-cmd]` /
+  PAPER_DEFECT_AUDIT_CMD; `--no-defect-audit` is accepted as an explicit opt-out. The audited
+  aggregation is a COPY: `select_champion`, the pin and the winner always read the non-audited
   `agg`, and the non-audited report files are never rewritten by the audit.
-  `.paper_test/test_defect_audit.py` pins the schema check, the census re-count
-  and that no-mutation invariant.
+  `.paper_test/test_defect_audit.py` pins the schema check, the census re-count and that no-mutation
+  invariant.
 * **Official templates are AUTHORITATIVE; derived structure is ADVISORY**
   (2026-10-01): `venue_profiles/<id>.official/` holds the journal's own
   Word/LaTeX template files (+ source/license/retrieval manifest) and
@@ -1173,21 +1171,18 @@ touching this area:
 
 ## 2026-12-13 — setup generates the directory README in non-revised/
 
-`setup` now writes `README-DIRECTORY-STRUCTURE.md` into `non-revised/` (0444)
-after the source areas and the guideline exist, so its special-entry table
-reports them correctly. The file opens with a DO NOT MODIFY / AUTO-GENERATED
-warning: it is pipeline-owned metadata, so any human edit is overridden (the
-author edits the guideline or the source instead). It is excluded from the
-JUDGED version `base/` (like the guideline), so the judges never score
-pipeline metadata; the sandbox `non-revised/` copy carries it into every run. It is written after `source_manifest_raw` (the
-operator-source comparison keeps describing the operator's bytes) and before
-`source_manifest`, so `pristine_integrity` covers it. It is bookkeeping --
-excluded from every corpus identity, never submitted -- but
-`ensure_pristine_input` copies the non-evidence part of `non-revised/` into every
-sandbox, so every later run sees it; each published corpus and
-`journal_submission/` regenerates it with its own context paragraph. Existing
-roots without one are not backfilled (that would rewrite pristine bytes after
-their setup manifest); their next publication still carries a fresh README.
+`setup` now writes `README-DIRECTORY-STRUCTURE.md` into `non-revised/` (0444) after the source areas
+and the guideline exist, so its special-entry table reports them correctly. The file opens with a DO
+NOT MODIFY / AUTO-GENERATED warning: it is pipeline-owned metadata, so any human edit is overridden
+(the author edits the guideline or the source instead). It is excluded from the JUDGED version
+`base/` (like the guideline), so the judges never score pipeline metadata; the sandbox
+`non-revised/` copy carries it into every run. It is written after `source_manifest_raw` (the
+operator-source comparison keeps describing the operator's bytes) and before `source_manifest`, so
+`pristine_integrity` covers it. It is bookkeeping -- excluded from every corpus identity, never
+submitted -- but `ensure_pristine_input` copies the non-evidence part of `non-revised/` into every
+sandbox, so every later run sees it; each published corpus and `journal_submission/` regenerates it
+with its own context paragraph. Existing roots without one are not backfilled (that would rewrite
+pristine bytes after their setup manifest); their next publication still carries a fresh README.
 
 ## 2026-12-13 — the submission rule is the PATH prefix, not the file name alone
 

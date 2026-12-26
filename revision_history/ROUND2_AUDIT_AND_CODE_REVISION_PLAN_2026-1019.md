@@ -9,9 +9,9 @@ Packages audited:
 * **CNB** — `/home/zhaoxiaofei/manuscript-postgrad-data/cnb-to34-1019-0025-a755adf/round2_winner/`
   (champion `a2`, token `fe8409b`; main text, cover letter, supplement PDF,
   Reporting Summary PDF);
-* **NeoHeteroclitic** — `/home/zhaoxiaofei/manuscript-postgrad-data/neohet-to17-1029-0029-a755adf/round2_winner/`
-  (champion `a2`, token `d70ec1b`; main text, supplement, cover letter,
-  `figures/*.png`, `code/`).
+* **NeoHeteroclitic** —
+  `/home/zhaoxiaofei/manuscript-postgrad-data/neohet-to17-1029-0029-a755adf/round2_winner/`
+  (champion `a2`, token `d70ec1b`; main text, supplement, cover letter, `figures/*.png`, `code/`).
 
 Method: `pandoc` docx→markdown; direct OOXML inspection with `zipfile`/`lxml`;
 LibreOffice 7.3 render to PDF and page images; `pdftotext -layout`;

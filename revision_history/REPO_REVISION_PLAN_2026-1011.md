@@ -70,10 +70,10 @@ What failed is everything after detection:
   deposit, form flattening, Fig. 3 regeneration, S3 re-marking, Fig. 1 re-export …). Manual steps
   are deliberately "never a score, a gate or a reason to make a version ineligible"
   (`paper_refine_pipeline.py`, `critical_remaining`/`manual_steps` handling, ~L30555).
-* **Publish-time findings never gate.** `publish_final_clean` scans the shipped package for
-  internal material (`PKG-1`) and PDF artifacts (`FMT-PDF1..3`) — `internal_artifact_rows`
-  (`paper_refine_pipeline.py:37974`), `package_pdf_rows` (`:38024`) — but the rows are only rendered into
-  the sibling readme (`write_final_clean_readme`, `:38291`); they never enter
+* **Publish-time findings never gate.** `publish_final_clean` scans the shipped package for internal
+  material (`PKG-1`) and PDF artifacts (`FMT-PDF1..3`) — `internal_artifact_rows`
+  (`paper_refine_pipeline.py:37974`), `package_pdf_rows` (`:38024`) — but the rows are only rendered
+  into the sibling readme (`write_final_clean_readme`, `:38291`); they never enter
   `gate_problems`/`decide_certification` (`:37853`).
 * **One publish-time check is broken and produced a false blocker.** `_xfa_dataset_report`
   (`paper_docx_format.py:8835`) reports the *filled* Reporting Summary as "UNFILLED" (details in

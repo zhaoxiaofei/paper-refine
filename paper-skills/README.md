@@ -1,12 +1,11 @@
 # paper-review + paper-revise — Codex Skills for Manuscript Submissions (any venue or journal)
 
-**Package version:** 0.37 (the 14-character `0x`+12-hex revision token; see CHANGELOG.md) — installed by
-`install_agent_tooling.sh` as the directory `paper-skills-<YYYY-MMDD>-<commit>` (the date and
-short commit are recorded at install time; see `install_agent_tooling.sh`). The version lives here, not in the skill frontmatter. If more
-than one copy of this package is installed, check this line and retire the
-older copies: Codex registers skills by
-name, so duplicate `paper-review/` or `paper-revise/` directories silently compete
-with the one you edited.
+**Package version:** 0.37 (the 14-character `0x`+12-hex revision token; see CHANGELOG.md) —
+installed by `install_agent_tooling.sh` as the directory `paper-skills-<YYYY-MMDD>-<commit>` (the
+date and short commit are recorded at install time; see `install_agent_tooling.sh`). The version
+lives here, not in the skill frontmatter. If more than one copy of this package is installed, check
+this line and retire the older copies: Codex registers skills by name, so duplicate `paper-review/`
+or `paper-revise/` directories silently compete with the one you edited.
 
 Two complementary Codex skills that implement the **Sweep Pattern** workflow:
 first *identify* every problem in a manuscript package exhaustively, then
@@ -293,15 +292,13 @@ paper-skills/
 
 ## Tuning
 
-- **Venue, article type and journal**: selectable at run time —
-  `set-venue <id>`, `set-article-type <id>` and `set-journal <name>` (or
-  `setup --venue/--journal/--article-type`), with the rule set in
-  `venue_profiles/<id>.json` (`venue_profiles/README.md` documents the
-  schema, including the `article_types` table). The default profile is Nature Biotechnology / Nature Portfolio
-  (initial submission: format-flexible, Reporting Summary required at
-  acceptance stage), so the guideline-specific items in
-  `references/sweeps.md` M5/M13 are that profile's; a custom profile replaces
-  the numbers the pipeline enforces without editing the skill.
+- **Venue, article type and journal**: selectable at run time — `set-venue <id>`,
+  `set-article-type <id>` and `set-journal <name>` (or `setup --venue/--journal/--article-type`),
+  with the rule set in `venue_profiles/<id>.json` (`venue_profiles/README.md` documents the schema,
+  including the `article_types` table). The default profile is Nature Biotechnology / Nature
+  Portfolio (initial submission: format-flexible, Reporting Summary required at acceptance stage),
+  so the guideline-specific items in `references/sweeps.md` M5/M13 are that profile's; a custom
+  profile replaces the numbers the pipeline enforces without editing the skill.
 - **Zotero**: `ZOTERO_SKILL` / `ZOT_CLI` paths in both SKILL.md files, plus the
   operator's policy (`paper_refine_pipeline.py setup --zotero off|read|edit|apply`).
   Both skills resolve references read-only by default. paper-revise may edit a
@@ -336,16 +333,14 @@ paper-skills/
   end of `references/sweeps.md` of the loaded copy (M18–M20 are reserved and
   M21–M36 already adopted);
   IDs are stable, never renumbered.
-- **File naming**: `paper-revise` gives each revision package ONE version token:
-  the 14-character `0x` + first-12-lowercase-hex content hash printed by
-  `paper-revise/scripts/revision_token.py` (`0x` followed by the first 12
-  lowercase hex digits of SHA-256 over the sorted payload content digests;
-  leading zeros are preserved and an all-digit prefix is a valid token, never a
-  document identity; reports, auxiliaries and `work/` excluded, names ignored,
-  every exact `-0x`+12-lowercase-hex token in contents removed before hashing
-  anywhere except an external URL, so applying the token does not change it;
-  legacy `-a`/`_v2` markers are normalized only in reference positions). Every editable document carries it, replacing a
-  trailing `-0x[0-9a-f]{12}` (or legacy `-a`/`_v2`) token or appended when the
-  basename has none. Only a trailing `-0x[0-9a-f]{12}` is the token; an old
-  seven-character hex ending is ordinary filename text. Letter/digit increments are withdrawn; the only other rename is the
-  `_rev2` collision fallback.
+- **File naming**: `paper-revise` gives each revision package ONE version token: the 14-character
+  `0x` + first-12-lowercase-hex content hash printed by `paper-revise/scripts/revision_token.py`
+  (`0x` followed by the first 12 lowercase hex digits of SHA-256 over the sorted payload content
+  digests; leading zeros are preserved and an all-digit prefix is a valid token, never a document
+  identity; reports, auxiliaries and `work/` excluded, names ignored, every exact
+  `-0x`+12-lowercase-hex token in contents removed before hashing anywhere except an external URL,
+  so applying the token does not change it; legacy `-a`/`_v2` markers are normalized only in
+  reference positions). Every editable document carries it, replacing a trailing `-0x[0-9a-f]{12}`
+  (or legacy `-a`/`_v2`) token or appended when the basename has none. Only a trailing
+  `-0x[0-9a-f]{12}` is the token; an old seven-character hex ending is ordinary filename text.
+  Letter/digit increments are withdrawn; the only other rename is the `_rev2` collision fallback.

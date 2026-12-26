@@ -44,32 +44,28 @@ value, label or parameter in place, inside the sentence that carries it, so E1
 governs it like any other precision edit; it never licenses restructuring
 around the corrected value.
 
-**Scoped exception — M19 length compression.** An abstract or main text over
-the run's venue-profile caps (the profile the pipeline resolved states the numbers:
-run prompt and `venue_profiles/<id>.json`; the pipeline assumes no journal, and a
-profile that declares no limit is counted with no cap) is brought within the cap by removing redundancy,
-repeated statistics and hedging that carries no meaning ONLY. A hedge that carries the claim's
-own strength — a limitation, an uncertainty the evidence supports, a result
-reported as uncertain because it is — is CONTENT: stripping it turns an accurate claim into an
-overclaim (a `correctness` defect), which is never a shortening. Never delete scientific
-content, claims, limitations, data, accession numbers or needed methodological detail, never
-strengthen a claim to save words, and never cut text
-that is already within the cap for length reasons. Words are maximal runs of
-non-space characters with a newline treated as space; count with
-`count_words.py` (bundled with paper-review), never by eye. Record every
-compression in the A7 diff log and in CHANGELOG.md under check id M19. A
-section that cannot be brought within the cap without losing content is left as
-it is and handed to MANUAL_STEPS.md. The cover letter's PERSUADING part follows
-the venue profile's configured `cover_letter` bound (a range, or a one-sided
-`at most N words` / `at least N words`; the built-in 300-500-word preference
-applies only when the profile configures no cover-letter block): bring an OVER-length part into the range by
-removing redundancy only, label it as the user's preference rather than a
-journal requirement, and never delete content to reach it. An UNDER-length part
-is not padded or invented: leave it as it is and record the shortfall in
-MANUAL_STEPS.md as an author item (the preference is not a journal rule). Figure legends
-(check id M18) are always counted: with no proxy cap configured, record the
-counts and never cut a legend for length; when the operator configured a cap,
-the same redundancy-only compression applies.
+**Scoped exception — M19 length compression.** An abstract or main text over the run's venue-profile
+caps (the profile the pipeline resolved states the numbers: run prompt and
+`venue_profiles/<id>.json`; the pipeline assumes no journal, and a profile that declares no limit is
+counted with no cap) is brought within the cap by removing redundancy, repeated statistics and
+hedging that carries no meaning ONLY. A hedge that carries the claim's own strength — a limitation,
+an uncertainty the evidence supports, a result reported as uncertain because it is — is CONTENT:
+stripping it turns an accurate claim into an overclaim (a `correctness` defect), which is never a
+shortening. Never delete scientific content, claims, limitations, data, accession numbers or needed
+methodological detail, never strengthen a claim to save words, and never cut text that is already
+within the cap for length reasons. Words are maximal runs of non-space characters with a newline
+treated as space; count with `count_words.py` (bundled with paper-review), never by eye. Record
+every compression in the A7 diff log and in CHANGELOG.md under check id M19. A section that cannot
+be brought within the cap without losing content is left as it is and handed to MANUAL_STEPS.md. The
+cover letter's PERSUADING part follows the venue profile's configured `cover_letter` bound (a range,
+or a one-sided `at most N words` / `at least N words`; the built-in 300-500-word preference applies
+only when the profile configures no cover-letter block): bring an OVER-length part into the range by
+removing redundancy only, label it as the user's preference rather than a journal requirement, and
+never delete content to reach it. An UNDER-length part is not padded or invented: leave it as it is
+and record the shortfall in MANUAL_STEPS.md as an author item (the preference is not a journal
+rule). Figure legends (check id M18) are always counted: with no proxy cap configured, record the
+counts and never cut a legend for length; when the operator configured a cap, the same
+redundancy-only compression applies.
 
 ## E2 — Zotero live fields and the Zotero library
 
@@ -276,7 +272,8 @@ figures > supplementary figures > main tables > supplementary tables > main
 text > supplementary text`); this list only orders the occurrences you update.
 
 For EVERY correction (not just the convenient ones):
-1. script-extract all occurrences of the old value AND the new value across the whole revised corpus (`extract_occurrences.py --value ...` / `--term ...`);
+1. script-extract all occurrences of the old value AND the new value across the whole revised corpus
+   (`extract_occurrences.py --value ...` / `--term ...`);
 2. update every occurrence (each becomes an A6 row; each verified);
 3. re-scan the whole revised set for newly introduced contradictions (V3).
 

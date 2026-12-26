@@ -9,16 +9,21 @@ done — that is the acceptance gate, not a flourish.
 One row per finding ID (BOTH namespaces: `F-*` and `X-*`). Built
 programmatically in R0 so no finding can be dropped.
 
-Columns: `id | category | severity | location | evidence | verdict | rationale | edit IDs | final status`
+Columns:
+`id | category | severity | location | evidence | verdict | rationale | edit IDs | final status`
 
 - `category` keeps the review's category number. The defect CLASS it maps to is the judge panel's
-  vocabulary (highest priority first: `correctness > preservation > completeness > consistency >
-  writing > formatting`; the mapping table is in `paper-review/references/sweeps.md` → CLASSIFICATION). State
-  the class in the rationale whenever a row is disputed or resolved by a wording-only edit: an edit
-  the panel cannot name in that vocabulary reads as cosmetic, and the reviewer's finding then never
-  becomes an improvement a judge can see.
-- **verdict** (from R1): `confirmed` / `false-positive` / `clarification` / `manual-required` / `not-found-in-source` / `dropped-by-audit` (the last is the auditor-dropped exception in E7: the row carries the auditor's evidence in its rationale instead of a re-verification)
-- **final status** (after edits): `fixed` / `fixed-with-caveat` / `clarification` / `placeholder-inserted` / `discarded` / `manual-required`
+  vocabulary (highest priority first:
+  `correctness > preservation > completeness > consistency > writing > formatting`; the mapping
+  table is in `paper-review/references/sweeps.md` → CLASSIFICATION). State the class in the
+  rationale whenever a row is disputed or resolved by a wording-only edit: an edit the panel cannot
+  name in that vocabulary reads as cosmetic, and the reviewer's finding then never becomes an
+  improvement a judge can see.
+- **verdict** (from R1): `confirmed` / `false-positive` / `clarification` / `manual-required` /
+  `not-found-in-source` / `dropped-by-audit` (the last is the auditor-dropped exception in E7: the
+  row carries the auditor's evidence in its rationale instead of a re-verification)
+- **final status** (after edits): `fixed` / `fixed-with-caveat` / `clarification` /
+  `placeholder-inserted` / `discarded` / `manual-required`
 
 **Completeness check: ledger row count == total findings count across both
 files.** This is what prevents the revision analogue of the original bug:
@@ -48,7 +53,8 @@ Columns: `original path | revised path | action | rename applied | notes`
 
 ## A4 — EDIT PLAN
 
-Columns: `edit ID (E-001…) | finding ID(s) | file | location | verbatim before text | intended after text | type (fix / clarification / scaffold) | propagation required Y/N`
+Columns:
+`edit ID (E-001…) | finding ID(s) | file | location | verbatim before text | intended after text | type (fix / clarification / scaffold) | propagation required Y/N`
 
 A pure INSERTION (including a `scaffold`) has no replaced text: leave the
 before-text cell empty and quote the exact insertion ANCHOR (the neighbouring
@@ -70,7 +76,8 @@ Script-enumerated (LaTeX `\input/\include/\includegraphics/\addbibresource/
 
 ## A6 — PROPAGATION MAP
 
-Per corrected value/label/term/claim: `authoritative value + basis (priority rule) | every corpus occurrence (script-extracted) | updated? | verified?`
+Per corrected value/label/term/claim:
+`authoritative value + basis (priority rule) | every corpus occurrence (script-extracted) | updated? | verified?`
 
 Built with `extract_occurrences.py` (bundled in the paper-review skill) over
 the revised corpus — enumerate occurrences of BOTH the old and the new value.
@@ -85,18 +92,16 @@ a `MECHANICAL-<n>` id in the same log, with its operation named. **An unmapped
 hunk is a violation: map it (finding id or `MECHANICAL-<n>`) or revert it.**
 This is the locality proof — "only the intended sentences changed".
 
-**Improvement rows (`I-xxx`).** An edit that repairs a defect the frozen review
-did NOT name is legal when it is recorded, not hidden: give it an `I-xxx` id, the
-check id it belongs to (M1–M36 / J1–J5), or the free-form class label of an open-ended X-* finding, the tier
-(`correctness|preservation|completeness|consistency|writing|formatting`), a
-severity (`minor|major|critical`, a distance from correct that applies to
-every tier -- see the review skill's sweeps.md), one line of evidence with a location, and the
-diff hunk that carries it. E6 still governs *claims* (see edit_rules.md: rigor
-repairs are legal; claims, interpretations and conclusion strength are not).
-Record ONE row per instance: five fixed instances are five `I-` rows, never one
-summary row, because the panel scores per instance. `I-` rows are not a
-substitute for the frozen findings — every `F-*`/`X-*` id still needs its own
-row.
+**Improvement rows (`I-xxx`).** An edit that repairs a defect the frozen review did NOT name is
+legal when it is recorded, not hidden: give it an `I-xxx` id, the check id it belongs to
+(M1–M36 / J1–J5), or the free-form class label of an open-ended X-* finding, the tier
+(`correctness|preservation|completeness|consistency|writing|formatting`), a severity
+(`minor|major|critical`, a distance from correct that applies to every tier -- see the review
+skill's sweeps.md), one line of evidence with a location, and the diff hunk that carries it. E6
+still governs *claims* (see edit_rules.md: rigor repairs are legal; claims, interpretations and
+conclusion strength are not). Record ONE row per instance: five fixed instances are five `I-` rows,
+never one summary row, because the panel scores per instance. `I-` rows are not a substitute for the
+frozen findings — every `F-*`/`X-*` id still needs its own row.
 
 ## A8 — RESCAN ARTIFACTS + RESCAN FINDINGS
 
@@ -107,13 +112,15 @@ a PROPOSAL list (D5): a proposal that was not validated is not an active rule an
 is not a diagnostic probe this stage may execute.
 Every rescan finding is classified:
 - (a) residual manual-required item — must map to an existing ledger row;
-- (b) NEW issue introduced or revealed by revision — fix immediately, assign `R-xxx`, add to the change log;
+- (b) NEW issue introduced or revealed by revision — fix immediately, assign `R-xxx`, add to the
+  change log;
 - (c) false alarm — discard with rationale.
 None left undisposed.
 
 ## A9 — CODE CHANGE LOG
 
-Only if analysis code is in scope (Step C). Columns: `file | change | finding/rescan ID | rationale | tests run | downstream numbers affected`.
+Only if analysis code is in scope (Step C). Columns:
+`file | change | finding/rescan ID | rationale | tests run | downstream numbers affected`.
 
 ## Checksum and round-trip artifacts (V1 / V4)
 

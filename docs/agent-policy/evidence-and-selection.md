@@ -24,20 +24,20 @@ conflict.
 
 ## Rule 3.
 
-**No rule the venue did not state.** A venue is a recorded rule set; a journal name alone is not.
-A journal uniquely matching a shipped profile reuses it; multiple matches refuse. The pipeline has
-no default venue for a new resolution. Venue, journal and article type resolve through ONE chain:
+**No rule the venue did not state.** A venue is a recorded rule set; a journal name alone is not. A
+journal uniquely matching a shipped profile reuses it; multiple matches refuse. The pipeline has no
+default venue for a new resolution. Venue, journal and article type resolve through ONE chain:
 command line, environment (`PAPER_VENUE`/`PAPER_DEFAULT_VENUE`, `PAPER_JOURNAL`,
 `PAPER_ARTICLE_TYPE`), the carried `paper-refine.config.json`, author guideline, profile default,
 then an LLM, with `auto-infer` deferring to the next level. If nothing decides, fall back to
 `generic` (no journal or venue rules) and say so. A profile-default value that the profile declares
-is a source at its chain position; it is not a post-failure fallback. A legacy root whose `pipeline_config.json` has no
-recorded venue key is the one backward-compatibility exception: it keeps the pre-venue
-`nature-biotechnology` fallback and records a note; no new root assumes it. Record the resolved
-venue, journal and type with source (`operator`, `env`, `corpus-config`, `guideline`,
-`profile-default`, `auto-infer`, `generic-fallback`, `shipped-profile-match`, `setup-build`,
-`pending-build`, `run-build` or `unset`). An uninstalled profile or unknown article type is a failed
-inference, never a silent default.
+is a source at its chain position; it is not a post-failure fallback. A legacy root whose
+`pipeline_config.json` has no recorded venue key is the one backward-compatibility exception: it
+keeps the pre-venue `nature-biotechnology` fallback and records a note; no new root assumes it.
+Record the resolved venue, journal and type with source (`operator`, `env`, `corpus-config`,
+`guideline`, `profile-default`, `auto-infer`, `generic-fallback`, `shipped-profile-match`,
+`setup-build`, `pending-build`, `run-build` or `unset`). An uninstalled profile or unknown article
+type is a failed inference, never a silent default.
 
 An article type is measured only against its own limits. A conformance session may use general
 academic conventions for presentation; only recorded venue rules can establish a venue violation.
@@ -67,23 +67,24 @@ stage whose retry prompt carries no previous-attempt record (rule 13).
 ## Rule 5.
 
 **The thing that was scored is the thing that wins.** A candidate's identity is its content digest;
-the champion pin and next round's base are that digest's bytes, not a later cousin. Content-identical
-candidates are one. The candidate digest covers the judged corpus: every judged payload file the
-package carries, including analysis code when carried and carried read-only evidence areas.
-Bookkeeping/instruction files excluded by the corpus rule (generated directory manifest, carried
-`paper-refine.config.json`, read-only author guideline) are outside identity. The published corpus's
-judged payload is produced by verifying its pre-increment bytes against the pin and applying the one
-allowed post-pin generation-counter rename and reference repointing; the pre-increment digest
-remains judged identity. The assembled journal submission is a derived, narrower view; its file set
-is not a candidate and cannot win, and omitting a non-submitted area does not change the digest. A
-panel win requires a judged version.
+the champion pin and next round's base are that digest's bytes, not a later cousin.
+Content-identical candidates are one. The candidate digest covers the judged corpus: every judged
+payload file the package carries, including analysis code when carried and carried read-only
+evidence areas. Bookkeeping/instruction files excluded by the corpus rule (generated directory
+manifest, carried `paper-refine.config.json`, read-only author guideline) are outside identity. The
+published corpus's judged payload is produced by verifying its pre-increment bytes against the pin
+and applying the one allowed post-pin generation-counter rename and reference repointing; the
+pre-increment digest remains judged identity. The assembled journal submission is a derived,
+narrower view; its file set is not a candidate and cannot win, and omitting a non-submitted area
+does not change the digest. A panel win requires a judged version.
 
 For a competitive round, operator `--champion-select` auto-promotion is a provisional hand-off, not
 a judged win. It may pin and publish selected bytes as the next round's provisional base, but the
-decision must say `provisional: true` and `certified: false`, its label must read `AUTO-PROMOTED — PROVISIONAL (NOT JUDGED)`, and it is never reported, ranked or certified as a panel result.
-Auto-promotion plans no judge panel or champion audit; `revise` plans no integration arm, while
-`integrate` promotes that round's integration arm. A concern-scoped round records that its champion
-was not judged and why, never presenting the revision as a panel result.
+decision must say `provisional: true` and `certified: false`, its label must read
+`AUTO-PROMOTED — PROVISIONAL (NOT JUDGED)`, and it is never reported, ranked or certified as a panel
+result. Auto-promotion plans no judge panel or champion audit; `revise` plans no integration arm,
+while `integrate` promotes that round's integration arm. A concern-scoped round records that its
+champion was not judged and why, never presenting the revision as a panel result.
 
 ## Rule 6.
 
@@ -98,11 +99,12 @@ Before the order key, a fresh non-incumbent arm failing the recorded anti-regres
 ineligible and ranks below every eligible arm; the incumbent is exempt and its identity comes from
 the orchestrator, not a judge label. The champion decision applies retention only when the full
 numeric key ties: with an incumbent, a non-incumbent leader and exactly equal (median, mean, burden,
-IQR), keep the incumbent; otherwise the order-key leader wins. The order key for every candidate including the incumbent is
-median descending, mean descending, raw severity burden ascending, IQR ascending, then content
-digest. Burden is `#critical + (1/4 + eps) * #major + (1/16 + eps) * #minor` from non-deduped
-judge-authored rows. Missing census evidence is worse than measured evidence, never zero. The old
-`defects@K` comparator and defect floor are retired; other reported metrics are never ranked.
+IQR), keep the incumbent; otherwise the order-key leader wins. The order key for every candidate
+including the incumbent is median descending, mean descending, raw severity burden ascending, IQR
+ascending, then content digest. Burden is `#critical + (1/4 + eps) * #major + (1/16 + eps) * #minor`
+from non-deduped judge-authored rows. Missing census evidence is worse than measured evidence, never
+zero. The old `defects@K` comparator and defect floor are retired; other reported metrics are never
+ranked.
 
 A comparison's `introduced` row names the TARGET version's defect and its `resolved` row names the
 OPPONENT version's defect. Every row is counted against the version whose defect it names, never

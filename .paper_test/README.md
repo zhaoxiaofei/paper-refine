@@ -70,18 +70,17 @@ python3 .paper_test/run_all.py --logs /tmp/paper-logs   # keep logs/status/timin
 python3 .paper_test/run_all.py --work-dir /dev/shm/work # where the TMPDIRs go
 ```
 
-Each suite's line is printed the moment it finishes, so the run shows progress
-instead of one header line, and the dispatch is longest-first from a per-machine
-duration cache (`$XDG_CACHE_HOME/paper-test-durations/paper-refine.json`,
-`PAPER_TEST_DURATIONS` overrides), because an alphabetical start leaves the slow
-suites to run alone at the end (346 s -> 295 s on the 359-suite gate). The first
-run on a machine has no cache and is alphabetical; it fills in at the end (the old runner collected every result and printed
-the table only after the last suite, which made a 30-minute stall look exactly
-like a normal run). GNU parallel is no longer the default: its `--load` default
-is 100% — one runnable per CPU — and every suite spawns interpreters, so load
-passes the cap by itself and parallel stops launching. On 2026-12-13 a `-j 32`
-gate on a 20-core box therefore ran about 8 suites wide and took 34 minutes for
-work that fits in five (`--engine parallel` now passes `--load` explicitly).
+Each suite's line is printed the moment it finishes, so the run shows progress instead of one header
+line, and the dispatch is longest-first from a per-machine duration cache
+(`$XDG_CACHE_HOME/paper-test-durations/paper-refine.json`, `PAPER_TEST_DURATIONS` overrides),
+because an alphabetical start leaves the slow suites to run alone at the end (346 s -> 295 s on the
+359-suite gate). The first run on a machine has no cache and is alphabetical; it fills in at the end
+(the old runner collected every result and printed the table only after the last suite, which made a
+30-minute stall look exactly like a normal run). GNU parallel is no longer the default: its `--load`
+default is 100% — one runnable per CPU — and every suite spawns interpreters, so load passes the cap
+by itself and parallel stops launching. On 2026-12-13 a `-j 32` gate on a 20-core box therefore ran
+about 8 suites wide and took 34 minutes for work that fits in five (`--engine parallel` now passes
+`--load` explicitly).
 
 The per-suite `TMPDIR` trees go to the tmpfs with the MOST free space
 (`--work-dir` overrides): the suites are I/O-bound, and on 2026-12-12 the same

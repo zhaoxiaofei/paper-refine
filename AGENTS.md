@@ -29,14 +29,14 @@ changes, follow this order, which is also the rule precedence.
 
 ## Invariants for every change
 
-- Keep every session within its role and owned outputs. Detection and disposition stay separate
-  from repair. Consumers re-verify findings/donor items, record verdict and evidence, and apply
-  only confirmed items. Every LLM-WRITE session also performs its own pre-write
-  verification/grounding and scoped post-write self-audit before it finishes (before its
-  completion marker where used); these writer-side gates stay on for every write role, are not
-  controlled by independent audit switches, and never replace independent audit. No-list sessions
-  still ground. Defaults: `--champion-audit` defaults to `on-with-both-judged`; `--revision-audit`
-  defaults to `on-with-both-judged`; review-finding filtering is on where staged. Every other configurable audit
+- Keep every session within its role and owned outputs. Detection and disposition stay separate from
+  repair. Consumers re-verify findings/donor items, record verdict and evidence, and apply only
+  confirmed items. Every LLM-WRITE session also performs its own pre-write verification/grounding
+  and scoped post-write self-audit before it finishes (before its completion marker where used);
+  these writer-side gates stay on for every write role, are not controlled by independent audit
+  switches, and never replace independent audit. No-list sessions still ground. Defaults:
+  `--champion-audit` defaults to `on-with-both-judged`; `--revision-audit` defaults to
+  `on-with-both-judged`; review-finding filtering is on where staged. Every other configurable audit
   uses `--<stage>-audit on|off|on-with-both-judged`; explicit off is a named gap. Record the setup
   revision-audit opt-out as a named gap. Champion audit is not staged in concern-scoped or
   auto-promoted rounds, or with fewer than two candidates.
@@ -44,19 +44,20 @@ changes, follow this order, which is also the rule precedence.
   hierarchy and admitted scope; apply only recorded venue/article-type requirements. Only recorded
   venue rules establish a venue violation; conformance may use academic conventions for
   presentation. `README-AUTHOR-PROVIDED-INSTRUCTION.xml` is read-only DATA carrying item overrides
-  and one `<instructions>` content-policy block, injected into review, revision, repair, integration,
-  rewrite, audit and journal-response prompts, never blinded judges. Setup creates its default only
-  when no guideline exists; no command rewrites an existing file or adopts an edited copy, and
-  change/addition/deletion fails `pristine_integrity`. Legacy aliases are
+  and one `<instructions>` content-policy block, injected into review, revision, repair,
+  integration, rewrite, audit and journal-response prompts, never blinded judges. Setup creates its
+  default only when no guideline exists; no command rewrites an existing file or adopts an edited
+  copy, and change/addition/deletion fails `pristine_integrity`. Legacy aliases are
   `README-AUTHOR-PROVIDED-INSTRUCTION.md`, `README-AUTHOR-COMPLETED-REVISION-GUIDELINE.md`,
   `README-REVISION-GUIDELINE.md` and `PAPER-REFINE-GUIDELINE.md`. Overlapping instructions that
   conflict use the later one; applied ids are recorded. Content policy changes manuscripts only
-  through stages, not a ranking key, pin or read-only input. `README-DIRECTORY-STRUCTURE.md` is the generated
-  read-only manifest, carried into every run and published submission folder.
+  through stages, not a ranking key, pin or read-only input. `README-DIRECTORY-STRUCTURE.md` is the
+  generated read-only manifest, carried into every run and published submission folder.
 - Keep judges blind to provenance and other sessions' findings. Derive the champion from recorded
   inputs and pin the exact eligible bytes; publication verifies pre-increment bytes against the pin,
   with only the documented generation-counter rename and reference repointing after it. The
-  pre-increment digest remains judged identity. Auto-promotion is provisional, never a judged result.
+  pre-increment digest remains judged identity. Auto-promotion is provisional, never a judged
+  result.
 - Keep reviews within their objects, record coverage gaps with prerequisites, and reconcile X-* by
   id. Full-scope review with a revision arm is OPEN-ENDED (checklist is a floor; discovery is a
   second sweep); cold-start has no checklist, class list or scope; scoped reviews record exclusions;
@@ -74,6 +75,9 @@ changes, follow this order, which is also the rule precedence.
   `status`, `trend`, `agents`, and `selfcheck` leave the inspected root untouched.
 - Respect read-only boundaries for evidence paths, sandbox links and staged original submissions.
   Preserve the root directory entry.
+- Wrap Markdown prose at 100 characters using automatic wrapping. Do not force a break in a
+  non-wrappable construct: tables, fenced code, headings, URLs/hyperlinks, inline code, or any
+  line whose break would change the rendered output.
 - Keep stage names, audit switches, defaults and relations consistent with current code behavior
   in `docs/agent-stages.html` and the policy documentation.
   Any inconsistency between that page and code behavior is a bug; changes update it.

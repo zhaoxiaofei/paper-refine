@@ -1,8 +1,8 @@
 # Remaining-issue triage — 2026-10-09 — two audited final packages
 
-Repo: `/home/zhaoxiaofei/paper-refine` @ `6f541c1` (+ the repository-side fixes described
-below, committed as `0bfedcc` and merged as `cab4cc3`). This report answers the three questions asked about the two
-audit directories:
+Repo: `/home/zhaoxiaofei/paper-refine` @ `6f541c1` (+ the repository-side fixes described below,
+committed as `0bfedcc` and merged as `cab4cc3`). This report answers the three questions asked about
+the two audit directories:
 
 1. **Is each potential issue real**, checked against the result directories themselves
    (`/home/cnb-manuscript-postgrad-data/cnb-23to24-1008-0413-6f541c1/final_clean_version` and
@@ -14,10 +14,11 @@ audit directories:
 Both audited directories are READ-ONLY and were not modified. Every check below was run against
 them read-only; the repo-side changes are committed (`0bfedcc`, merged as `cab4cc3`).
 
-Source audits ingested (read-only): `audit_data/2026-1009-0128-cnb-23to24-1008-0413-6f541c1-remaining-issues`
-(`glm52-agent.txt`, `glm53-agent.txt`, `glm53flash-agent.txt`, `grok-build.txt`, `grok-expert.txt`) and
-`audit_data/2026-1009-0140-neohetero-06to07-1008-0452-6f541c1-remaining-issues`
-(`grok-build.txt`, `grok-expert.txt`).
+Source audits ingested (read-only):
+`audit_data/2026-1009-0128-cnb-23to24-1008-0413-6f541c1-remaining-issues` (`glm52-agent.txt`,
+`glm53-agent.txt`, `glm53flash-agent.txt`, `grok-build.txt`, `grok-expert.txt`) and
+`audit_data/2026-1009-0140-neohetero-06to07-1008-0452-6f541c1-remaining-issues` (`grok-build.txt`,
+`grok-expert.txt`).
 
 ---
 

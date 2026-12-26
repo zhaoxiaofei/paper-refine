@@ -67,12 +67,12 @@ def c031():
 # ---------------------------------------------------------------------------
 def c044():
     prompt = (WS / "paper-skills/prompts/address_issues.prompt.md").read_text()
-    vline = next((ln for ln in prompt.splitlines() if ln.startswith("- **V — Validate.**")), "")
+    flat_prompt = " ".join(prompt.split())
     check("C044 the standalone V step carries V0 final content token",
-          "V0 final content token" in vline)
+          "V0 final content token" in flat_prompt)
     check("C044 V3 runs only user-VALIDATED sweep definitions",
-          "that the user has VALIDATED" in vline
-          and "PLUS any sweep definitions" not in vline)
+          "that the user has VALIDATED" in flat_prompt
+          and "PLUS any sweep definitions" not in flat_prompt)
 
 
 # ---------------------------------------------------------------------------

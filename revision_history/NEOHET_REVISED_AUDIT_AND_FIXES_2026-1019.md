@@ -13,12 +13,14 @@
 
 Date: 2026-10-19. Package audited:
 `/home/zhaoxiaofei/manuscript-postgrad-data/neohet-to17-1029-0029-a755adf/runs/r1_a2_revise/revised/`
-(the round-1 revise candidate `a2`; the root has no `final_clean_version_*` yet, round 2 is pending).
+(the round-1 revise candidate `a2`; the root has no `final_clean_version_*` yet, round 2 is
+pending).
 
 ## 0. What ships, and what was examined
 
 The package README states the submission contract: **only** names matching
-`neohetero-*-<7hex>.(docx|pdf)` **or** `figures/*.png` are submitted. The submitted set is therefore:
+`neohetero-*-<7hex>.(docx|pdf)` **or** `figures/*.png` are submitted. The submitted set is
+therefore:
 
 | file | pages |
 |---|---|
@@ -41,9 +43,9 @@ Examined:
 * the pinned repository content through the GitHub API (`zhaoxiaofei/neoguider` at `7ca84f7`);
 * the submitted figures at native resolution.
 
-The revision is substantively good: 29 fixes plus 2 fixed-with-caveat, 12 audit drops, 3 clarifications and 2 manual items.
-Most findings were resolved correctly and the ledger is unusually honest. The issues below are what
-the next read finds.
+The revision is substantively good: 29 fixes plus 2 fixed-with-caveat, 12 audit drops, 3
+clarifications and 2 manual items. Most findings were resolved correctly and the ledger is unusually
+honest. The issues below are what the next read finds.
 
 ---
 
@@ -479,8 +481,8 @@ The venue profile encodes no DPI rule, so the pipeline cannot gate it, but the s
 two figures far below the other five. At column width they are fine; at full width Figure 1 is
 visibly soft.
 
-**Fix.** Export Figure 1 at ≥ 2600 px wide (or state that it prints at column width) and Figure S2 at
-≥ 2200 px wide. Do not upsample a screenshot; re-export from BioRender.
+**Fix.** Export Figure 1 at ≥ 2600 px wide (or state that it prints at column width) and Figure S2
+at ≥ 2200 px wide. Do not upsample a screenshot; re-export from BioRender.
 
 **Pipeline fix.** `FMT-IM4` (new, `drawing_geometry_rows`): effective DPI = native pixel width /
 declared print width, with the print width taken from the figure's placed extent (docx) or a

@@ -417,22 +417,19 @@ When `<venue-id>.official/` is missing (or stale), fetch those declared URLs:
 python paper_refine_pipeline.py fetch-venue-templates --venue <id> [--refresh]
 ```
 
-The downloader accepts HTTPS only, caps archive/member/total sizes, rejects
-path traversal, symlinks, encrypted and unsupported-compression members, keeps
-the archive, and writes a `manifest.json` with source URL, archive and file
-hashes, retrieval time and the license note. It publishes only a validated
-staging tree (a failed refresh leaves an existing good `.official/` intact) and
-then derives the normal structure-only pack. A user-level cache is shared
-across checkouts; `--refresh` re-downloads, `--offline`/`--no-cache` control it.
-`setup` runs the same fetch for the selected profile's declared URLs in the
-repository's `venue_profiles/` when their archives are missing, BEFORE copying
-that store into the new root, so both stores are complete; an existing format,
-a pinned `requirements.json` and hand-added files are preserved while only the
-missing format is re-fetched. `setup --fetch-templates` forces a re-download,
-and `PAPER_TEMPLATE_AUTOFETCH=0` turns the automatic setup download off (the
-explicit fetch commands still work). A profile with no declared URL is not
-guessed: the run warns and falls back to the journal's guidelines. Two tiers of the derived pack have different
-authority:
+The downloader accepts HTTPS only, caps archive/member/total sizes, rejects path traversal,
+symlinks, encrypted and unsupported-compression members, keeps the archive, and writes a
+`manifest.json` with source URL, archive and file hashes, retrieval time and the license note. It
+publishes only a validated staging tree (a failed refresh leaves an existing good `.official/`
+intact) and then derives the normal structure-only pack. A user-level cache is shared across
+checkouts; `--refresh` re-downloads, `--offline`/`--no-cache` control it. `setup` runs the same
+fetch for the selected profile's declared URLs in the repository's `venue_profiles/` when their
+archives are missing, BEFORE copying that store into the new root, so both stores are complete; an
+existing format, a pinned `requirements.json` and hand-added files are preserved while only the
+missing format is re-fetched. `setup --fetch-templates` forces a re-download, and
+`PAPER_TEMPLATE_AUTOFETCH=0` turns the automatic setup download off (the explicit fetch commands
+still work). A profile with no declared URL is not guessed: the run warns and falls back to the
+journal's guidelines. Two tiers of the derived pack have different authority:
 
 * the **OFFICIAL** tier (from `<venue-id>.official/`): the class file, the
   section skeleton with its MANDATORY sections, and the declaration blocks in

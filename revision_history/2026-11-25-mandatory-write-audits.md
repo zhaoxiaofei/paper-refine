@@ -2,7 +2,11 @@
 
 Base commit: `660d640b4a5bd73eb2dea3701651df8684493640`.
 
-Every LLM authoring role except bounded repair, rewrite and integration now requires an independent audit and, for a nonempty repairable plan, one separately executed bounded repair. Covered products are revised packages in every mode, reviewer response letters/maps, conformed submissions and staged venue profiles. Read/report-only roles do not recursively audit their reports. The binding policy is recorded in AGENTS.md Rule 1C.
+Every LLM authoring role except bounded repair, rewrite and integration now requires an independent
+audit and, for a nonempty repairable plan, one separately executed bounded repair. Covered products
+are revised packages in every mode, reviewer response letters/maps, conformed submissions and staged
+venue profiles. Read/report-only roles do not recursively audit their reports. The binding policy is
+recorded in AGENTS.md Rule 1C.
 
 ## Findings and fixes
 
@@ -21,15 +25,29 @@ Every LLM authoring role except bounded repair, rewrite and integration now requ
 | Registered early stop skipped transfer/resubmit finalization | Finalization uses the actual final round; transfer still produces its journal package, and resubmit still writes and audits the required response. |
 | Pruning could erase the proof required for later decision replay | Explicit pruning first validates and archives the accepted revision audit receipt. Missing or arbitrary deleted output without that archive remains unacceptable. |
 
-The new quality module is frozen with the pipeline's runtime parts. Existing postchecks remain enforced after repair, and deterministic tracking auxiliaries do not invalidate the audited manuscript bytes. Rewriters and integrators retain their existing checks and judging. Frozen roots running an older bundle need the repository's existing `sync-code` migration before these changes govern their sessions; legacy unaudited artifacts are not retroactively accepted merely because their status says done.
+The new quality module is frozen with the pipeline's runtime parts. Existing postchecks remain
+enforced after repair, and deterministic tracking auxiliaries do not invalidate the audited
+manuscript bytes. Rewriters and integrators retain their existing checks and judging. Frozen roots
+running an older bundle need the repository's existing `sync-code` migration before these changes
+govern their sessions; legacy unaudited artifacts are not retroactively accepted merely because
+their status says done.
 
 ## Validation
 
-The regression suite contains 198 independently runnable suites. The new `test_mandatory_write_audits.py` contains 25 tests covering audit isolation, bounded edits, blocked prerequisites, quote/path/ledger validation, stale output and inputs, continuation stripping, role exceptions, all seven mode plans, actual major/minor revision/response runs, init/transfer conformance for Markdown and LaTeX, selected producer handling, changed destinations, judge-free selections, early-stop journal finalization, and pruned decision replay.
+The regression suite contains 198 independently runnable suites. The new
+`test_mandatory_write_audits.py` contains 25 tests covering audit isolation, bounded edits, blocked
+prerequisites, quote/path/ledger validation, stale output and inputs, continuation stripping, role
+exceptions, all seven mode plans, actual major/minor revision/response runs, init/transfer
+conformance for Markdown and LaTeX, selected producer handling, changed destinations, judge-free
+selections, early-stop journal finalization, and pruned decision replay.
 
-These are deterministic stub-agent and orchestration tests. They establish routing and enforcement behavior; they do not measure the scientific quality of live model judgments.
+These are deterministic stub-agent and orchestration tests. They establish routing and enforcement
+behavior; they do not measure the scientific quality of live model judgments.
 
-The final per-suite results and baseline comparison are recorded in `2026-11-25-validation.json`. The broad run was interrupted by an execution-environment disconnect after 195 suites completed; the three unfinished suites and the affected backend-selection test were rerun after recovery. A prior complete broad run and focused mode/profile/structure suites were also executed during development.
+The final per-suite results and baseline comparison are recorded in `2026-11-25-validation.json`.
+The broad run was interrupted by an execution-environment disconnect after 195 suites completed; the
+three unfinished suites and the affected backend-selection test were rerun after recovery. A prior
+complete broad run and focused mode/profile/structure suites were also executed during development.
 
 Ten suites have environment failures reproduced at the unchanged base commit:
 
@@ -44,7 +62,10 @@ Ten suites have environment failures reproduced at the unchanged base commit:
 - `test_fix_bugs_20261108_wave2.py`
 - `test_general_audit_fixes_2026_1002b.py`
 
-The reproduced causes are unavailable LaTeX format/rendering support, hard-coded `/tmp` subprocess working directories unavailable under the sandbox, and an unavailable `dsh` helper. The changes do not report those suites as passing. The baseline comparison used the original commit in a separate worktree, the same pinned test interpreter and the same environment.
+The reproduced causes are unavailable LaTeX format/rendering support, hard-coded `/tmp` subprocess
+working directories unavailable under the sandbox, and an unavailable `dsh` helper. The changes do
+not report those suites as passing. The baseline comparison used the original commit in a separate
+worktree, the same pinned test interpreter and the same environment.
 
 Reproduce the suite with the interpreter created by `scripts/create-test-env.sh`:
 
@@ -55,4 +76,7 @@ python .paper_test/test_mandatory_write_audits.py
 
 ## Figures
 
-`figures/workflows/` contains seven mode-specific workflow panels as PDF/SVG and editable Graphviz sources, plus an auxiliary venue-authoring diagram and a suggested figure caption. `render.py` regenerates the exports. The diagrams distinguish report roles, author roles and deterministic orchestration, show conditional repair branches, and keep the exceptions explicit.
+`figures/workflows/` contains seven mode-specific workflow panels as PDF/SVG and editable Graphviz
+sources, plus an auxiliary venue-authoring diagram and a suggested figure caption. `render.py`
+regenerates the exports. The diagrams distinguish report roles, author roles and deterministic
+orchestration, show conditional repair branches, and keep the exceptions explicit.

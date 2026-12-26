@@ -11,7 +11,8 @@
 
 
 
-Date: 2026-10-19. Workspace: `/home/zhaoxiaofei/paper-refine` (pipeline checkout at commit state of 2026-10-18 21:42).
+Date: 2026-10-19. Workspace: `/home/zhaoxiaofei/paper-refine` (pipeline checkout at commit state of
+2026-10-18 21:42).
 
 ## 0. What was examined, and how
 
@@ -22,7 +23,8 @@ Date: 2026-10-19. Workspace: `/home/zhaoxiaofei/paper-refine` (pipeline checkout
 | neohet revise failures | `state.json` (`attempts_log`, `postcheck`, `last_error`), `runs/r1_a2_revise_try{1,2}_failed/record.json`, `_agent.log`, `PROMPT.md`, `FORMAT_FIX_*.json`, `revised/revision_report.json`, successful `runs/r1_a2_revise` |
 | Code | `paper_refine_pipeline.py` (54,807 lines), `paper_docx_format.py` (rule registry, 87 `FMT-*` ids), `AGENTS.md` |
 
-Claims below are marked **[verified]** when read from the artifact, **[inferred]** when derived from prompt/log behaviour.
+Claims below are marked **[verified]** when read from the artifact, **[inferred]** when derived from
+prompt/log behaviour.
 
 ---
 
@@ -185,12 +187,13 @@ recurses into **every** `.docx` under the package, excluding only evidence areas
 `.tracking-*`/`.logging-*` auxiliary names. `work/` is not excluded. A scratch file therefore fails
 the deliverable validation.
 
-The agent could not see this coming: `sandbox_selfcheck()` (`paper_refine_pipeline.py:34344`) — the command
-its prompt tells it to run before writing the completion marker — never calls
+The agent could not see this coming: `sandbox_selfcheck()` (`paper_refine_pipeline.py:34344`) — the
+command its prompt tells it to run before writing the completion marker — never calls
 `_format_fix_stage_package()` (which is where `_validate_stage_package` lives, at line 16454) nor
-`validate_paths`. Its final log says *“the paperwork checks passed: the postcheck’s own detectors
-found nothing to reject”*, which is false for this check. The docstring claims “every check below
-is the postcheck’s OWN detector (called, not re-implemented)” — it is a **subset**, not the set.
+`validate_paths`. Its final log says
+*“the paperwork checks passed: the postcheck’s own detectors found nothing to reject”*, which is
+false for this check. The docstring claims “every check below is the postcheck’s OWN detector
+(called, not re-implemented)” — it is a **subset**, not the set.
 
 ## 2.3 Failure 2 — a format family created by a file the pipeline told the agent to write
 
@@ -290,11 +293,12 @@ assert `sandbox_selfcheck` returns the same fatal error count as `postcheck_revi
 
 **File:** `paper_docx_format.py:12200` (`validate_paths`), `paper_refine_pipeline.py:16225`.
 
-Add `only_submission: bool = False` and `exclude_top: tuple = ()` to `validate_paths`; when set, keep
-only names matching the run’s submission contract (the same predicate the corpus builder uses) and
-drop `work/`. In `_validate_stage_package` call it with `only_submission=True, exclude_top=("work",)`.
-A non-shipping DOCX under `work/` becomes a **warning** (`PKG-4: non-shipping scratch document …`),
-not a fatal validation error — unless it is inside a directory that ships.
+Add `only_submission: bool = False` and `exclude_top: tuple = ()` to `validate_paths`; when set,
+keep only names matching the run’s submission contract (the same predicate the corpus builder uses)
+and drop `work/`. In `_validate_stage_package` call it with
+`only_submission=True, exclude_top=("work",)`. A non-shipping DOCX under `work/` becomes a
+**warning** (`PKG-4: non-shipping scratch document …`), not a fatal validation error — unless it is
+inside a directory that ships.
 
 **Acceptance test:** the attempt-1 sandbox must now pass validation with a `PKG-4` warning naming
 `work/test_si_patched.docx`.
@@ -326,7 +330,8 @@ paragraph in the message.
 1. In `materialize_revise`, when a previous attempt exists, copy its `revised/` to
    `sb/"previous_attempt"/` (read-only) and add `previous_attempt/` to the prompt’s allowed reads.
 2. Change the prior-failure text from “Read it before repeating an approach” to an in-sandbox path,
-   and delete the contradictory sentence from `REVISE_DIRECTIVES` (`paper_refine_pipeline.py:9393`; the containment paragraph is at line 9403).
+   and delete the contradictory sentence from `REVISE_DIRECTIVES` (`paper_refine_pipeline.py:9393`;
+   the containment paragraph is at line 9403).
 3. Optional but high value: seed `revised/` with the previous package and tell the agent to
    **repair** it, keeping a `REPAIR_LOG.md`. The postcheck treats a repaired package exactly like a
    fresh one because the verdict is content-based.
@@ -411,8 +416,8 @@ postcheck a **re-runnable** test for the exact class the judges missed.
 
 ### C10. Make the seeded-format-row disposition non-boilerplate by default
 
-**File:** `paper_refine_pipeline.py` `--strict-dispositions` (find `strict_dispositions`), the review prompt
-`M20` block.
+**File:** `paper_refine_pipeline.py` `--strict-dispositions` (find `strict_dispositions`), the
+review prompt `M20` block.
 
 * Default `--strict-dispositions on` when a venue profile is present.
 * Reject a disposition that is identical (after normalisation) to ≥ 3 other rows of the same rule.
@@ -539,8 +544,8 @@ status readme names them. It does not change the ranking (rule 6); it changes th
 
 Every change above must preserve: the pin equals the judged bytes (rule 5); no role scores its own
 output (rule 7); the champion remains the pure function of the sheets (rule 6); and the no-feedback
-path is unchanged (rule 7). C14 changes **which bytes** are pinned (the static-bibliography variant),
-so it must run **before** judging, inside the candidate production — never after `decide`.
+path is unchanged (rule 7). C14 changes **which bytes** are pinned (the static-bibliography
+variant), so it must run **before** judging, inside the candidate production — never after `decide`.
 
 ---
 

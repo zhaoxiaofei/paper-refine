@@ -46,9 +46,10 @@ exclusions for scoped runs.
   turned into concerns is that review's object, not another session's findings. Successive sessions
   vary entry points, orderings and enumerations. A role acting on another's rows receives them as
   rows to dispose, fix or reconcile, never as a substitute for examining its mandate.
-* A finding travels with the same tier and severity (rule 6) and evidence another session can re-run:
-  location, verbatim quote or repeatable computation. A finding no other role can verify is not yet
-  a finding. An audit observation travels only as a read-only `prior_audit/UNRESOLVED.md` input.
+* A finding travels with the same tier and severity (rule 6) and evidence another session can
+  re-run: location, verbatim quote or repeatable computation. A finding no other role can verify is
+  not yet a finding. An audit observation travels only as a read-only `prior_audit/UNRESOLVED.md`
+  input.
 * Deterministic agreement between roles is required of the scale and evidence, NEVER of one
   session's detection list. An auditor's agreement is a disposition (uphold or drop with evidence),
   so a drop is legitimate; a judge's object is the comparison received. Silence from a role whose
@@ -68,7 +69,10 @@ submitted file. A citation of external literature, a public dataset or a DOI is 
 rule 3 governs venue requirements for it.
 
 Raw data and review feedback remain read-only inputs under rule 2, never revised or submitted. The
-analysis code is revision content, but the TOP-LEVEL `code/` area is never part of the assembled submission (the path-prefix policy governs; a directory named `Submit-code/` is ordinary package content and ships). Author README files are carried by the corpus and never submitted. The rule is
+analysis code is revision content, but the TOP-LEVEL `code/` area is
+never part of the assembled submission (the path-prefix policy governs; a directory named
+`Submit-code/` is ordinary package
+content and ships). Author README files are carried by the corpus and never submitted. The rule is
 one-directional: align the submitted side with what ships; never widen, edit or extend an excluded
 area to resolve a reference.
 
@@ -113,15 +117,15 @@ submission still owes. The submitted set is every carried path whose OWN file na
 on its path, RELATIVE TO THE FOLDER HOLDING `README-DIRECTORY-STRUCTURE.md`, starts with `submi`
 case-insensitively (a `submission/` directory ships its whole subtree, including a `Submit-code/`
 directory; a README declaration cannot widen or narrow it, and no such path means an empty
-submission the assembly refuses). Machinery exclusions take
-precedence: a `submi*` component inside a top-level evidence or `code/` area, a previous
-`journal_submission/` tree, or any `work/` directory does not submit that path. Top-level
-`raw-data/`, feedback areas (including renamed `.disabled`/`.off`), `code/`, a previous
-`journal_submission/` tree, any `work/`, pipeline bookkeeping and every `README*.md`/`.txt` are
-machinery. The generated `README-DIRECTORY-STRUCTURE.md` directory manifest is the ONE required bookkeeping file every published submission folder carries; it is excluded from the submitted
-manuscript set but present in folder and archive as that read-only manifest. A pre-migration package
-with no `submi*` path keeps the legacy README-declaration fallback internally, but assembly never
-does. A self-consistency finding naming a file in a READ-ONLY EVIDENCE area is real but ADVISORY:
-that file is not uploaded, so it cannot gate "submission-ready" beside submitted-document findings.
-The advisory count is recorded (`readiness.evidence_only_findings`) so it cannot be mistaken for a
-clean scan.
+submission the assembly refuses). Machinery exclusions take precedence: a `submi*` component inside
+a top-level evidence or `code/` area, a previous `journal_submission/` tree, or any `work/`
+directory does not submit that path. Top-level `raw-data/`, feedback areas (including renamed
+`.disabled`/`.off`), `code/`, a previous `journal_submission/` tree, any `work/`, pipeline
+bookkeeping and every `README*.md`/`.txt` are machinery. The generated
+`README-DIRECTORY-STRUCTURE.md` directory manifest is the ONE required bookkeeping file every
+published submission folder carries; it is excluded from the submitted manuscript set but present in
+folder and archive as that read-only manifest. A pre-migration package with no `submi*` path keeps
+the legacy README-declaration fallback internally, but assembly never does. A self-consistency
+finding naming a file in a READ-ONLY EVIDENCE area is real but ADVISORY: that file is not uploaded,
+so it cannot gate "submission-ready" beside submitted-document findings. The advisory count is
+recorded (`readiness.evidence_only_findings`) so it cannot be mistaken for a clean scan.

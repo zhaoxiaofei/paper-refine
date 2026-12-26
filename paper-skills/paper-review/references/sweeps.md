@@ -51,12 +51,19 @@ view; see the judge prompt's evidence-area rule.)
 ## CLASSIFICATION
 
 Categories (stable labels, used in findings):
-- **0 — Editor/Reviewer Concerns**: scope fit, rigor, overclaiming, ethics, data availability, figure quality (anything an editor or reviewer at the target venue could raise).
-- **1 — Completeness & Factual Integrity**: mandatory items missing; factual errors; reference integrity; cross-document inconsistencies.
-- **2 — Writing Quality, Logic, and Repetition**: grammar, narrative flow, one-message-per-paragraph, redundant phrasing, terminology conventions, document hygiene.
-- **3 — Plagiarism and AI-Generated Content**: uncited related work, duplication, unattributed copying, evidence-based AI-content suspicion (always "possible", never an accusation), Springer Nature genative-AI policy compliance.
-- **4 — Technical Formatting**: per-format rules (LaTeX refs, docx styles), alignment, fonts, headings, numbering, caption placement, math/notation, mixed formats.
-- **5 — Missing / Unneeded Information**: guideline-required info beyond §1's list; superfluous files/content (drafts, internal notes, uncited items, PII).
+- **0 — Editor/Reviewer Concerns**: scope fit, rigor, overclaiming, ethics, data availability,
+  figure quality (anything an editor or reviewer at the target venue could raise).
+- **1 — Completeness & Factual Integrity**: mandatory items missing; factual errors; reference
+  integrity; cross-document inconsistencies.
+- **2 — Writing Quality, Logic, and Repetition**: grammar, narrative flow,
+  one-message-per-paragraph, redundant phrasing, terminology conventions, document hygiene.
+- **3 — Plagiarism and AI-Generated Content**: uncited related work, duplication, unattributed
+  copying, evidence-based AI-content suspicion (always "possible", never an accusation), Springer
+  Nature genative-AI policy compliance.
+- **4 — Technical Formatting**: per-format rules (LaTeX refs, docx styles), alignment, fonts,
+  headings, numbering, caption placement, math/notation, mixed formats.
+- **5 — Missing / Unneeded Information**: guideline-required info beyond §1's list; superfluous
+  files/content (drafts, internal notes, uncited items, PII).
 
 Severity has THREE rungs, and it is a DISTANCE FROM CORRECT -- in every category and in every
 scored class (correctness, preservation, completeness, consistency, writing, formatting), not
@@ -179,15 +186,15 @@ direction, never a neutral preference for caution. The review's J3 rows and the
 claim-strength pair; the other pairs are stated in their own sweep (M5, M21,
 M22, M27/M29) and in the class table above.
 
-Propagation order (which occurrence you update FIRST when a correction
-propagates — never which value wins):
-**supplementary tables > supplementary figures/notes > main figures & legends > Methods > main text (Results/Discussion) > abstract > cover letter.**
-When two sources disagree about a VALUE, the standing source hierarchy decides
-which value is authoritative (`github/gitlab code > local raw-data > local raw-code > main figures >
-supplementary figures > main tables > supplementary tables > main text >
-supplementary text`); this list only orders the occurrences you update.
-If the authoritative value cannot be determined (e.g., only visible inside a
-read-only image), mark the finding `unresolvable` and list the manual verification it needs.
+Propagation order (which occurrence you update FIRST when a correction propagates — never which
+value wins): **supplementary tables > supplementary figures/notes > main figures & legends >
+Methods > main text (Results/Discussion) > abstract > cover letter.**
+When two sources disagree about a VALUE, the standing source hierarchy decides which value is
+authoritative
+(`github/gitlab code > local raw-data > local raw-code > main figures > supplementary figures > main tables > supplementary tables > main text > supplementary text`);
+this list only orders the occurrences you update. If the authoritative value cannot be determined
+(e.g., only visible inside a read-only image), mark the finding `unresolvable` and list the manual
+verification it needs.
 
 Statuses: `resolvable` / `unresolvable` / `guideline-dependent` (list the manual verification an
 `unresolvable` finding needs beside the finding, never in the status cell).
@@ -321,7 +328,10 @@ form as written | excerpt) -- audit each of those rows individually.
 - (e) two or more different acronyms for the same entity
 - (f) redefined in main text after first definition
 - (g) non-standard acronym used in a figure legend or table footnote without a local definition
-- (h) non-exempt acronym in the title, or in the abstract that is not defined at first use within the abstract. Label these `[recommended]` (Minor) unless the current author guide makes them mandatory; the target venue may ask titles to avoid abbreviations (Nature Biotechnology does), but never present a convenience convention as a blocking requirement.
+- (h) non-exempt acronym in the title, or in the abstract that is not defined at first use within
+  the abstract. Label these `[recommended]` (Minor) unless the current author guide makes them
+  mandatory; the target venue may ask titles to avoid abbreviations (Nature Biotechnology does), but
+  never present a convenience convention as a blocking requirement.
 - (i) inconsistent formatting (scRNAseq vs scRNA-seq; hyphenation; case) -- an
   inflectional plural is NOT a formatting variant: `HSPs` (like `CNs` in rule
   (c)) is an accepted use of `HSP`, so report only a non-inflectional
@@ -396,13 +406,13 @@ every in-text call-out (one row) + auto-derived mismatches.
 - listed but never cited (uncited entry)
 - duplicate reference entries
 - misordered numeric call-outs / list numbering gaps
-- wrong citation content: authors, year, journal, volume/pages, DOI (verify against internal knowledge; flag suspected hallucinated/nonexistent references — flag, never guess)
-- **an entry's DOI that resolves to a DIFFERENT work than the entry names**
-  (`M2_references.md`: the resolver's record names a different work — different
-  authors, journal, volume/pages, or a title that is not a short/full-length
-  variant of the entry's title — not merely a shorter/fuller title or an
-  online-first vs issue year). Evidence: the verdict row with the returned
-  title, year and creators beside the entry's own text. This is a correctness finding, and the fix is the entry's
+- wrong citation content: authors, year, journal, volume/pages, DOI (verify against internal
+  knowledge; flag suspected hallucinated/nonexistent references — flag, never guess)
+- **an entry's DOI that resolves to a DIFFERENT work than the entry names** (`M2_references.md`: the
+  resolver's record names a different work — different authors, journal, volume/pages, or a title
+  that is not a short/full-length variant of the entry's title — not merely a shorter/fuller title
+  or an online-first vs issue year). Evidence: the verdict row with the returned title, year and
+  creators beside the entry's own text. This is a correctness finding, and the fix is the entry's
   identifier — never deleting the DOI so the row disappears;
 - **an entry whose stated DOI is not registered** (verdict `absent`: neither
   metadata agency — Crossref or DataCite — returned a record AND the DOI handle
@@ -530,16 +540,15 @@ priority.
 **Purpose:** every item the submission must contain, checked across the
 ENTIRE directory regardless of editability.
 
-**Enumeration — the checklist itself is the enumeration:**
-cover letter (addressed to editor; significance; plain formatting) · title
-page (title, authors, affiliations, corresponding author + email, ORCID) ·
-abstract · main text · Methods · references · figures with legends · tables ·
-combined Supplementary Information (where required) · the venue's
-own reporting summary (the Nature Portfolio Reporting Summary when that is the venue) · data availability statement · code availability
-statement · author contributions · competing interests declaration ·
-funding/acknowledgements · ethics/consent statements (IRB/animal approval
-where applicable) · permissions for reused material · accession numbers ·
-(preprint disclosure; clinical-trial registration if applicable).
+**Enumeration — the checklist itself is the enumeration:** cover letter (addressed to editor;
+significance; plain formatting) · title page (title, authors, affiliations, corresponding author +
+email, ORCID) · abstract · main text · Methods · references · figures with legends · tables ·
+combined Supplementary Information (where required) · the venue's own reporting summary (the Nature
+Portfolio Reporting Summary when that is the venue) · data availability statement · code
+availability statement · author contributions · competing interests declaration ·
+funding/acknowledgements · ethics/consent statements (IRB/animal approval where applicable) ·
+permissions for reused material · accession numbers · (preprint disclosure; clinical-trial
+registration if applicable).
 
 **Artifact:** `M5_mandatory.md`, with TWO tables because the sweep runs in
 both directions:
@@ -617,7 +626,8 @@ gene/protein symbols: enumerate each symbol's occurrences.
 locations | consistent?
 
 **Finding rules:**
-- same entity referred to by 2+ different terms/variants (one finding per entity, listing both variants' locations)
+- same entity referred to by 2+ different terms/variants (one finding per entity, listing both
+  variants' locations)
 - species names not italicized / genus abbreviated before first full mention
 - gene vs protein nomenclature convention violations ( italics, capitalization per convention)
 - mixed spelling conventions (US vs UK English within the same document)
@@ -836,13 +846,12 @@ disposition
 
 ## M18 — Figure-legend length (always enumerated; the cap is optional)
 
-**Purpose:** the target venue's formatting guide requires a figure legend
-not to exceed "the word limit of the article type" but publishes no number (the
-run's venue profile (the profile the pipeline resolved for this submission; its own limits and statement vocabulary are authoritative): checked against its submission
-guidelines, 2026-09-19). M18 therefore ALWAYS
-enumerates every legend's word count; the orchestration pipeline may add a proxy
-cap (`--caption-limit N`, default 0 = no cap) to turn a count into a reportable
-over-cap item.
+**Purpose:** the target venue's formatting guide requires a figure legend not to exceed "the word
+limit of the article type" but publishes no number (the run's venue profile (the profile the
+pipeline resolved for this submission; its own limits and statement vocabulary are authoritative):
+checked against its submission guidelines, 2026-09-19). M18 therefore ALWAYS enumerates every
+legend's word count; the orchestration pipeline may add a proxy cap (`--caption-limit N`, default
+0 = no cap) to turn a count into a reportable over-cap item.
 
 **Enumeration:** every figure caption / legend in the corpus (the leading
 "Figure N |" label and title count; labels drawn inside the artwork do not)
@@ -915,14 +924,13 @@ journal requirement and never gated. `count_words.py --section cover-letter` cou
 **Enumeration:** for every document that carries one, one row per section into
 `M19_length.md`: document | section (abstract / main text / cover letter) | word
 count | the relaxed cap applied and its source | disposition
-(OK / over cap → finding id / over cap but not compressible without losing
-content → manual verification item). Say in the artifact which text was counted
-as the main text. Only SUBMISSION documents are counted — `raw-data/` files and
-the editors'/reviewers' feedback inside it are evidence, never an abstract, main
-text or cover letter, whatever their names. When no editable manuscript or cover letter exists and the
-text lives only in a PDF/slide rendering, the row is `unable — the only copy is
-not editable; the author must convert/count it` (a manual item), never a silent
-skip.
+(OK / over cap → finding id / over cap but not compressible without losing content → manual
+verification item). Say in the artifact which text was counted as the main text. Only SUBMISSION
+documents are counted — `raw-data/` files and the editors'/reviewers' feedback inside it are
+evidence, never an abstract, main text or cover letter, whatever their names. When no editable
+manuscript or cover letter exists and the text lives only in a PDF/slide rendering, the row is
+`unable — the only copy is not editable; the author must convert/count it` (a manual item), never a
+silent skip.
 
 **Finding rules (one per instance):**
 - abstract over the cap → CATEGORY-4 (technical formatting) finding
@@ -933,12 +941,12 @@ skip.
 - a section that cannot be brought within the cap without losing content →
   `unable — needs the author's judgement`, listed for manual action
 
-**Never:** flag UNDER-length abstract or main text (the limits are upper bounds;
-no minimum is invented -- the cover-letter preference is the one configured
-floor, so a persuading part outside it is a MINOR item in both directions), cut
-text that is within the cap for length reasons, or delete scientific content,
-claims, limitations, data or needed methodological detail to reach a cap. Length is never a gate: it never makes a version ineligible and
-only ever enters a comparison through the formatting tier.
+**Never:** flag UNDER-length abstract or main text (the limits are upper bounds; no minimum is
+invented -- the cover-letter preference is the one configured floor, so a persuading part outside it
+is a MINOR item in both directions), cut text that is within the cap for length reasons, or delete
+scientific content, claims, limitations, data or needed methodological detail to reach a cap. Length
+is never a gate: it never makes a version ineligible and only ever enters a comparison through the
+formatting tier.
 
 **What compression may remove -- and what it may not.** Redundancy, repeated
 statistics and hedging that carries no meaning are removable. A hedge that
@@ -1492,17 +1500,16 @@ sweep.
 (document/line) | count | authoritative form (from STYLE_CONVENTIONS.md) |
 excerpt | disposition.
 
-**Finding rules (one finding per deviating occurrence, never per family).**
-The variant that is not the authoritative form is the finding (`consistency`;
-`correctness` when the variant is a different term of art or changes a claim's
-meaning). Quoted titles and proper names are never findings. The family's own first
-use is only an authority cue when no stronger basis decides the family: when a
-stated venue rule (or a different corpus majority) establishes another form,
-the first use is a deviating occurrence like every other. A family with both variants present and no decidable authority is
-`guideline-dependent` (name the venue rule if the profile states one);
-never guess a spelling into a claim. The revision stage resolves the finding
-by substitution (never by re-wording the sentence around it) and re-runs this
-sweep: every edited occurrence must be gone, or carry a recorded reason.
+**Finding rules (one finding per deviating occurrence, never per family).** The variant that is not
+the authoritative form is the finding (`consistency`; `correctness` when the variant is a different
+term of art or changes a claim's meaning). Quoted titles and proper names are never findings. The
+family's own first use is only an authority cue when no stronger basis decides the family: when a
+stated venue rule (or a different corpus majority) establishes another form, the first use is a
+deviating occurrence like every other. A family with both variants present and no decidable
+authority is `guideline-dependent` (name the venue rule if the profile states one); never guess a
+spelling into a claim. The revision stage resolves the finding by substitution (never by re-wording
+the sentence around it) and re-runs this sweep: every edited occurrence must be gone, or carry a
+recorded reason.
 
 ## M27 — Claim→evidence coverage
 

@@ -3,8 +3,8 @@
 ## Rule 1.
 
 **Every session is exactly one role, and its role is the whole of its mandate.** It reads its given
-inputs, writes only its owned product, does no other role's work, scores or ranks no product it wrote
-(rule 7), and records out-of-mandate matters for the owning role. Binding author content
+inputs, writes only its owned product, does no other role's work, scores or ranks no product it
+wrote (rule 7), and records out-of-mandate matters for the owning role. Binding author content
 instructions (rule 5) take precedence over the finding-only and preservation limits in these roles,
 except that they cannot change a role or scope.
 
@@ -38,10 +38,10 @@ except that they cannot change a role or scope.
   generating no revised file and editing nothing. Mandatory unless disabled at setup with
   `--no-revision-audit` or `--revision-audit off` (both record `revision_audit_chain: off`); that
   opt-out creates a NAMED GAP and no output may call the round clean.
-* BOUNDED REPAIR — with a non-empty repairable plan, a separate finding-consuming session re-validates every
-  row (rule 1B), applies only confirmed items to the writer's owned output, records verdicts, and
-  writes its own ledger. For a revision arm it writes `revised_postrepair/`; pre-repair stays in
-  `revised_prerepair/`. ONE pass; its postcheck validates its OWN marker.
+* BOUNDED REPAIR — with a non-empty repairable plan, a separate finding-consuming session
+  re-validates every row (rule 1B), applies only confirmed items to the writer's owned output,
+  records verdicts, and writes its own ledger. For a revision arm it writes `revised_postrepair/`;
+  pre-repair stays in `revised_prerepair/`. ONE pass; its postcheck validates its OWN marker.
 * RESPONSE/CONCERN ROLES — CONCERN AUDIT disposes each concern with evidence and creates none;
   RESPONSE DRAFT writes the pre-revision plan from the ledger and claims no changes; CONCERN REPAIR
   makes one confirmed ledger repair; RESPONSE writes the final letter/map (its internal write-audit
@@ -55,10 +55,10 @@ except that they cannot change a role or scope.
   optional (`--integrate-audit on`).
 * CHAMPION AUDIT AND BOUNDED REPAIR — in a judged general round with at least two deduplicated
   candidates, when enabled and after selection, an independent audit inspects the package, base,
-  findings/dispositions and hierarchy. A non-empty repairable plan opens ONE bounded repair; the accepted
-  package is new candidate `cr`, pre-repair champion intact. `--post-repair-judge` judges per side
-  and its winner is final champion. Author-work blockers are advisory, not withholding, when
-  repairable rows pass; unresolved residuals or introduced regressions still withhold it.
+  findings/dispositions and hierarchy. A non-empty repairable plan opens ONE bounded repair; the
+  accepted package is new candidate `cr`, pre-repair champion intact. `--post-repair-judge` judges
+  per side and its winner is final champion. Author-work blockers are advisory, not withholding,
+  when repairable rows pass; unresolved residuals or introduced regressions still withhold it.
 * JUDGE — read-only; scores the anonymized comparison (never a finding list or provenance, rule 4),
   re-derives its own bounded discovery pass and files rows on the shared scale (rule 6). The
   scoring result selects the champion under rule 6.
@@ -75,7 +75,9 @@ cold-start runs alone, its X-9xx rows ARE the frozen list, and the guided review
 GAP: one `unable — <gap>` coverage row per check id it would have carried, in
 `guided_review/findings.json` and the derived frozen view. Audit/revise prompts and
 `pipeline_config.json` carry the same gap statement, not a per-check copy of those rows. `setup`
-refuses that configuration with a concern-scoped mode, a feedback-consuming mode (`transfer`, `resubmit`, `llm`), or `--review-split`. Reviews require a revision arm; cold-start alone requires
+refuses that configuration with a concern-scoped mode,
+a feedback-consuming mode (`transfer`, `resubmit`, `llm`), or `--review-split`. Reviews require a
+revision arm; cold-start alone requires
 full scope. Disabling both requires a rewrite arm and records the missing pipeline as a named gap.
 
 ## Rule 1A.
@@ -92,7 +94,10 @@ output that its rule 1D self-audit finds within its existing mandate; that corre
 finding.
 
 A write role's in-role mechanical language/format pass is NOT a finding-generating session: it may
-edit only that role's own candidate, records every change in its language-pass ledger, and may not change a claim, fact, number, citation, identifier or externally assigned value, or introduce a finding. It is the express exception to Rule 1A's opening restriction on editing outside assigned
+edit only that role's own candidate, records every change in its language-pass ledger, and
+may not change a claim, fact, number, citation, identifier or externally assigned value, or
+introduce a
+finding. It is the express exception to Rule 1A's opening restriction on editing outside assigned
 items.
 
 ## Rule 1B.
@@ -138,17 +143,17 @@ evidence or unverifiable repair is blocked/manual, never fabricated.
 At most ONE bounded-repair PASS per accepted writer attempt, against the same confirmed rows, never
 re-planned. **The champion audit, revision audit and review-finding filtering are ON by default in
 the modes that stage them** (champion only with a judged champion field; filtering only outside
-concern-scoped rounds and with a revision arm). Every other configurable write-stage audit is OFF by default
-with its own `--<stage>-audit on|off|on-with-both-judged` option (`--config-fill-audit`,
+concern-scoped rounds and with a revision arm). Every other configurable write-stage audit is OFF by
+default with its own `--<stage>-audit on|off|on-with-both-judged` option (`--config-fill-audit`,
 `--add-venue-audit`, `--conform-audit`, `--response-audit`, `--response-draft-audit`,
 `--feedback-audit`, `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`). These switches
 govern the listed audit/repair chains; they do not control the mandatory rule 1D writer-side
-self-audit or the always-on response-writer internal write-audit chain. Both
-`--champion-audit` and `--revision-audit` default to
-`on-with-both-judged`; `--review-finding-filtering` is the review-disposition stage. The revision,
-conform, rewrite and integrate pre/post panels require `on-with-both-judged`; champion compares
-pre/post after an accepted byte-changing repair whenever enabled. Uppercase
-`ON`/`OFF`/`ON-WITH-BOTH-JUDGED` override lowercase conflicts; an explicit `off` records a named gap.
+self-audit or the always-on response-writer internal write-audit chain. Both `--champion-audit` and
+`--revision-audit` default to `on-with-both-judged`; `--review-finding-filtering` is the
+review-disposition stage. The revision, conform, rewrite and integrate pre/post panels require
+`on-with-both-judged`; champion compares pre/post after an accepted byte-changing repair whenever
+enabled. Uppercase `ON`/`OFF`/`ON-WITH-BOTH-JUDGED` override lowercase conflicts; an explicit `off`
+records a named gap.
 
 In the linear chain, revision audit, bounded repair and verification are separate runs; revised
 bytes stay frozen at their postcheck as `a{k}`, and repaired bytes are candidate `a{k}r`. Repaired

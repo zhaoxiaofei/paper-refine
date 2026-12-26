@@ -21,8 +21,7 @@ regenerated and nothing was committed.
 * `manuscript-postgrad-data/cnb-28to29-1014-1940-6acf1fa/final_clean_version_cnb-28to29-1014-1940-6acf1fa/`
   (`cnb-29-2-mainText-cd05d42.docx` and its `FORMAT_FIX` report);
 * `manuscript-postgrad-data/neohet-11to12-1013-1940-6acf1fa/final_clean_version_neohet-11to12-1013-1940-6acf1fa/`
-  (`neohetero-13-2-mainText…docx`, `…-13-3-supplementaryMaterial…docx` and the
-  `FORMAT_FIX` report);
+  (`neohetero-13-2-mainText…docx`, `…-13-3-supplementaryMaterial…docx` and the `FORMAT_FIX` report);
 * the tracking copies `round1_winner/*.tracking-original.docx` and
   `tracking/manifest.json` of both roots.
 
