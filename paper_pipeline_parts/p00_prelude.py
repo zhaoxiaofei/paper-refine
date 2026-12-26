@@ -213,7 +213,7 @@ def _style_id_is_heading(style) -> bool:
 #     as lost ones; the revise prompt authorises a calibrated claim edit ONLY
 #     where a calibration finding names it (in either direction).
 # 3.6.0 -- M30, the SOURCE-HIERARCHY reconciliation. The hierarchy (github
-# code > data in raw-data/ > main figures > ... > supplementary text) was only
+# code > local raw-data > local raw-code > main figures > ... > supplementary text) was only
 # a RESOLUTION rule: it decided which side wins once two sources already
 # disagreed, and nothing enumerated the DETECTION side. A written number,
 # Methods parameter, sample set or label that the shipped code or raw data

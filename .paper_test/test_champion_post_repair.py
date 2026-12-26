@@ -315,7 +315,6 @@ class ChampionAuditTests(unittest.TestCase):
             "integrate_audit": "on-with-both-judged",
             "config_audit": "on-with-both-judged",
             "add_venue_audit": "on-with-both-judged",
-            "response_writer_audit": "on-with-both-judged",
             "response_draft_audit": "on-with-both-judged",
             "feedback_audit": "on-with-both-judged"})
         gaps = pp.deliverable_audit_gaps(self.ctx)
@@ -333,18 +332,16 @@ class ChampionAuditTests(unittest.TestCase):
         off = parser.parse_args(["setup", "--source", "x", "--all-audit", "off"])
         for dest in ("champion_audit", "revision_audit_chain", "concern_audit",
                      "response_audit", "config_audit", "add_venue_audit",
-                     "template_audit", "response_writer_audit",
-                     "response_draft_audit", "feedback_audit", "rewrite_audit",
-                     "integrate_audit"):
+                     "template_audit", "response_draft_audit", "feedback_audit",
+                     "rewrite_audit", "integrate_audit"):
             self.assertEqual(getattr(off, dest), "off", dest)
         # Review-finding filtering is a filter, not an audit.
         self.assertEqual(off.audit, "on")
         on = parser.parse_args(["setup", "--source", "x", "--all-audit", "on"])
         for dest in ("champion_audit", "revision_audit_chain", "concern_audit",
                      "response_audit", "config_audit", "add_venue_audit",
-                     "template_audit", "response_writer_audit",
-                     "response_draft_audit", "feedback_audit", "rewrite_audit",
-                     "integrate_audit"):
+                     "template_audit", "response_draft_audit", "feedback_audit",
+                     "rewrite_audit", "integrate_audit"):
             self.assertEqual(getattr(on, dest), "on", dest)
         both = parser.parse_args(["setup", "--source", "x", "--all-audit",
                                    "on-with-both-judged"])

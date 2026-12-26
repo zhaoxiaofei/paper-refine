@@ -645,7 +645,6 @@ class WriteAuditTests(unittest.TestCase):
             ("config_audit", "--config-fill-audit"),
             ("add_venue_audit", "--add-venue-audit"),
             ("template_audit", "--conform-audit"),
-            ("response_writer_audit", "--response-self-audit"),
             ("response_draft_audit", "--response-draft-audit"),
             ("feedback_audit", "--feedback-audit"),
             ("rewrite_audit", "--rewrite-audit"),
@@ -661,9 +660,11 @@ class WriteAuditTests(unittest.TestCase):
                 self.assertEqual(getattr(off, attr), "off")
                 self.assertEqual(pp.write_audit_policy(None, off, attr), "off")
                 self.assertEqual(pp.write_audit_policy(None, on, attr), "on")
-        # Every registered write artifact has a policy key, so a future writer
-        # cannot register an owned output without a switch.
+        # Every configurable write artifact has a policy key. The response
+        # writer's internal self-audit is mandatory, so it has no switch.
         for kind in pp.WRITE_ARTIFACTS:
+            if kind == "response":
+                continue
             self.assertIn(kind, pp.WRITE_AUDIT_CONFIG_KEYS, kind)
 
     def test_non_writer_and_bounded_repair_do_not_start_audit_chain(self):
@@ -836,8 +837,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                     return r
                 cli("setup", "--source", src, "--root", root, "--revision-mode", mode,
                     "--venue", "generic", "--rounds", "1", "--rewrites", "0",
-                    "--integrators", "0", "--response-self-audit", "on",
-                    "--response-audit", "on")
+                    "--integrators", "0", "--response-audit", "on")
                 cli("run", "--root", root, "--agent-cmd",
                     json.dumps([sys.executable, str(WS / ".paper_test" / "stub_agent.py")]), "--retries", "0",
                     "--champion-select", "judge", "--judge-agent-cmd", '["nonexistent-judge"]',

@@ -4272,7 +4272,9 @@ def materialize_response(ctx: Ctx, r: int, target: Path = None,
                        package_run_id=package_rid,
                        target_dir=target.relative_to(ctx.root).as_posix()
                        if is_within(target, ctx.root) else str(target))
-    rec["write_audit"] = write_audit_policy(ctx, None, "response_writer_audit")
+    # The response writer's internal write-audit chain is always on (writer
+    # self-audit); it is advisory and has no CLI/config off switch.
+    rec["write_audit"] = "on"
     rec["inputs_manifest"] = {"target": hash_manifest(sb / "target"),
                               "concerns": hash_manifest(sb / "concerns")}
     if (sb / "feedback").is_dir():
@@ -9667,8 +9669,8 @@ def postcheck(ctx: Ctx, rec: dict, source: str = "postcheck") -> bool:
     if ok and kind == "response":
         quality_error = write_quality_problem(sb=ctx.sandbox_of(rec), kind=kind, rec=rec)
         if quality_error:
-            warns.append(quality_error + "; the response writer's internal self audit is "
-                         "advisory -- the response-audit chain owns the gate")
+            warns.append(quality_error + "; the response writer's internal write-audit "
+                         "chain is advisory -- the response-audit chain owns the gate")
     warns = list(warns) + stray_notes
     rec["postcheck"] = {"ok": ok, "errors": errs, "warnings": warns, "checked_at": utcnow()}
     rec["status"] = "done" if ok else "failed"

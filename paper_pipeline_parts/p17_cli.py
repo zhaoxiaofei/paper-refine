@@ -641,9 +641,8 @@ def _audit_state(value) -> str:
     return "off"
 _AUDIT_SWITCH_DESTS = ("champion_audit", "revision_audit_chain", "concern_audit",
                        "response_audit", "config_audit", "add_venue_audit",
-                       "template_audit", "response_writer_audit",
-                       "response_draft_audit", "feedback_audit", "rewrite_audit",
-                       "integrate_audit")
+                       "template_audit", "response_draft_audit", "feedback_audit",
+                       "rewrite_audit", "integrate_audit")
 
 
 def _record_audit_switch(namespace, dest, value):
@@ -1107,7 +1106,7 @@ def build_parser() -> argparse.ArgumentParser:
                     choices=list(ALL_AUDIT_CHOICES), default="auto",
                     help="set EVERY stage-audit switch together (champion, revision, "
                          "concerns, response, config-fill, add-venue, conform/template-first, "
-                         "response self-audit/draft, feedback, rewrite and integrate). Each "
+                         "response draft, feedback, rewrite and integrate). Each "
                          "canonical switch is the stage name plus -audit. This does not "
                          "toggle review-finding filtering (it is finding disposition, not "
                          "an audit) or the separate diagnostic defect/conflict passes. A "
@@ -1183,8 +1182,6 @@ def build_parser() -> argparse.ArgumentParser:
                             "downloaded exemplars)", "--add-venue-audit"),
         "template_audit": ("conform", "the conform/template writer that builds out/",
                            "--conform-audit"),
-        "response_writer_audit": ("response writer", "the response-to-reviewers writer's "
-                                  "generic write audit", "--response-self-audit"),
         "response_draft_audit": ("response draft", "the pre-revision response plan writer",
                                  "--response-draft-audit"),
         "feedback_audit": ("feedback", "the non-scoped concern-ledger enumeration writer",

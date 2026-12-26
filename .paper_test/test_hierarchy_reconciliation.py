@@ -3,7 +3,7 @@
 
 Run:  python3 .paper_test/test_hierarchy_reconciliation.py
 
-The hierarchy (github code > data in raw-data/ > main figures > ... >
+The hierarchy (github/gitlab code > local raw-data > local raw-code > main figures > ... >
 supplementary text) was only a RESOLUTION rule: it decided which side wins once
 two sources already disagreed. Its DETECTION side had no enumerating check, so
 a written number, sample size, parameter or label that the shipped code or raw
@@ -319,14 +319,14 @@ def test_prompts():
           and "SEED" not in P["review"].split("M30", 1)[0][-20:]
           and "could pair" in flat["review"])
     check("the review names the authority rule and the 'never fix the code here' guard",
-          "github code > data in raw-data/" in flat["review"]
+          "github/gitlab code > local raw-data > local raw-code" in flat["review"]
           and "NEVER \"fix\" the code here" in flat["review"])
     check("the review records a producer that is not in the corpus as `unable`",
           "the producer is not in the corpus" in flat["review"])
     check("the auditor attacks the old closures",
           "the code/raw data is out of scope" in flat["audit"]
           and "raw-data/ is read-only" in flat["audit"]
-          and "github code > data in raw-data/" in flat["audit"])
+          and "github/gitlab code > local raw-data > local raw-code" in flat["audit"])
     check("the reviser resolves under rule E12 with rule C for a code fix",
           "rule E12" in flat["revise"] and "rule C owns the fix" in flat["revise"]
           and "raw-data/ is READ-ONLY" in flat["revise"])
@@ -358,7 +358,7 @@ def test_skill_docs():
           and "**Artifact.** `guided_review/artifacts/M30_hierarchy_reconciliation.md`" in sweeps
           and "one finding per incompatible instance" in sweeps)
     check("sweeps.md carries the hierarchy and the seeded tables",
-          "github code > data in raw-data/" in sweeps
+          "github/gitlab code > local raw-data > local raw-code" in sweeps
           and "candidate producer column" in sweeps)
     check("sweeps.md's finding format and coverage table admit M36",
           "check: <M1–M36|J1–J5>" in sweeps and "M1–M36 and" in sweeps)

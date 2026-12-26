@@ -1270,7 +1270,6 @@ def test_f18_f19_audit_gaps():
         "integrate_audit": "on-with-both-judged",
         "config_audit": "on-with-both-judged",
         "add_venue_audit": "on-with-both-judged",
-        "response_writer_audit": "on-with-both-judged",
         "response_draft_audit": "on-with-both-judged",
         "feedback_audit": "on-with-both-judged"}
     ctx = SimpleNamespace(cfg=dict(cfg), state={})

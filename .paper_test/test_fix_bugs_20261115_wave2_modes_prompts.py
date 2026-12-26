@@ -454,7 +454,7 @@ def test_f99_auxiliary_prompts_state_hierarchy() -> None:
     repair = pp.revision_repair_prompt(sb, "r1_repair", 1, 2)
     for name, text in (("revision_audit", audit), ("revision_repair", repair)):
         check(f"F99 the {name} prompt carries the hierarchy order",
-              "github code >" in text and pp.SOURCE_HIERARCHY in text)
+              "github/gitlab code >" in text and pp.SOURCE_HIERARCHY in text)
         check(f"F99 the {name} prompt resolves its hierarchy token",
               "@@HIERARCHY_RECONCILE@@" not in text
               and "@@SOURCE_HIERARCHY@@" not in text)

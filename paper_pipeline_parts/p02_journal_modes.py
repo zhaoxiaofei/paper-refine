@@ -5185,8 +5185,7 @@ HIERARCHY_RECONCILE_AUDIT = """     * M30 source-hierarchy reconciliation: a row
        disposed like every other sweep's."""
 
 HIERARCHY_RECONCILE_REVISE = """14. SOURCE-HIERARCHY findings (M30) - resolve them by rule E12: align the WRITTEN
-    side with the artifact the hierarchy names as authoritative (github code > data in
-    raw-data/ > main figures > supplementary figures > main tables > supplementary tables >
+    side with the artifact the hierarchy names as authoritative (github/gitlab code > local raw-data > local raw-code > main figures > supplementary figures > main tables > supplementary tables >
     main text > supplementary text). When the authoritative side is the CODE and the code is
     the wrong side, rule C owns the fix: a minimal code edit, the dependent numbers/figures
     become manual-required with rerun instructions (never guessed), and the package keeps the
@@ -5208,15 +5207,16 @@ HIERARCHY_RECONCILE_INTEGRATE = """SOURCE-HIERARCHY (check id M30): an M30 findi
    which side was authoritative and why."""
 
 HIERARCHY_RECONCILE_REVISION_AUDIT = """SOURCE-HIERARCHY (check id M30): the authority order a WRONG-VALUE row is decided by is
-   @@SOURCE_HIERARCHY@@. Code outranks raw data; raw data is a READ-ONLY source and outranks every
-   editable surface (figures, tables, main text, supplementary text). A revision that changed a
+   @@SOURCE_HIERARCHY@@. GitHub/GitLab code outranks local raw-data; local raw-data is a READ-ONLY
+   source and outranks local raw-code and every editable surface (figures, tables, main text,
+   supplementary text). A revision that changed a
    written value so that it now disagrees with a shipped producer is a row against the revision,
    never against the producer. The audit plans and reports: it edits neither the code, the data
    nor the manuscript."""
 
 HIERARCHY_RECONCILE_REVISION_REPAIR = """SOURCE-HIERARCHY (check id M30): re-validate the row's claim against the standing order
-   @@SOURCE_HIERARCHY@@. Code outranks raw data; raw data is READ-ONLY and outranks every editable
-   surface. A row whose proposed `correct` value would move the written surface AWAY from its
+   @@SOURCE_HIERARCHY@@. GitHub/GitLab code outranks local raw-data; local raw-data is READ-ONLY and
+   outranks local raw-code and every editable surface. A row whose proposed `correct` value would move the written surface AWAY from its
    producer is `rejected` with the contradicting evidence, not applied. Never edit raw-data/ or
    code/ here."""
 
@@ -9274,7 +9274,7 @@ def m18_blocks(limit: int) -> dict:
         "@@M18_INTEGRATE_RULE@@": M18_INTEGRATE_RULE_ON if on else M18_INTEGRATE_RULE_REPORT,
     }
 
-SOURCE_HIERARCHY = ("github code > data in raw-data/ > main figures > supplementary figures "
+SOURCE_HIERARCHY = ("github/gitlab code > local raw-data > local raw-code > main figures > supplementary figures "
                     "> main tables > supplementary tables > main text > supplementary text")
 
 # Artifact locations the prompts pin down and the postchecks verify.

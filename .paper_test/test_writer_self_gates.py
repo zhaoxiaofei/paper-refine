@@ -182,7 +182,7 @@ def test_stage_map_and_audit_flags():
     check("setup --help exits cleanly", exited == 0, str(exited))
     canonical = (
         "--config-fill-audit", "--conform-audit",
-        "--response-self-audit", "--concerns-audit", "--revision-audit",
+        "--concerns-audit", "--revision-audit",
         "--champion-audit", "--add-venue-audit", "--response-audit",
         "--response-draft-audit", "--feedback-audit", "--rewrite-audit",
         "--integrate-audit",
@@ -190,12 +190,12 @@ def test_stage_map_and_audit_flags():
     for flag in canonical:
         check(f"setup help advertises canonical audit flag {flag}", flag in help_text)
     for flag in ("--config-audit", "--template-audit", "--response-writer-audit",
-                 "--concern-audit", "--audit", "--review-audit"):
+                 "--response-self-audit", "--concern-audit", "--audit",
+                 "--review-audit"):
         check(f"legacy audit flag {flag} is not advertised", flag not in help_text)
     for argv, dest in (
         (["--config-fill-audit", "on"], "config_audit"),
         (["--conform-audit", "on"], "template_audit"),
-        (["--response-self-audit", "on"], "response_writer_audit"),
         (["--concerns-audit", "on"], "concern_audit"),
     ):
         parsed = parser.parse_args(["setup", "--source", "x", *argv])

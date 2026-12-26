@@ -271,7 +271,7 @@ decides which OCCURRENCE you update first — it never decides which VALUE wins:
 legends > Methods > main text (Results/Discussion) > abstract > cover letter**
 
 When two sources disagree about a VALUE, the standing source hierarchy in E12
-decides which value is authoritative (`github code > data in raw-data/ > main
+decides which value is authoritative (`github/gitlab code > local raw-data > local raw-code > main
 figures > supplementary figures > main tables > supplementary tables > main
 text > supplementary text`); this list only orders the occurrences you update.
 
@@ -696,7 +696,7 @@ value, label, sample set or parameter disagrees with the artifact that produced
 it — the analysis code, the raw-data snapshot, or the figure/table source. The
 fix is never "make the two look alike": the finding must name the AUTHORITATIVE
 side, and the authority is the standing hierarchy
-(`github code > data in raw-data/ > main figures > supplementary figures > main
+(`github/gitlab code > local raw-data > local raw-code > main figures > supplementary figures > main
 tables > supplementary tables > main text > supplementary text`).
 
 * **The written side is wrong** (the common case): edit the text/legend/table

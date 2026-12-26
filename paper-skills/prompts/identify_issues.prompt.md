@@ -336,7 +336,7 @@ Propagation order (which occurrence you update FIRST when a correction
 propagates — never which value wins):
 **supplementary tables > supplementary figures/notes > main figures & legends > Methods > main text (Results/Discussion) > abstract > cover letter.**
 When two sources disagree about a VALUE, the standing source hierarchy decides
-which value is authoritative (`github code > data in raw-data/ > main figures >
+which value is authoritative (`github/gitlab code > local raw-data > local raw-code > main figures >
 supplementary figures > main tables > supplementary tables > main text >
 supplementary text`); this list only orders the occurrences you update.
 If the authoritative value cannot be determined (e.g., only visible inside a
@@ -1750,7 +1750,7 @@ without the other is an unfilled artifact.
 
 ## M30 — Source-hierarchy reconciliation (submission ↔ code ↔ raw data)
 
-**Purpose.** The hierarchy — **github code > data in raw-data/ > main figures >
+**Purpose.** The hierarchy — **github/gitlab code > local raw-data > local raw-code > main figures >
 supplementary figures >
 main tables > supplementary tables > main text > supplementary text** — is
 stated as a RESOLUTION rule: it decides which side wins once two sources

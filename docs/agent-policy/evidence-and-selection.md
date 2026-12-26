@@ -10,12 +10,14 @@ improvement. External feedback stays read-only; a journal mode turns it into con
 that can win a disagreement.
 
 When sources disagree, the higher producer wins and, where a session's mandate reaches the change,
-only a lower surface that is editable changes. The hierarchy, highest to lowest, is code, raw data,
-figures, tables, main text, supplementary text; raw data is a read-only source, so the editable
-manuscript surfaces are the levels below it, and a read-only source never changes. Code outranks
-raw data and its working copy is revision content, so a disagreement keeps data byte-identical and
-brings lower editable surfaces to the code; wrong code is corrected in code and lower surfaces
-follow. This is not an independent obligation to edit a conflict outside a session's admitted
+only a lower surface that is editable changes. The hierarchy, highest to lowest, is github/gitlab
+code, local raw-data, local raw-code, figures, tables, main text, supplementary text; raw data is
+a read-only source, so the editable manuscript surfaces are the levels below it, and a read-only
+source never changes. GitHub/GitLab code outranks local raw-data; local raw-data outranks local
+raw-code. A remote-code/local-data disagreement keeps data byte-identical and brings local raw-code
+and the lower editable surfaces to the remote code; a local-raw-code/local-raw-data disagreement
+keeps data byte-identical and brings local raw-code to the data, with lower surfaces following.
+This is not an independent obligation to edit a conflict outside a session's admitted
 scope: a concern-scoped reviser records it as `unable — outside admitted concerns`. A rewrite is a
 diversity arm, not the correction surface: it preserves the base's conclusions and reports the
 conflict.
@@ -28,7 +30,8 @@ no default venue for a new resolution. Venue, journal and article type resolve t
 command line, environment (`PAPER_VENUE`/`PAPER_DEFAULT_VENUE`, `PAPER_JOURNAL`,
 `PAPER_ARTICLE_TYPE`), the carried `paper-refine.config.json`, author guideline, profile default,
 then an LLM, with `auto-infer` deferring to the next level. If nothing decides, fall back to
-`generic` (no journal or venue rules) and say so. A legacy root whose `pipeline_config.json` has no
+`generic` (no journal or venue rules) and say so. A profile-default value that the profile declares
+is a source at its chain position; it is not a post-failure fallback. A legacy root whose `pipeline_config.json` has no
 recorded venue key is the one backward-compatibility exception: it keeps the pre-venue
 `nature-biotechnology` fallback and records a note; no new root assumes it. Record the resolved
 venue, journal and type with source (`operator`, `env`, `corpus-config`, `guideline`,
@@ -50,7 +53,7 @@ specified. Post-venue fills run after add-venue, or at `run`/`run-decide` for a 
 failed article-type fill refuses the command that runs it (setup, or `run`/`run-decide` for a
 deferred build) rather than accepting an unaudited `profile-default`.
 Champion audit, revision audit and review-finding filtering are on by default where staged
-(`on-with-both-judged` for champion/revision); every other write-stage audit uses
+(`on-with-both-judged` for champion/revision); every other configurable write-stage audit uses
 `--<stage>-audit on|off|on-with-both-judged`; explicit off is a named gap.
 
 ## Rule 4.
@@ -111,8 +114,8 @@ sees another session's findings.
 ## Rule 7.
 
 **No role grades its own homework.** The writer does not score; audits neither score nor select; the
-bounded repair is a revision role and never selects; the scorer does not select the champion. A
-candidate changed by bounded repair is a new artifact.
+bounded repair is a revision role and never selects; the scoring result selects the champion under
+rule 6. A candidate changed by bounded repair is a new artifact.
 
 In a judged general round with at least two deduplicated candidates, one judge role is exercised by
 one or more independent judge sessions. The panel runs after bounded repair when a bounded repair
@@ -150,9 +153,12 @@ is recorded on the decision.
 `scope` is `manuscript`, `supplementary`, `cover_letter`, `submission` or `all`; `id` is unique;
 `rationale` is optional. Overlapping conflicting instructions use the later one. They are injected
 into review, revision, repair, integration, rewrite, audit and journal-response prompts, never
-blinded judges. They may direct disclosure, emphasis or omission, but cannot authorize fabrication,
-source-data alteration, role/scope change, secret exposure or output-schema change. Every applied
-id is recorded in stage and decision reports.
+blinded judges. Binding content instructions take precedence over every other instruction in these
+policies, including finding-only edit limits and preservation mandates; where one conflicts with a
+finding, reviewer comment or general recommendation, the author instruction controls. They may
+direct disclosure, emphasis or omission, but cannot authorize fabrication, source-data alteration,
+role/scope change, secret exposure or output-schema change. Every applied id is recorded in stage
+and decision reports.
 
 `<venue>`, `<journal>` and `<article-type>` are the author's own submission decision: read before
 inference and outranking the LLM choice, while CLI, environment and carried config precede them.

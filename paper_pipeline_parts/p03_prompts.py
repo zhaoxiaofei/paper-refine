@@ -65,7 +65,7 @@ At minimum — and not limited to — the review must surface:
    quantity reported differently in different figures; figures vs. their corresponding tables;
    figures vs. main text; and different paragraphs providing conflicting information. When
    resolving conflicts, apply the following source hierarchy from highest to lowest priority:
-   github code; data in raw-data/ (the canonical directory name); main figures;
+   github/gitlab code; local raw-data (the canonical directory name); local raw-code; main figures;
    supplementary figures; main tables; supplementary tables; main text; supplementary text. Report
    any inconsistencies found and, where possible, identify which source takes precedence under this
    hierarchy.
@@ -1690,7 +1690,7 @@ the artifacts landing in ./revised. Read the skill's SKILL.md and its references
       hunks, full mechanical rescan of the revised corpus, checksum re-verification, final reports).
       The propagation order above only decides which OCCURRENCES you update first; when two sources
       disagree about a VALUE, the master prompt's source hierarchy decides which value is
-      authoritative (github code > data in raw-data/ > main figures > supplementary figures > main
+      authoritative (github/gitlab code > local raw-data > local raw-code > main figures > supplementary figures > main
       tables > supplementary tables > main text > supplementary text; the raw-data directory is
       the canonical name).
       WHOLE-PARAGRAPH RE-READ: for EVERY finding you mark fixed or fixed-with-caveat in
@@ -2345,8 +2345,7 @@ downstream judges and the human gate receive only the package.
   1. P1 consistency propagation across the WHOLE result: terminology, acronym definitions (including
      hyphenated variants), cross-references, figure/table numbering, and every corrected value
      propagated to every occurrence. When two sources in the package disagree about a VALUE, the
-     master prompt's source hierarchy decides which one is authoritative (github code > data in
-     raw-data/ > main figures > supplementary figures > main tables > supplementary tables > main
+     master prompt's source hierarchy decides which one is authoritative (github/gitlab code > local raw-data > local raw-code > main figures > supplementary figures > main tables > supplementary tables > main
      text > supplementary text; the raw-data directory is the canonical name);
      the propagation order used by the revision skill
      (supplementary tables > ... > main text > abstract > cover letter) only decides which

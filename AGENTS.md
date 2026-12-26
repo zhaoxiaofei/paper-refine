@@ -36,7 +36,7 @@ changes, follow this order, which is also the rule precedence.
   completion marker where used); these writer-side gates stay on for every write role, are not
   controlled by independent audit switches, and never replace independent audit. No-list sessions
   still ground. Defaults: `--champion-audit` defaults to `on-with-both-judged`; `--revision-audit`
-  defaults to `on-with-both-judged`; review-finding filtering is on where staged. Every other audit
+  defaults to `on-with-both-judged`; review-finding filtering is on where staged. Every other configurable audit
   uses `--<stage>-audit on|off|on-with-both-judged`; explicit off is a named gap. Record the setup
   revision-audit opt-out as a named gap. Champion audit is not staged in concern-scoped or
   auto-promoted rounds, or with fewer than two candidates.

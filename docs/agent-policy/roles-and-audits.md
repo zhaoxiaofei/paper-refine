@@ -4,7 +4,9 @@
 
 **Every session is exactly one role, and its role is the whole of its mandate.** It reads its given
 inputs, writes only its owned product, does no other role's work, scores or ranks no product it wrote
-(rule 7), and records out-of-mandate matters for the owning role.
+(rule 7), and records out-of-mandate matters for the owning role. Binding author content
+instructions (rule 5) take precedence over the finding-only and preservation limits in these roles,
+except that they cannot change a role or scope.
 
 * REWRITE — an alternative of the base with the same documents, claims, data and conclusions,
   reorganized and rewritten; not the correction surface. It edits no input and is judged like any
@@ -42,10 +44,10 @@ inputs, writes only its owned product, does no other role's work, scores or rank
   `revised_prerepair/`. ONE pass; its postcheck validates its OWN marker.
 * RESPONSE/CONCERN ROLES — CONCERN AUDIT disposes each concern with evidence and creates none;
   RESPONSE DRAFT writes the pre-revision plan from the ledger and claims no changes; CONCERN REPAIR
-  makes one confirmed ledger repair; RESPONSE writes the final letter/map (its optional internal
-  write-audit chain, `--response-self-audit`, is advisory and separate from the mandatory rule 1D
-  writer self-audit; the opt-in response-audit/response-repair chain is OFF by default); RESPONSE AUDIT
-  checks claims with no finding; RESPONSE REPAIR makes one confirmed repair with verify-only audit when
+  makes one confirmed ledger repair; RESPONSE writes the final letter/map (its internal write-audit
+  chain is always on and advisory, separate from the mandatory rule 1D writer self-audit; the
+  opt-in response-audit/response-repair chain is OFF by default); RESPONSE AUDIT checks claims
+  with no finding; RESPONSE REPAIR makes one confirmed repair with verify-only audit when
   the letter changed. None edits a manuscript.
 * INTEGRATE — one run per selected pool member, reworking its own copy with every other member as
   donor. Its donor set is the caller-supplied candidate source under rule 1A. It reconciles every
@@ -59,7 +61,7 @@ inputs, writes only its owned product, does no other role's work, scores or rank
   repairable rows pass; unresolved residuals or introduced regressions still withhold it.
 * JUDGE — read-only; scores the anonymized comparison (never a finding list or provenance, rule 4),
   re-derives its own bounded discovery pass and files rows on the shared scale (rule 6). The
-  orchestrator selects under rule 6.
+  scoring result selects the champion under rule 6.
 * JOURNAL-MODE SESSIONS — turn admitted feedback (HUMAN only in major/minor; HUMAN and admitted LLM
   in transfer/resubmit; pre-filtered LLM alone in `llm`) into the concern ledger and, where
   replacing general review, the finding list for the single revision. Major/minor plan one scoped
@@ -136,13 +138,13 @@ evidence or unverifiable repair is blocked/manual, never fabricated.
 At most ONE bounded-repair PASS per accepted writer attempt, against the same confirmed rows, never
 re-planned. **The champion audit, revision audit and review-finding filtering are ON by default in
 the modes that stage them** (champion only with a judged champion field; filtering only outside
-concern-scoped rounds and with a revision arm). Every other write-stage audit is OFF by default
+concern-scoped rounds and with a revision arm). Every other configurable write-stage audit is OFF by default
 with its own `--<stage>-audit on|off|on-with-both-judged` option (`--config-fill-audit`,
-`--add-venue-audit`, `--conform-audit`, `--response-self-audit`, `--response-audit`,
-`--response-draft-audit`, `--feedback-audit`, `--rewrite-audit`, `--integrate-audit`,
-`--concerns-audit`). These switches govern the listed audit/repair chains, including the response
-writer's optional internal chain; they do not control the mandatory rule 1D writer-side
-self-audit. Both `--champion-audit` and `--revision-audit` default to
+`--add-venue-audit`, `--conform-audit`, `--response-audit`, `--response-draft-audit`,
+`--feedback-audit`, `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`). These switches
+govern the listed audit/repair chains; they do not control the mandatory rule 1D writer-side
+self-audit or the always-on response-writer internal write-audit chain. Both
+`--champion-audit` and `--revision-audit` default to
 `on-with-both-judged`; `--review-finding-filtering` is the review-disposition stage. The revision,
 conform, rewrite and integrate pre/post panels require `on-with-both-judged`; champion compares
 pre/post after an accepted byte-changing repair whenever enabled. Uppercase
@@ -159,10 +161,13 @@ second copy is an error for the stage introducing it and a reported item for a s
 it on. Independent verification never loops back. An adverse verdict (unresolved planned rows or
 blocked work) is a completed verification with AUTHOR WARNINGS, not a failed attempt; it
 **withholds the repaired candidate** `a{k}r` from the judge field (unrepaired `a{k}` stays), while
-clean verification admits it with warnings recorded. A verification with no valid `AUDIT.json` has
-no verdict and keeps `a{k}r` out. A failed REQUIRED repair leaves the round incomplete with
-verification blocked, not skipped; only a skipped repair closes the post-repair path. Bounded
-repair never spawns an unbounded chain; an exhausted optional linear step is skipped.
+clean verification admits it with warnings recorded. For the champion-audit chain, author-work
+blockers are advisory and do not withhold a repaired champion; only unresolved repairable rows or a
+repair-introduced regression do. A verification with no valid `AUDIT.json` has
+no verdict and keeps `a{k}r` out. By default, a failed REQUIRED repair leaves the round incomplete
+with verification blocked, not skipped; only a skipped repair closes the post-repair path. The
+non-default `--tolerate-fail` automatic-run adoption in rule 13 remains a provisional exception.
+Bounded repair never spawns an unbounded chain; an exhausted optional linear step is skipped.
 
 ## Rule 1D.
 

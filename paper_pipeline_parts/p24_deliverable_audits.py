@@ -120,8 +120,6 @@ def deliverable_audit_gaps(ctx) -> list:
             ("config_audit", "--config-fill-audit", "the setup config-fill writer"),
             ("add_venue_audit", "--add-venue-audit", "the venue-profile writer"),
             ("template_audit", "--conform-audit", "the template-first writer"),
-            ("response_writer_audit", "--response-self-audit",
-             "the response writer internal self audit"),
             ("response_draft_audit", "--response-draft-audit", "the response-draft writer"),
             ("feedback_audit", "--feedback-audit", "the feedback concern-ledger writer"),
             ("rewrite_audit", "--rewrite-audit", "the rewrite candidates"),

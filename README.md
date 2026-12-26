@@ -981,9 +981,9 @@ fallback, so non-Word sources are conformed in their own format; the stage is sk
 
 **The bounded write repair corrects visible text, except the explicit DOCX style-row exception.** The champion audit and the revision
 audit (both default `on-with-both-judged`) and review-finding filtering are **on by default in
-the modes that stage them**; every other write-stage audit is **off by default** and enabled by its own
+the modes that stage them**; every other configurable write-stage audit is **off by default** and enabled by its own
 `--<stage>-audit on|off|on-with-both-judged` option (`--conform-audit`,
-`--add-venue-audit`, `--config-fill-audit`, `--response-self-audit`, `--response-draft-audit`,
+`--add-venue-audit`, `--config-fill-audit`, `--response-draft-audit`,
 `--feedback-audit`, `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`,
 `--response-audit`). `--all-audit on|off|on-with-both-judged|auto` sets every stage-audit switch together; `auto`
 (the default) leaves each stage-specific option in force. Lowercase values and uppercase
@@ -1017,10 +1017,10 @@ pair panel. The report-only conform, rewrite and integrate panels are built from
 audit snapshot even when the main field has fewer than two deduplicated candidates; the champion
 pair requires a judged field with at least two candidates, and the revision pair requires both
 `a{k}` and `a{k}r` in the main field.
-The response writer's optional internal write-audit chain
-(`--response-self-audit`) is ADVISORY as a whole: it flags and
-repairs what it safely can, but an unresolved plan never fails the response; the
-response-audit/response-repair chain re-audits and owns that repair. A plan row must be a visible-text
+The response writer's internal write-audit chain is always on and ADVISORY as a
+whole: it flags and repairs what it safely can, but an unresolved plan never fails
+the response; the response-audit/response-repair chain re-audits and owns that
+repair when enabled. A plan row must be a visible-text
 correction: its `wrong`
 quote has to occur in the artifact, and the repair ledger quotes the **visible paragraph text**
 (a DOCX quote is what a reader sees, never OOXML/XML markup). A formatting-only change — table
@@ -2883,10 +2883,10 @@ merely because they produce reports.
 A **new independent session** audits the writer's exact bytes and writes an
 evidenced repair plan. In repair-enabled audits, a non-empty plan triggers **one
 separate bounded-repair session** that revalidates each row and edits only confirmed items.
-The response writer's optional internal write-audit chain (`--response-self-audit`) is advisory
-(flag and repair what it safely can, never
-fail the writer); the response-audit and response-repair stages re-audit the letter and own its
-repair when enabled (`--response-audit`). When a response repair changes the letter, a final
+The response writer's internal write-audit chain is always on and advisory (flag
+and repair what it safely can, never fail the writer); the response-audit and
+response-repair stages re-audit the letter and own its repair when enabled
+(`--response-audit`). When a response repair changes the letter, a final
 verify-only write-quality audit re-checks its bytes; when that verification withholds the modified
 letter, the pre-repair response ships with an author advisory. A blocked verification fails. A
 repaired artifact must pass the role's code-side
@@ -2921,7 +2921,7 @@ The revision audit and the champion audit (both default `on-with-both-judged`) a
 review-finding filtering are on by default in the modes that stage them. The other writer-audit switches follow the same
 `--<stage>-audit on|off|on-with-both-judged` form and default to `off`:
 `--config-fill-audit`, `--add-venue-audit`, `--conform-audit`,
-`--response-self-audit`, `--response-audit`, `--response-draft-audit`, `--feedback-audit`,
+`--response-audit`, `--response-draft-audit`, `--feedback-audit`,
 `--rewrite-audit`, `--integrate-audit` and `--concerns-audit`. Use
 `--review-finding-filtering on|off` for the review-disposition stage; it is not a write-stage
 audit switch. Environment opt-outs do not select these modes.
@@ -3351,7 +3351,7 @@ The guided-review/audit/revise path now carries them explicitly:
 
 ## M30: the source hierarchy is a detection rule too
 
-The source hierarchy (`github code > data in raw-data/ > main figures >
+The source hierarchy (`github/gitlab code > local raw-data > local raw-code > main figures >
 supplementary figures > main tables > supplementary tables > main text >
 supplementary text`) was stated only as a **resolution** rule: it decides which
 side wins once two sources already disagree. Nothing enumerated the
