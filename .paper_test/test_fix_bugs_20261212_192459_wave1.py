@@ -468,7 +468,7 @@ def test_state_and_numbering() -> None:
     check("F34 a real per-version map still names itself",
           pp.scores_per_version_label(
               {"scores_per_version": None,
-               "scores_per_version_by_version": {"w1": 2}})
+               "scores_per_version_by_version": {"wstruct1": 2}})
           == "per-version (see `scores_per_version_by_version`)")
 
     tmp = scratch("fb34_")
@@ -482,7 +482,7 @@ def test_state_and_numbering() -> None:
                  "pinned": [], "log": [], "original_digest": "d",
                  "config": ctx.cfg}
     final = {"round": 1,
-             "stored": {"champion": "w1", "pin_path": "pinned/r1_w1",
+             "stored": {"champion": "wstruct1", "pin_path": "pinned/r1_wstruct1",
                         "pin_digest": "d" * 64, "winner_dir": "round1_winner",
                         "plan": {}},
              "pin": {"digest": "d" * 64}}

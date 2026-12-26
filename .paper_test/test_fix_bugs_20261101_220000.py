@@ -212,7 +212,7 @@ def test_d1b_selfcheck_audit() -> None:
         + ",".join('{"check": "%s", "disposition": "clean -- basis: work/x.md"}' % c
                    for c in pp.AUDIT_COVERAGE_CHECKS)
         + '], "notes": ""}')
-    ok2, errs2, _w2 = pp.sandbox_selfcheck(good, "audit", "r1_audit", 1)
+    ok2, errs2, _wsent1 = pp.sandbox_selfcheck(good, "audit", "r1_audit", 1)
     check("D1b a complete coverage table passes the pre-flight",
           not [e for e in errs2 if "coverage" in e], str(errs2)[:160])
 
@@ -252,7 +252,7 @@ def test_d3_duplicate_ids() -> None:
         _table(["T-001", "T-002"], "readme"), encoding="utf-8")
     (pkg2 / "MANUAL_STEPS.md").write_text(
         "Long-form detail for T-001 and T-002; no second table here.\n", encoding="utf-8")
-    errs2, _w2 = pp.manual_todo_problems(pkg2)
+    errs2, _wsent1 = pp.manual_todo_problems(pkg2)
     check("D3 one table plus prose detail passes", not errs2, str(errs2)[:200])
 
 

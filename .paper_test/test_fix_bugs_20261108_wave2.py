@@ -358,8 +358,8 @@ def test_f016_f119_locators_and_reasons():
     for reason, ok in (("x", False), ("ok", False), ("checked", False),
                        ("quoted text present at Results paragraph 2", True)):
         data = {"verdicts": [{"defect_id": "d1", "label": "TP", "reason": reason}]}
-        cov = pp._defect_audit_coverage(data, valid,
-                                        pp._normalize_defect_audit(data, valid))
+        cov = pp._defect_triage_coverage(data, valid,
+                                        pp._normalize_defect_triage(data, valid))
         check(f"F119 reason {reason!r} is {'accepted' if ok else 'rejected'}",
               (not cov["empty_reasons"]) is ok, cov["empty_reasons"])
 

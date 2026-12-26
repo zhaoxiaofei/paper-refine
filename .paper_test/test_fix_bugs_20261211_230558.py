@@ -280,14 +280,14 @@ def test_m30_unit_pin() -> None:
 # ------------------------------------------------------------------ F14
 def test_explicit_audit_precedence() -> None:
     print("\n== F14: a recorded explicit audit backend outranks judge heuristics ==")
-    args = types.SimpleNamespace(no_defect_audit=False, defect_audit_cmd=None,
-                                 defect_audit=None)
-    recorded = {"cmd": ["/tmp/audit.py"], "source": "defect-audit-cmd"}
-    cmd, src = pp.resolve_defect_audit_cmd(
+    args = types.SimpleNamespace(no_defect_triage=False, defect_triage_cmd=None,
+                                 defect_triage=None)
+    recorded = {"cmd": ["/tmp/audit.py"], "source": "defect-triage-cmd"}
+    cmd, src = pp.resolve_defect_triage_cmd(
         args, ["dsh", "--profile", "headless", "--json", "-"], True, recorded)
     check("F14 a manual judge keeps the recorded explicit backend",
           cmd == ["/tmp/audit.py"] and src == "recorded", f"{cmd} / {src}")
-    cmd, src = pp.resolve_defect_audit_cmd(args, ["my-custom"], False, recorded)
+    cmd, src = pp.resolve_defect_triage_cmd(args, ["my-custom"], False, recorded)
     check("F14 a custom judge keeps the recorded explicit backend",
           cmd == ["/tmp/audit.py"] and src == "recorded", f"{cmd} / {src}")
 
@@ -297,42 +297,42 @@ def test_decide_records_audit() -> None:
     print("\n== F16: decide persists the resolved audit backend ==")
     saved = []
     ctx = types.SimpleNamespace(state={}, save_state=lambda: saved.append(True))
-    rec = pp.record_defect_audit_choice(ctx, ["/tmp/audit.py"], "defect-audit-cmd")
+    rec = pp.record_defect_triage_choice(ctx, ["/tmp/audit.py"], "defect-triage-cmd")
     check("F16 the helper records cmd/source and saves state",
-          ctx.state.get("defect_audit", {}).get("cmd") == ["/tmp/audit.py"]
-          and ctx.state["defect_audit"].get("source") == "defect-audit-cmd"
-          and rec is ctx.state["defect_audit"] and saved == [True],
-          str(ctx.state.get("defect_audit")))
+          ctx.state.get("defect_triage", {}).get("cmd") == ["/tmp/audit.py"]
+          and ctx.state["defect_triage"].get("source") == "defect-triage-cmd"
+          and rec is ctx.state["defect_triage"] and saved == [True],
+          str(ctx.state.get("defect_triage")))
     p12 = (WS / "paper_pipeline_parts" / "p12_conflicts_decide.py").read_text(
         encoding="utf-8")
-    check("F16 decide calls the recorder next to resolve_defect_audit_cmd",
-          "record_defect_audit_choice(ctx, _dcmd, _dsrc)" in p12)
+    check("F16 decide calls the recorder next to resolve_defect_triage_cmd",
+          "record_defect_triage_choice(ctx, _dcmd, _dsrc)" in p12)
     # R01: the backend must survive a SECOND decide.  resolve reports the
     # read-back label "recorded"; persisting that label would erase the
     # operator's explicit source and the next decide would re-derive it.
-    args = types.SimpleNamespace(no_defect_audit=False, defect_audit_cmd=None,
-                                 defect_audit=None)
+    args = types.SimpleNamespace(no_defect_triage=False, defect_triage_cmd=None,
+                                 defect_triage=None)
     ctx = types.SimpleNamespace(
-        state={"defect_audit": {"cmd": ["/tmp/audit.py"],
-                                "source": "defect-audit-cmd",
+        state={"defect_triage": {"cmd": ["/tmp/audit.py"],
+                                "source": "defect-triage-cmd",
                                 "recorded": "t0"}},
         save_state=lambda: None)
-    cmd, src = pp.resolve_defect_audit_cmd(args, ["my-custom"], False,
-                                           ctx.state["defect_audit"])
+    cmd, src = pp.resolve_defect_triage_cmd(args, ["my-custom"], False,
+                                           ctx.state["defect_triage"])
     check("R01 decide#1 reuses the run-recorded explicit backend",
           cmd == ["/tmp/audit.py"] and src == "recorded", f"{cmd} / {src}")
-    pp.record_defect_audit_choice(ctx, cmd, src)
+    pp.record_defect_triage_choice(ctx, cmd, src)
     check("R01 decide#1 keeps the explicit source in state",
-          ctx.state["defect_audit"].get("source") == "defect-audit-cmd",
-          str(ctx.state.get("defect_audit")))
-    cmd, src = pp.resolve_defect_audit_cmd(args, ["my-custom"], False,
-                                           ctx.state.get("defect_audit") or {})
+          ctx.state["defect_triage"].get("source") == "defect-triage-cmd",
+          str(ctx.state.get("defect_triage")))
+    cmd, src = pp.resolve_defect_triage_cmd(args, ["my-custom"], False,
+                                           ctx.state.get("defect_triage") or {})
     check("R01 decide#2 still returns the explicit backend",
           cmd == ["/tmp/audit.py"] and src == "recorded", f"{cmd} / {src}")
     setup = (WS / "paper_pipeline_parts" / "p09_setup.py").read_text(
         encoding="utf-8")
     check("R01 run records through the same canonicalizer",
-          "defect_audit_record(" in setup)
+          "defect_triage_record(" in setup)
 
 
 # ------------------------------------------------------------------ F17
@@ -340,10 +340,10 @@ def test_lone_judge_binary() -> None:
     print("\n== F17: a lone judge binary is not a replayable backend ==")
     check("F17 same_backend_cmd rejects a bare `dsh`",
           pp.same_backend_cmd(["dsh"]) is None)
-    args = types.SimpleNamespace(no_defect_audit=False, defect_audit_cmd=None,
-                                 defect_audit=None)
-    cmd, src = pp.resolve_defect_audit_cmd(args, ["dsh"], False, {})
-    check("F17 resolve_defect_audit_cmd does not return the lone binary",
+    args = types.SimpleNamespace(no_defect_triage=False, defect_triage_cmd=None,
+                                 defect_triage=None)
+    cmd, src = pp.resolve_defect_triage_cmd(args, ["dsh"], False, {})
+    check("F17 resolve_defect_triage_cmd does not return the lone binary",
           cmd != ["dsh"] and src != "same-as-judge", f"{cmd} / {src}")
 
 

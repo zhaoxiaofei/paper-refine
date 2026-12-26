@@ -281,13 +281,13 @@ def test_f101() -> None:
 def test_f102() -> None:
     ctx = build_root(scratch("fixJ-f102-"), rounds=1)
     rec = {"id": "r1_judge_tok_j1", "kind": "judge", "round": 1,
-           "target_id": "a1", "field_ids": ["w1"], "judge_index": 1}
+           "target_id": "a1", "field_ids": ["wstruct1"], "judge_index": 1}
     deps = nb.upstream_deps(rec, ctx)
     need = [nb.rid_for_fresh(1, v) for v in nb.round_produced_ids(ctx, 1)]
     check("F102 upstream_deps('judge') covers every round arm",
           [x for x in need if x not in deps] == [], f"deps={deps} need={need}")
     check("F102 the judge's own target and field members stay listed",
-          "r1_w1" in deps, str(deps))
+          "r1_wstruct1" in deps, str(deps))
     check("F102 no dependency is listed twice", len(deps) == len(set(deps)), str(deps))
 
 
@@ -335,7 +335,7 @@ def test_f104() -> None:
 def test_f105() -> None:
     tmp = scratch("fixJ-f105-")
     ctx = build_root(tmp, rounds=1)
-    rid = nb.rid_judge(1, "tokw1", 1)
+    rid = nb.rid_judge(1, "tokwstruct1", 1)
     sb = ctx.root / "runs" / rid
     write(sb / "field" / "STALE_LABEL" / "ms.md", "an old opponent\n")
     names = ("round_judges", "judge_enabled", "round_produced_ids", "_require_done",
@@ -347,7 +347,7 @@ def test_f105() -> None:
     try:
         nb.round_judges = lambda ctx_, r: 1
         nb.judge_enabled = lambda ctx_, r, vid, j: True
-        nb.round_produced_ids = lambda ctx_, r: ["w1"]
+        nb.round_produced_ids = lambda ctx_, r: ["wstruct1"]
         nb._require_done = lambda ctx_, rid_, why: {"status": "done"}
         nb.judge_token_for = lambda ctx_, r, vid: "tok" + str(vid)
         nb.sample_labels = lambda r, vid, j, k, salt=None: ["L1"]
@@ -362,8 +362,8 @@ def test_f105() -> None:
         nb.judge_salt_of = lambda ctx_: "salt"
         nb.stamp_tree = lambda p, stamp=None: None
         nb.leftovers_present = lambda ctx_, rec: False
-        field = [{"id": "w1"}, {"id": "a1"}]
-        ctx.register(rid, "judge", 1, f"runs/{rid}", target_id="w1", judge_index=1,
+        field = [{"id": "wstruct1"}, {"id": "a1"}]
+        ctx.register(rid, "judge", 1, f"runs/{rid}", target_id="wstruct1", judge_index=1,
                      label_map={}, field_ids=["a1"])
         nb.materialize_judges(ctx, 1, field)
         entries = sorted(p.name for p in (sb / "field").iterdir())
@@ -424,7 +424,7 @@ def test_f107() -> None:
     text = "\n".join(lines)
     check("F107 the empty-error attempt prints the real reason, not 'no message'",
           "agent killed by signal 9" in text and "no message" not in text, text[:300])
-    rec2 = {"id": "r1_w1", "kind": "rewrite", "round": 1, "attempts": 0,
+    rec2 = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "attempts": 0,
             "status": "failed", "last_error": "stale last_error"}
     nb.record_attempt(None, rec2, False, ["first real problem"], [])
     text2 = "\n".join(nb.attempt_history_lines(FakeCtx(rec2)))

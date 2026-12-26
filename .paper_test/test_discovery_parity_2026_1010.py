@@ -384,7 +384,7 @@ def test_judge_prompt():
         r"\bround\b": "round", r"\barm\b": "arm", r"\brewrite\b": "rewrite",
         r"\brevised\b": "revised", r"\brevision\b": "revision",
         r"\bintegration\b": "integration", r"\bmerge\b": "merge",
-        r"\bchampion\b": "champion", r"\b(?:a1|a2|w1|i1)\b": "arm id",
+        r"\bchampion\b": "champion", r"\b(?:a1|a2|wstruct1|i1)\b": "arm id",
         r"\br\d+_judge": "round-prefixed run id", r"CHANGELOG": "bookkeeping name",
         r"MANUAL_STEPS": "bookkeeping name", r"REVISION_REPORT": "bookkeeping name",
         r"DIFF_LEDGER": "bookkeeping name", r"AUTHOR TO COMPLETE": "marker token",

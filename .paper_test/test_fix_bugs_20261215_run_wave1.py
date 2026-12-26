@@ -481,9 +481,9 @@ def test_f08_readme_prose_detail():
         "|---|---|---|---|\n"
         "| T-001 | major | CONFIRM/REJECT correction made by LLMs | Check wording. |\n"
         "- An extra checklist item not in the table.\n", encoding="utf-8")
-    _e2, w2 = pp.manual_todo_gate(pkg, write=False, mode="readme")
+    _e2, wsent1 = pp.manual_todo_gate(pkg, write=False, mode="readme")
     check("F08 an uncovered bullet in the policy target file still warns",
-          any("only prose/legacy" in w for w in w2), str(w2))
+          any("only prose/legacy" in w for w in wsent1), str(wsent1))
 
 
 # ------------------------------------------------------------------ F09
@@ -587,8 +587,8 @@ def test_f09_pkg2_retokenize_without_format_changes():
     (pkg2 / "submit-test.docx").rename(t_tok)
     make_docx(t_tok, "Agent edited the bytes without applying the token.")
     rec2 = {"id": "r1_a2_revise", "kind": "revise", "format_fix": {"changes": 0}}
-    w3, e3 = [], []
-    pp._retokenize_after_format_fix(rec2, pkg2, w3, e3)
+    wstruct2, e3 = [], []
+    pp._retokenize_after_format_fix(rec2, pkg2, wstruct2, e3)
     check("R01 an agent-caused mismatch without an orchestrator edit is not masked",
           t_tok.exists()
           and pp.revision_token_for_dir(pkg2).get("consistent") is False,

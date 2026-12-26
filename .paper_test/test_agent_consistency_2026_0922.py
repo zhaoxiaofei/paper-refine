@@ -47,7 +47,7 @@ PROVENANCE_WORDS = {
     r"\bround\b": "round", r"\barm\b": "arm", r"\brewrite\b": "rewrite",
     r"\brevised\b": "revised", r"\brevision\b": "revision",
     r"\bintegration\b": "integration", r"\bmerge\b": "merge",
-    r"\bchampion\b": "champion", r"\b(?:a1|a2|w1|i1)\b": "arm id",
+    r"\bchampion\b": "champion", r"\b(?:a1|a2|wstruct1|i1)\b": "arm id",
     r"\br\d+_judge": "round-prefixed run id", r"CHANGELOG": "bookkeeping name",
     r"MANUAL_STEPS": "bookkeeping name", r"REVISION_REPORT": "bookkeeping name",
     r"DIFF_LEDGER": "bookkeeping name", r"AUTHOR TO COMPLETE": "marker token",
@@ -81,9 +81,9 @@ def prompts() -> dict:
     return {
         "review": nb.review_prompt(P, "r1_guided_review", 1),
         "audit": nb.audit_prompt(P, "r1_audit", 1),
-        "rewrite": nb.rewrite_prompt(P, "r1_w1", 1, index=1, total=2),
+        "rewrite": nb.rewrite_prompt(P, "r1_wstruct1", 1, index=1, total=2),
         "revise": nb.revise_prompt(P, "r1_a2_revise", 1),
-        "integrate": nb.integrate_prompt(P, "r1_i1", 1, self_id="a1", other_ids=["w1"]),
+        "integrate": nb.integrate_prompt(P, "r1_i1", 1, self_id="a1", other_ids=["wstruct1"]),
         "judge": nb.judge_prompt(P, "judge_tok_j1", 1, "tok", 1, 1, ["v1"]),
     }
 
@@ -454,8 +454,8 @@ def test_residual_gating_split():
         "r1_guided_review": {"id": "r1_guided_review", "kind": "guided_review", "status": "done",
                       "artifact_quality": {"artifacts/M20_formatting.md": ["boilerplate"]}},
         "r1_i1": {"id": "r1_i1", "kind": "integrate", "status": "done",
-                  "diff_ledger": {"rows": 3, "undoes": ["w1: undoes F-002"],
-                                  "missing_artifact": ["w2"]}},
+                  "diff_ledger": {"rows": 3, "undoes": ["wstruct1: undoes F-002"],
+                                  "missing_artifact": ["wsent1"]}},
     }}
     ctx = type("C", (), {"state": state})()
     res = nb.collect_residuals(ctx)

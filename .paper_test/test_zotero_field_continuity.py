@@ -327,7 +327,7 @@ def test_pipeline_gate():
     make_docx(base / "cnb-mainText-181c700.docx", live_doc())
     make_docx(out / "cnb-mainText-4f3a9c1.docx", plain_doc())
     errs, warns = [], []
-    rep = NB.zotero_field_continuity_check(base, out, "r1_w2", errs, warns)
+    rep = NB.zotero_field_continuity_check(base, out, "r1_wsent1", errs, warns)
     check("ZC4 the gate pairs documents by version-token-free name",
           rep["checked"] == 1, str(rep))
     check("ZC4 the gate fails the text round-trip",
@@ -336,7 +336,7 @@ def test_pipeline_gate():
     good = tmp / "good"
     make_docx(good / "cnb-mainText-4f3a9c1.docx", live_doc())
     errs2, warns2 = [], []
-    rep2 = NB.zotero_field_continuity_check(base, good, "r1_w1", errs2, warns2)
+    rep2 = NB.zotero_field_continuity_check(base, good, "r1_wstruct1", errs2, warns2)
     check("ZC4 the gate passes a field-preserving version",
           rep2["checked"] == 1 and not errs2 and not rep2["errors"], str(errs2))
     check("ZC4 the rewrite/revise/integrate postcheck runs the gate",
@@ -361,11 +361,11 @@ def test_prompt_contract():
     sb = Path("/tmp/paper_zc_prompt")
     prompts = {
         "review": NB.review_prompt(sb, "r1_guided_review", 1),
-        "rewrite": NB.rewrite_prompt(sb, "r1_w1", 1),
+        "rewrite": NB.rewrite_prompt(sb, "r1_wstruct1", 1),
         "revise": NB.revise_prompt(sb, "r1_a2_revise", 1),
-        "integrate": NB.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1"]),
+        "integrate": NB.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1"]),
         "judge": NB.judge_prompt(sb, "r1_judge_t1_j1", 1, "t1", 1, 3, ["v1"]),
-        "zotero-off": NB.rewrite_prompt(sb, "r1_w1", 1, zotero="off"),
+        "zotero-off": NB.rewrite_prompt(sb, "r1_wstruct1", 1, zotero="off"),
     }
     for name, text in prompts.items():
         unresolved = sorted(set(re.findall(r"@@[A-Z0-9_]+@@", text)))

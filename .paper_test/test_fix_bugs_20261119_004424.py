@@ -485,12 +485,12 @@ def test_f104_almost_fail_reset() -> None:
 def test_f112_tolerated_selection() -> None:
     print("\n== F112: the re-derived selection keeps the tolerated run list ==")
     sel = pp.selection_with_tolerated(
-        {"champion": "w1"},
+        {"champion": "wstruct1"},
         {"tolerated_fail": {"failed_runs": ["r1_a2_revise"]}})
     check("F112 the tolerated_fail record is injected",
           sel.get("tolerated_fail", {}).get("failed_runs") == ["r1_a2_revise"], sel)
     check("F112 the original selection is not mutated",
-          "tolerated_fail" not in {"champion": "w1"})
+          "tolerated_fail" not in {"champion": "wstruct1"})
 
 
 # =====================================================================

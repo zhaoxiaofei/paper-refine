@@ -840,7 +840,7 @@ def t_f30():
         patch.object(pp, "write_round_issue_cumulative", lambda *a, **k: tmp2 / "icm.json"),
         patch.object(pp, "write_round_dedup_audit", lambda *a, **k: tmp2 / "ida.json"),
         patch.object(pp, "write_round_defects", lambda *a, **k: tmp2 / "df.csv"),
-        patch.object(pp, "write_round_defect_audit",
+        patch.object(pp, "write_round_defect_triage",
                      lambda *a, **k: {"used": False, "reason": "test"}),
         patch.object(pp, "resolve_round_audit_cmd", lambda *a, **k: ([], "stub")),
         patch.object(pp, "write_round_judge_conflicts",

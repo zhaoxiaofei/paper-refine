@@ -321,7 +321,7 @@ def test_f09_f10_selfcheck_parity():
     (sb2 / "_pipeline_done.json").write_text(json.dumps(
         {"stage": "response", "run_id": "r1_response_repair", "round": 1,
          "status": "complete"}))
-    _ok2, errs2, _w2 = PP.sandbox_selfcheck(sb2, "response_repair",
+    _ok2, errs2, _wsent1 = PP.sandbox_selfcheck(sb2, "response_repair",
                                             "r1_response_repair", 1)
     check("F10 response_repair selfcheck rejects a non-verbatim Comment quotation",
           any("Comment quotation is not verbatim" in e for e in errs2),
@@ -332,7 +332,7 @@ def test_f09_f10_selfcheck_parity():
         "after": "text never written"}])]}
     for d in ("response", "response_prerepair"):
         (sb2 / d / "response_map.json").write_text(json.dumps(rmap_bad))
-    _ok3, errs3, _w3 = PP.sandbox_selfcheck(sb2, "response_repair",
+    _ok3, errs3, _wstruct2 = PP.sandbox_selfcheck(sb2, "response_repair",
                                             "r1_response_repair", 1)
     check("F10 response_repair selfcheck rejects an unsupported change span",
           any("after" in e and "not present" in e or "revised text" in e
@@ -345,7 +345,7 @@ def test_f13_f23_f32_archive_fallback_identity():
     tmp = scratch("fb1224_f13_")
     root = tmp / "r"
     runs = root / "runs"
-    sb = runs / "r1_w1"
+    sb = runs / "r1_wstruct1"
     sb.mkdir(parents=True)
     (sb / "a.txt").write_text("a")
 
@@ -361,11 +361,11 @@ def test_f13_f23_f32_archive_fallback_identity():
             pass
 
     ctx = Ctx()
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1, "status": "failed",
-           "attempts_done": 1, "attempts_log": [], "sandbox": "runs/r1_w1",
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "status": "failed",
+           "attempts_done": 1, "attempts_log": [], "sandbox": "runs/r1_wstruct1",
            "max_turns": 5, "turn_cap_hit": True, "turn_cap_enforced": True,
            "agent_session_id": "old-session"}
-    ctx.state["runs"] = {"r1_w1": rec}
+    ctx.state["runs"] = {"r1_wstruct1": rec}
     entry = PP.record_attempt(ctx, rec, False, ["old error"], ["old warning"])
     entry.update({"started": "2020-01-01T00:00:00Z",
                   "finished": "2020-01-01T00:02:03Z", "duration": 123.4})
@@ -592,7 +592,7 @@ def test_f12_f16_f25_f26_f29_f30_f33_f35_f38():
                                            "token": "0xabcdef123456"}
     PP._retarget_repair_plan = lambda sb, renames: None
     try:
-        ok33, errs33, _w33, _ = PP.postcheck_revision_repair(Ctx33(), rec33)
+        ok33, errs33, _wstruct17, _ = PP.postcheck_revision_repair(Ctx33(), rec33)
     finally:
         for k, v in olds.items():
             setattr(PP, k, v)

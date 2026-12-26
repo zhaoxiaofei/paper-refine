@@ -607,18 +607,18 @@ check("F2 audit: every frozen id is disposed again, and no verdict was invented 
 
 # --- rewrite: the repair completes the report the stage wrote ---------------
 root_w, proc_w, state_w = run_stages(scratch("paper_rep_f_rewrite_"), "fix", stages="rewrite",
-                                     bad="r1_w1")
-report = root_w / "runs" / "r1_w1" / "rewritten" / "REWRITE_REPORT.md"
+                                     bad="r1_wstruct1")
+report = root_w / "runs" / "r1_wstruct1" / "rewritten" / "REWRITE_REPORT.md"
 check("F3 rewrite: a report with the WRONG declared level is completed and the run is done",
-      repaired(state_w, "r1_w1") and report.is_file()
+      repaired(state_w, "r1_wstruct1") and report.is_file()
       and nb.REWRITE_LEVELS[0] in report.read_text(encoding="utf-8").lower(),
       report.read_text(encoding="utf-8")[:120] if report.is_file() else "missing")
 
 # --- rewrite: a report the stage NEVER wrote is not repaired (variant B) -----
 root_wm, proc_wm, state_wm = run_stages(scratch("paper_rep_f_rewrite_missing_"), "fix",
-                                        stages="rewrite", bad="r1_w1",
+                                        stages="rewrite", bad="r1_wstruct1",
                                         env_extra={"PAPER_REPAIR_STUB_BAD_MODE": "missing"})
-rec_wm = state_wm["runs"]["r1_w1"]
+rec_wm = state_wm["runs"]["r1_wstruct1"]
 out_wm = proc_wm.stdout + proc_wm.stderr
 check("F3b rewrite: a DELETED report FAILS the attempt -- no repair manufactures it",
       rec_wm["status"] == "failed" and not rec_wm.get("repairs")

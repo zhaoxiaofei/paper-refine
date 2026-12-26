@@ -13,7 +13,7 @@ document identity). Payload = every file except:
     VISUAL_CHECK.md;
   * the difference-tracking auxiliaries: *.tracking-<token>.<ext> and their
     *.logging-<token>.<ext> fallbacks, where <token> names the baseline the copy
-    was compared against (`original`, a version id such as a1/w2/a3, or a
+    was compared against (`original`, a version id such as a1/wsent1/a3, or a
     published round winner such as winner1);
   * (for the naming evidence only) any name inside a READ-ONLY evidence area --
     raw-data/, human-review-feedback/, llm-review-feedback/: those areas keep
@@ -135,9 +135,9 @@ BOOKKEEPING_NAME_RE = _bookkeeping_name_re()
 # Keep in step with paper_refine_pipeline.TRACKING_AUX_NAME_RE (the two implementations
 # MUST derive the same token for the same package): a difference-tracking
 # auxiliary is "<name>.tracking-<token>.<ext>" or "<name>.logging-<token>.<ext>",
-# where <token> names the baseline (original / a1 / w2 / a3 / winner1 / ...).
+# where <token> names the baseline (original / a1 / wstruct1 / wsent1 / a3 / winner1 / ...).
 # `<ext>` is docx/tex/bib, plus the compiled marked-up PDF of a latexdiff copy.
-AUX_NAME_RE = re.compile(r"\.(?:tracking|logging)-(?:original|winner[0-9]+|[awi][0-9]+)"
+AUX_NAME_RE = re.compile(r"\.(?:tracking|logging)-(?:original|winner[0-9]+|a[0-9]+r?|i[0-9]+|w(?:struct|sent)[0-9]+)"
                          r"\.(?:docx|tex|bib|pdf)$", re.IGNORECASE)
 
 # Keep in step with paper_refine_pipeline.EVIDENCE_DIRNAMES: the READ-ONLY input areas

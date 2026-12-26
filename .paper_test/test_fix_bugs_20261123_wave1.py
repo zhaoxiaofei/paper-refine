@@ -413,8 +413,8 @@ def t_f05():
 
 def t_f06():
     for bad in ("not attempted", "unable to check", "pending"):
-        falsy(pipe._defect_audit_reason_ok(bad), bad)
-    truthy(pipe._defect_audit_reason_ok("base/main.md:12 quotes the sentence"))
+        falsy(pipe._defect_triage_reason_ok(bad), bad)
+    truthy(pipe._defect_triage_reason_ok("base/main.md:12 quotes the sentence"))
 
 
 def t_f07():
@@ -456,7 +456,7 @@ def t_f10(tmp: Path):
     pipe.code_side_evidence = lambda *a, **k: {"format": {"error": "boom"}}
     try:
         ok, errs, _warns, _ = pipe.postcheck_judge(
-            Ctx(), {"id": "r1_judge_w1_j1", "kind": "judge", "round": 1})
+            Ctx(), {"id": "r1_judge_wstruct1_j1", "kind": "judge", "round": 1})
     finally:
         pipe.code_side_evidence = old
     falsy(ok)
@@ -581,21 +581,21 @@ def t_f22(tmp):
     # Behavioural: a newer EMPTY judge sheet must not supersede the older usable
     # one for the same (target, judge index) slot (F112).
     older = {"id": "j_old", "kind": "judge", "round": 1, "status": "done",
-             "target_id": "v1", "judge_index": 1, "label_map": {"a": "w1"},
+             "target_id": "v1", "judge_index": 1, "label_map": {"a": "wstruct1"},
              "scores": {"comparisons": [{"opponent_label": "A", "score": 1,
                                           "basis": "correctness",
                                           "resolved": [], "introduced": []}]}}
     newer = dict(older, id="j_new", scores={"comparisons": []})
     class _Ctx:
         def round_rec(self, r):
-            return {"field": ["v1", "w1"]}
+            return {"field": ["v1", "wstruct1"]}
         def runs(self, kind=None, round_no=None):
             return [older, newer]
     saved = (pipe.round_judges, pipe.judge_selection)
     pipe.round_judges = lambda ctx, r: 1
     pipe.judge_selection = lambda ctx, r: None
     try:
-        opinions = pipe.round_judge_opinions(_Ctx(), 1, field=["v1", "w1"])
+        opinions = pipe.round_judge_opinions(_Ctx(), 1, field=["v1", "wstruct1"])
     finally:
         pipe.round_judges, pipe.judge_selection = saved
     truthy(len(opinions) == 1, f"opinions={opinions!r}")
@@ -915,7 +915,7 @@ def t_r06():
         "unable -- the data are pending release by the consortium; see base/main.md:4"))
     truthy(pipe._is_recorded_reason(
         "the pending correction is documented at base/main.md:12"))
-    truthy(pipe._defect_audit_reason_ok(
+    truthy(pipe._defect_triage_reason_ok(
         "the pending correction is documented at base/main.md:12"))
     data = {"round": 1, "notes": "x",
             "counts": {"confirmed": 0, "dropped": 1, "added": 0},
@@ -931,7 +931,7 @@ def t_r06():
         falsy(pipe._coverage_disposition_ok(bad), bad)
     for bad in ("not attempted", "checked nothing", "unable to check"):
         falsy(pipe._is_recorded_reason(bad), bad)
-        falsy(pipe._defect_audit_reason_ok(bad), bad)
+        falsy(pipe._defect_triage_reason_ok(bad), bad)
     bad_data = {"round": 1, "notes": "x",
                 "counts": {"confirmed": 0, "dropped": 1, "added": 0},
                 "dispositions": [{"id": "F-1", "verdict": "drop",

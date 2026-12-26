@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fix-bugs regressions for the auxiliary-audit backend (2026-12-11).
 
-Run:  python3 .paper_test/test_fix_bugs_20261211_defect_audit_backend.py
+Run:  python3 .paper_test/test_fix_bugs_20261211_defect_triage_backend.py
 
-The LLM defect audit is ON by default.  On 2026-12-11 it resolved the unrelated
+The LLM defect triage is ON by default.  On 2026-12-11 it resolved the unrelated
 `codex-lite` preset, whose CLI was installed but LOGGED OUT: `codex exec` then
 blocked for the whole 14400 s stage budget (twice, on two roots) before the round
 could continue -- and even a logged-in codex could not have answered, because
@@ -18,7 +18,7 @@ This suite pins the fix:
     second, instead of spending the stage budget;
   * the audit announces its backend, row count and timeout before the session
     and keeps printing a heartbeat while it runs;
-  * the codex fallback asks for a writable sandbox, so it can write `audit.json`.
+  * the codex fallback asks for a writable sandbox, so it can write `triage.json`.
 """
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ def stub_auditor() -> str:
         "d=json.load(open('defects.json'));"
         "v=[{'defect_id':x['defect_id'],'label':('FP' if i==0 else 'TP'),"
         "'reason':'the cited text is absent at main.md:4'} for i,x in enumerate(d['defects'])];"
-        "json.dump({'verdicts':v},open('audit.json','w'))"
+        "json.dump({'verdicts':v},open('triage.json','w'))"
     )
 
 
@@ -134,7 +134,7 @@ def main() -> int:
     ctx = make_ctx(scratch("root-"))
     started = time.time()
     with contextlib.redirect_stdout(io.StringIO()) as buf:
-        refused = pd.write_round_defect_audit(
+        refused = pd.write_round_defect_triage(
             ctx, 1, agg=synthetic_agg(),
             agent_cmd=[logged_out, "exec", "-"], timeout=14400)
     elapsed = time.time() - started
@@ -145,13 +145,13 @@ def main() -> int:
           "NOT logged in" in str(refused.get("reason")), refused.get("reason"))
     check("... the 14400 s stage budget is never spent",
           elapsed < 10, f"{elapsed:.1f}s")
-    check("... no audit.json is written",
-          not (ctx.reports_dir / "defect_audit_round1" / "audit.json").exists())
+    check("... no triage.json is written",
+          not (ctx.reports_dir / "defect_triage_round1" / "triage.json").exists())
     check("... and the operator is told which CLI was refused",
-          "[defect-audit]" in text and "NOT logged in" in text, text[-400:])
+          "[defect-triage]" in text and "NOT logged in" in text, text[-400:])
 
     # ---- 3. one run, one harness and model --------------------------------
-    saved = os.environ.pop("PAPER_DEFECT_AUDIT_CMD", None)
+    saved = os.environ.pop("PAPER_DEFECT_TRIAGE_CMD", None)
     try:
         routed = [str(WS / "paper_model_agent.py"), "--harness", "dsh",
                   "--model", "deepseek-flash"]
@@ -161,34 +161,34 @@ def main() -> int:
               pd.same_backend_cmd([sys.executable, "stub_judge.py"]) is None)
         check("a continuation flag is stripped: the audit is a FRESH session",
               pd.same_backend_cmd([*routed, "--session-id", "s1"]) == routed)
-        check("default_defect_audit_cmd prefers the run's own backend",
-              pd.default_defect_audit_cmd(routed) == routed,
-              pd.default_defect_audit_cmd(routed))
-        plain = types.SimpleNamespace(no_defect_audit=False, defect_audit=None,
-                                      defect_audit_cmd=None)
+        check("default_defect_triage_cmd prefers the run's own backend",
+              pd.default_defect_triage_cmd(routed) == routed,
+              pd.default_defect_triage_cmd(routed))
+        plain = types.SimpleNamespace(no_defect_triage=False, defect_triage=None,
+                                      defect_triage_cmd=None)
         check("the round's default source is off",
-              pd.resolve_defect_audit_cmd(plain, routed, False, {})
+              pd.resolve_defect_triage_cmd(plain, routed, False, {})
               == (None, "disabled"),
-              pd.resolve_defect_audit_cmd(plain, routed, False, {}))
+              pd.resolve_defect_triage_cmd(plain, routed, False, {}))
     finally:
         if saved is not None:
-            os.environ["PAPER_DEFECT_AUDIT_CMD"] = saved
+            os.environ["PAPER_DEFECT_TRIAGE_CMD"] = saved
 
     # ---- 4. the audit says what it is doing --------------------------------
     ctx2 = make_ctx(scratch("root2-"))
     with contextlib.redirect_stdout(io.StringIO()) as buf2:
-        ok = pd.write_round_defect_audit(
+        ok = pd.write_round_defect_triage(
             ctx2, 1, agg=synthetic_agg(),
             agent_cmd=[sys.executable, "-c", stub_auditor()], timeout=60)
     said = buf2.getvalue()
     check("the stub audit still succeeds", ok.get("ok") is True, ok.get("reason"))
     check("the backend, the row count and the timeout precede the session",
-          "[defect-audit] round 1:" in said and "defect row(s) ->" in said
+          "[defect-triage] round 1:" in said and "defect row(s) ->" in said
           and "timeout 60s" in said, said[:400])
     stop = threading.Event()
     with contextlib.redirect_stdout(io.StringIO()) as hb:
-        worker = threading.Thread(target=pd._audit_heartbeat,
-                                  args=("[defect-audit] round 1:", stop, 0.05))
+        worker = threading.Thread(target=pd._triage_heartbeat,
+                                  args=("[defect-triage] round 1:", stop, 0.05))
         worker.start()
         time.sleep(0.3)
         stop.set()
@@ -198,7 +198,7 @@ def main() -> int:
 
     # ---- 5. the codex fallback can actually write its answer --------------
     preset = list(pd.AGENT_PRESETS.get("codex-lite") or [])
-    check("the codex fallback asks for a WRITABLE sandbox (it must write audit.json)",
+    check("the codex fallback asks for a WRITABLE sandbox (it must write triage.json)",
           "-s" in preset and preset[preset.index("-s") + 1] == "workspace-write",
           str(preset))
     check("... and still runs at the cheapest reasoning effort",
@@ -215,7 +215,7 @@ def main() -> int:
     if FAILS:
         print(f"FAILED: {len(FAILS)} check(s): {', '.join(FAILS)}")
         return 1
-    print("ALL fix_bugs_20261211_defect_audit_backend REGRESSION CHECKS PASSED")
+    print("ALL fix_bugs_20261211_defect_triage_backend REGRESSION CHECKS PASSED")
     return 0
 
 

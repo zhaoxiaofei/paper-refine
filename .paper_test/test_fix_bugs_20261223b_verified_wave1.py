@@ -146,14 +146,14 @@ def test_f05_judge_view_omission_note_is_per_view():
     seed = pp.judge_view_seed_for(ctx, 1, "orig", 1)
     kh = lambda vs: hashlib.sha256(str(vs).encode("utf-8")).hexdigest()[:12]
     kt = f"1:orig:{kh(seed + '|target')}"
-    kf = f"1:w1:{kh(seed + '|v1')}"
+    kf = f"1:wstruct1:{kh(seed + '|v1')}"
     ctx.state["view_transform_warnings"] = {
         kt: ["reporting.pdf: PDF metadata could not be safely anonymized; omitted from the judge view",
              "submit-supp.docx (judge view f0005.docx): embedded part 'word/media/image1.emf' "
              "could not be made anonymous; it was blanked in the judge view"]}
     ctx.state["view_regenerate_pdfs"] = {
         kf: {"draft.pdf": "draft.pdf: metadata could not be blanked; omitted from the judge view -- the judge regenerates it from the editable source draft.tex"}}
-    note = pp.judge_view_omission_note(ctx, 1, "orig", 1, {"v1": "w1"})
+    note = pp.judge_view_omission_note(ctx, 1, "orig", 1, {"v1": "wstruct1"})
     check("F05 the note names the regenerable source and the no-source file",
           "draft.tex" in note and "reporting.pdf" in note and "NO editable source" in note,
           note[:400])

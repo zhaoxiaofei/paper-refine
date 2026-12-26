@@ -567,15 +567,15 @@ def test_c14_decision_report_census_claim():
                 "iqr": 0.0, "vs_original": 0.0, "vs_base": 0.0,
                 "anti_regression_ok": True, "judges_seen": 1, "judges_expected": 1,
                 "author_placeholders": 0, "own_counts": {}, "received_counts": {}}
-    agg = {"round": 1, "field": ["orig", "w1"], "field_size": 2,
+    agg = {"round": 1, "field": ["orig", "wstruct1"], "field_size": 2,
            "scores_per_version": None,
-           "scores_per_version_by_version": {"orig": 1, "w1": 1},
-           "stats": {"orig": stat(), "w1": stat()},
+           "scores_per_version_by_version": {"orig": 1, "wstruct1": 1},
+           "stats": {"orig": stat(), "wstruct1": stat()},
            "diagnostics": {"sheets_used": 3, "sheets_expected": 4},
            "issue_census": {}, "score_rows": [], "issue_rows": [],
            "dedup_mode": None, "anti_regression_rule": None,
            "base_id": "A1", "base_rep": "orig", "generated": "now"}
-    stored = {"champion": "w1", "pin_path": "pinned/r1_w1", "pin_digest": "d" * 64,
+    stored = {"champion": "wstruct1", "pin_path": "pinned/r1_wstruct1", "pin_digest": "d" * 64,
               "winner_dir": "round1_winner", "plan": {}}
     final = {"round": 1, "stored": stored, "pin": {"digest": "d" * 64}}
     try:
@@ -596,7 +596,7 @@ def test_c15_collect_residuals_malformed_runs():
     print("\n== C15 (F50): collect_residuals ignores non-dict state.runs members ==")
     ctx = SimpleNamespace(
         root=scratch("fb1222_c15_"), cfg={"author_to_complete": "off"},
-        state={"runs": {"r1_w1": {"id": "r1_w1", "kind": "rewrite",
+        state={"runs": {"r1_wstruct1": {"id": "r1_wstruct1", "kind": "rewrite",
                                   "status": "done", "round": 1},
                         "bad": "scalar", "none": None}})
     try:
@@ -672,7 +672,7 @@ def test_c18_prune_state_saved_after_partial_delete():
     print("\n== C18 (F55): prune persists state when target deletion raises midway ==")
     root = scratch("fb1222_c18_")
     runs = []
-    for rid, kind in (("r1_w1", "guided_review"), ("r1_w2", "revise")):
+    for rid, kind in (("r1_wstruct1", "guided_review"), ("r1_wsent1", "revise")):
         sb = root / "runs" / rid
         sb.mkdir(parents=True)
         write(sb / "x.txt", "x")
@@ -725,8 +725,8 @@ def test_c18_prune_state_saved_after_partial_delete():
     finally:
         pp.required_writer_problem = old_req
     check("C18 a deletion exception still persists state",
-          raised and not (root / "runs" / "r1_w1").exists() and ctx.saved >= 1,
-          f"raised={raised} saved={ctx.saved} sb1={(root / 'runs' / 'r1_w1').exists()}")
+          raised and not (root / "runs" / "r1_wstruct1").exists() and ctx.saved >= 1,
+          f"raised={raised} saved={ctx.saved} sb1={(root / 'runs' / 'r1_wstruct1').exists()}")
 
 
 # ------------------------------------------------------------------ C19 (F56)
@@ -788,11 +788,11 @@ def test_c20_informational_commands_no_session():
 def test_c21_selfcheck_state_reader_cap():
     print("\n== C21 (F60): selfcheck reads state with the pipeline registry loader ==")
     root = scratch("fb1222_c21_")
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     sb.mkdir(parents=True)
     state = {"version": pp.STATE_VERSION,
-             "runs": {"r1_w1": {"id": "r1_w1", "round": 1, "status": "done",
-                                "sandbox": "runs/r1_w1"}},
+             "runs": {"r1_wstruct1": {"id": "r1_wstruct1", "round": 1, "status": "done",
+                                "sandbox": "runs/r1_wstruct1"}},
              "pad": "x" * 3000}
     write(root / "state.json", json.dumps(state))
     write(root / "pipeline_config.json", json.dumps({"rounds": 1}))
@@ -802,7 +802,7 @@ def test_c21_selfcheck_state_reader_cap():
         pp.MAX_JSON_BYTES = 1000
         pp.MAX_STATE_BYTES = 100000
         pp.round_consumed_findings = lambda c, r: [{"id": "F-001"}]
-        got = pp._selfcheck_consumed_findings(sb, {"round": 1}, "r1_w1")
+        got = pp._selfcheck_consumed_findings(sb, {"round": 1}, "r1_wstruct1")
     except Exception as e:                                          # noqa: BLE001
         got = [f"{type(e).__name__}: {e}"]
     finally:

@@ -45,7 +45,7 @@ def check(name, cond, detail=""):
         FAILS.append(name)
 
 
-FIELD = ["orig", "r1_a2", "w1"]
+FIELD = ["orig", "r1_a2", "wstruct1"]
 
 
 def row(tier, sev, ev, check_id):
@@ -62,27 +62,27 @@ def comp(label, score, resolved=(), introduced=()):
 # One round-2 field of three versions (base pin r1_a2), one judge session each,
 # with hand-written ledgers exercising every attribution rule:
 #
-#   A (target orig)   vs r1_a2: -2   vs w1:  +2
-#   B (target r1_a2)  vs orig:  +2   vs w1:  +2
-#   C (target w1)     vs orig:  +2   vs r1_a2: 0
+#   A (target orig)   vs r1_a2: -2   vs wstruct1:  +2
+#   B (target r1_a2)  vs orig:  +2   vs wstruct1:  +2
+#   C (target wstruct1)     vs orig:  +2   vs r1_a2: 0
 #
-# so (orig, r1_a2) is a CONSISTENT pair (opposite own signs) and (orig, w1) is a
+# so (orig, r1_a2) is a CONSISTENT pair (opposite own signs) and (orig, wstruct1) is a
 # real direction flip (both sides claim to be better).
 DEFECT_ORIG = row("correctness", "major", "abstract: n = 12 vs shipped table 13", "M4")
 DEFECT_R1 = row("correctness", "minor", "Methods: unit written as uM, table uses uM/mL", "M8")
 FMT_R1 = row("consistency", "minor", "Fig. 2 legend: units differ from panel labels", "M20")
 SHEETS = {
-    "sess_a": {"target": "orig", "label_map": {"v1": "r1_a2", "v2": "w1"}, "comps": [
+    "sess_a": {"target": "orig", "label_map": {"v1": "r1_a2", "v2": "wstruct1"}, "comps": [
         comp("v1", -2, resolved=[FMT_R1], introduced=[DEFECT_ORIG]),
         # the SAME orig defect is repeated in this session's second comparison --
         # it must count once for orig, not once per opponent.
         comp("v2", 2, introduced=[DEFECT_ORIG,
                                   row("formatting", "minor", "the DOI line wraps oddly", "M20")])]},
-    "sess_b": {"target": "r1_a2", "label_map": {"v1": "orig", "v2": "w1"}, "comps": [
+    "sess_b": {"target": "r1_a2", "label_map": {"v1": "orig", "v2": "wstruct1"}, "comps": [
         comp("v1", 2, resolved=[DEFECT_ORIG], introduced=[DEFECT_R1]),
         comp("v2", 2, introduced=[DEFECT_R1,
                                   row("completeness", "critical", "Fig. 3 absent from the PDF", "M3")])]},
-    "sess_c": {"target": "w1", "label_map": {"v1": "orig", "v2": "r1_a2"}, "comps": [
+    "sess_c": {"target": "wstruct1", "label_map": {"v1": "orig", "v2": "r1_a2"}, "comps": [
         comp("v1", 2, resolved=[DEFECT_ORIG],
              introduced=[row("completeness", "minor", "panel C legend missing", "M3")]),
         comp("v2", 0, resolved=[FMT_R1], introduced=[
@@ -127,7 +127,7 @@ def test_census_attribution():
     check("each version's census is normalized by the sessions that could mention it",
           all(c.get("sessions_expected") == 3 for c in census.values()),
           str({v: c.get("sessions_expected") for v, c in census.items()}))
-    orig, r1, w1 = census["orig"], census["r1_a2"], census["w1"]
+    orig, r1, wstruct1 = census["orig"], census["r1_a2"], census["wstruct1"]
     check("orig: the repeated correctness/major row counts twice in its own session",
           orig["tiers"]["correctness"]["severities"]["major"]["own"] == 2
           and orig["tiers"]["correctness"]["severities"]["major"]["peer"] == 2,
@@ -172,9 +172,9 @@ def test_census_attribution():
           and matrix["orig"][12] == orig["tiers"]["correctness"]["severities"]["major"]["peer"]
           and matrix["orig"][13] == orig["tiers"]["correctness"]["severities"]["major"]["own"],
           f"{matrix['orig'][:2]}+{matrix['orig'][12:14]}")
-    check("w1: the same row repeated across one session's comparisons counts twice",
-          w1["total"] == 2 and w1["tiers"]["completeness"]["severities"]["minor"]["own"] == 2
-          and w1["own"] == 2 and w1["peer"] == 0, str(w1))
+    check("wstruct1: the same row repeated across one session's comparisons counts twice",
+          wstruct1["total"] == 2 and wstruct1["tiers"]["completeness"]["severities"]["minor"]["own"] == 2
+          and wstruct1["own"] == 2 and wstruct1["peer"] == 0, str(wstruct1))
     check("the severity totals sum the tiers and the rate divides by the expected sessions",
           orig["severities"]["major"]["total"] == 4
           and orig["severities"]["minor"]["total"] == 1
@@ -184,7 +184,7 @@ def test_census_attribution():
           f"sev={orig['severities']} total={orig['total']} rate={orig['per_session']}")
     check("a malformed ledger row is ignored, never counted",
           np.build_issue_census(
-              [("s", "orig", "w1", {"score": 0, "resolved": [
+              [("s", "orig", "wstruct1", {"score": 0, "resolved": [
                   {"tier": "nonsense", "severity": "major", "evidence": "x"}],
                   "introduced": []})], FIELD)["orig"]["total"] == 0)
     return tmp, ctx, agg
@@ -299,7 +299,7 @@ def test_direction_flips(tmp):
     check("the consistent pair (orig vs r1_a2) is NOT reported as a flip",
           not any(x.startswith("orig vs r1_a2") for x in flips), str(flips))
     check("the pair where both sides claim to be better IS reported",
-          len(flips) == 1 and flips[0].startswith("orig vs w1"), str(flips))
+          len(flips) == 1 and flips[0].startswith("orig vs wstruct1"), str(flips))
     report_gloss = "the two sides' judges disagree about who is better"
     src = source_text(WS / "paper_refine_pipeline.py", encoding="utf-8")
     check("the report's gloss for the list matches the fixed condition",
@@ -320,8 +320,8 @@ def test_member_table_columns(tmp, ctx, agg):
             json.dumps({"findings": [{"id": f"F-{i:03d}", "category": c, "severity": "Major"}
                                      for i, c in enumerate(cats, start=1)]}), encoding="utf-8")
     # A fresh arm the ranking did not admit still has its own marker to report.
-    ctx.state["runs"]["r2_w1"] = {"id": "r2_w1", "kind": "rewrite", "round": 2,
-                                  "status": "done", "sandbox": "runs/r2_w1", "attempts": 1,
+    ctx.state["runs"]["r2_wstruct1"] = {"id": "r2_wstruct1", "kind": "rewrite", "round": 2,
+                                  "status": "done", "sandbox": "runs/r2_wstruct1", "attempts": 1,
                                   "summary": {"writing_remaining": 4, "critical_remaining": 0,
                                               "manual_items": 1}}
     field = [{"id": v} for v in FIELD]
@@ -353,7 +353,7 @@ def test_member_table_columns(tmp, ctx, agg):
           by["r1_a2"]["burden"] == "7" and by["r1_a2"]["writing*"] == "3",
           str(by["r1_a2"]))
     check("an arm the ranking did not admit still reports its own marker count",
-          by["w1"]["writing*"] == "4" and by["w1"]["burden"] != "-", str(by["w1"]))
+          by["wstruct1"]["writing*"] == "4" and by["wstruct1"]["burden"] != "-", str(by["wstruct1"]))
     sel2 = dict(sel, ranking=[r for r in sel["ranking"] if r["id"] != "a1"])
     orig2 = {r[0]: dict(zip(head, r))
              for r in np.round_member_table_rows(ctx, 2, field, agg, sel2, "r1_a2")[1:]}["orig"]
@@ -460,7 +460,7 @@ def test_raw_census_no_dedup(tmp):
 
 def test_census_from_filtered_rows_repeated_row():
     print()
-    print("== the auditedTP census keeps a row repeated across one session's comparisons ==")
+    print("== the triageTP census keeps a row repeated across one session's comparisons ==")
     ev = ("line 42: the treated group showed a higher median than the control "
           "group in every cohort")
     obs = [("sess_1", "orig", "peer_1", comp("v1", 0, introduced=[row(

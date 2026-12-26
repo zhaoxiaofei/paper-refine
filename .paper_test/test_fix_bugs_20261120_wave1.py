@@ -129,57 +129,57 @@ def test_f020_audit_drop_needs_evidence() -> None:
     print("\n== F020: an audit drop needs re-runnable evidence ==")
     prose = {"verdicts": [{"defect_id": "r1-D1", "label": "FP",
                            "reason": "the rule says so"}]}
-    cov = pp._defect_audit_coverage(prose, {"r1-D1"}, {"r1-D1": ("FP", "the rule says so")})
+    cov = pp._defect_triage_coverage(prose, {"r1-D1"}, {"r1-D1": ("FP", "the rule says so")})
     check("F020 a prose-only FP drop leaves the audit incomplete",
-          pp._defect_audit_coverage_incomplete(cov) and cov.get("empty_reasons") == ["r1-D1"],
+          pp._defect_triage_coverage_incomplete(cov) and cov.get("empty_reasons") == ["r1-D1"],
           cov)
     good = {"verdicts": [{"defect_id": "r1-D1", "label": "FP",
                           "reason": "`quoted text` is absent at main.md:12"}]}
-    cov2 = pp._defect_audit_coverage(good, {"r1-D1"},
+    cov2 = pp._defect_triage_coverage(good, {"r1-D1"},
                                      {"r1-D1": ("FP", "`quoted text` is absent at main.md:12")})
     check("F020 an evidence-bearing FP drop is accepted",
-          not pp._defect_audit_coverage_incomplete(cov2), cov2)
+          not pp._defect_triage_coverage_incomplete(cov2), cov2)
     # C026/F036: a bare statistic is not re-runnable evidence; the accepted
     # computation must also name the artifact or the check.
     calc = {"verdicts": [{"defect_id": "r1-D3", "label": "FP",
                           "reason": "raw-data/survival.tsv row 4: the p-value is 0.04, not 0.4"}]}
-    cov_calc = pp._defect_audit_coverage(
+    cov_calc = pp._defect_triage_coverage(
         calc, {"r1-D3"},
         {"r1-D3": ("FP", "raw-data/survival.tsv row 4: the p-value is 0.04, not 0.4")})
     check("F020 a repeatable numeric computation that names its artifact is evidence",
-          not pp._defect_audit_coverage_incomplete(cov_calc), cov_calc)
+          not pp._defect_triage_coverage_incomplete(cov_calc), cov_calc)
     bare = {"verdicts": [{"defect_id": "r1-D7", "label": "FP",
                           "reason": "the p-value is 0.04, not 0.4"}]}
-    cov_bare = pp._defect_audit_coverage(
+    cov_bare = pp._defect_triage_coverage(
         bare, {"r1-D7"}, {"r1-D7": ("FP", "the p-value is 0.04, not 0.4")})
     check("F020 a bare p-value is NOT re-runnable evidence",
-          pp._defect_audit_coverage_incomplete(cov_bare), cov_bare)
+          pp._defect_triage_coverage_incomplete(cov_bare), cov_bare)
     tp = {"verdicts": [{"defect_id": "r1-D2", "label": "TP",
                         "reason": "quoted text present"}]}
-    cov3 = pp._defect_audit_coverage(tp, {"r1-D2"}, {"r1-D2": ("TP", "quoted text present")})
+    cov3 = pp._defect_triage_coverage(tp, {"r1-D2"}, {"r1-D2": ("TP", "quoted text present")})
     check("F020 a TP reason keeps the existing (weaker) bar",
-          not pp._defect_audit_coverage_incomplete(cov3), cov3)
+          not pp._defect_triage_coverage_incomplete(cov3), cov3)
     # A bare `word/word` phrase is ordinary prose, not a re-runnable path: the
     # old "directory path" alternative accepted it, so an FP drop still needed
     # no evidence (F020 follow-up).
     slash_prose = "the code/analysis path is not followed"
-    cov4 = pp._defect_audit_coverage(
+    cov4 = pp._defect_triage_coverage(
         {"verdicts": [{"defect_id": "r1-D4", "label": "FP", "reason": slash_prose}]},
         {"r1-D4"}, {"r1-D4": ("FP", slash_prose)})
     check("F020 a prose word/word phrase is not a directory-path evidence basis",
-          pp._defect_audit_coverage_incomplete(cov4), cov4)
+          pp._defect_triage_coverage_incomplete(cov4), cov4)
     slash_prose2 = "checked Methods/Results and it is fine"
-    cov5 = pp._defect_audit_coverage(
+    cov5 = pp._defect_triage_coverage(
         {"verdicts": [{"defect_id": "r1-D5", "label": "FP", "reason": slash_prose2}]},
         {"r1-D5"}, {"r1-D5": ("FP", slash_prose2)})
     check("F020 'checked Methods/Results' is not evidence",
-          pp._defect_audit_coverage_incomplete(cov5), cov5)
+          pp._defect_triage_coverage_incomplete(cov5), cov5)
     real_path = "raw-data/survival.tsv has no such column"
-    cov6 = pp._defect_audit_coverage(
+    cov6 = pp._defect_triage_coverage(
         {"verdicts": [{"defect_id": "r1-D6", "label": "FP", "reason": real_path}]},
         {"r1-D6"}, {"r1-D6": ("FP", real_path)})
     check("F020 a real evidence file path is still accepted",
-          not pp._defect_audit_coverage_incomplete(cov6), cov6)
+          not pp._defect_triage_coverage_incomplete(cov6), cov6)
 
 
 # ---------------------------------------------------------------- F028
@@ -247,7 +247,7 @@ def test_f035_legacy_dedup_default() -> None:
         ctx2 = FakeCtx(cfg={"dedup_mode": "location"},
                        round_rec=lambda r: {"field": ["a", "b"]},
                        runs=lambda **kw: [])
-        pp.write_round_defect_audit(ctx2, 1, agg=None, agent_cmd=None)
+        pp.write_round_defect_triage(ctx2, 1, agg=None, agent_cmd=None)
         seen_audit = seen.get("dedup_passed")
     finally:
         pp.aggregate_round = real
@@ -259,8 +259,8 @@ def test_f035_legacy_dedup_default() -> None:
     p10 = (ROOT / "paper_pipeline_parts" / "p10_reports.py").read_text("utf-8")
     check("F035 the defect-list re-aggregation no longer passes a dedup mode",
           'dedup=rec.get("dedup_mode")' not in p10, "p10 defect rows")
-    p11 = (ROOT / "paper_pipeline_parts" / "p11_defect_audit.py").read_text("utf-8")
-    check("F035 the defect audit no longer passes a dedup mode",
+    p11 = (ROOT / "paper_pipeline_parts" / "p11_defect_triage.py").read_text("utf-8")
+    check("F035 the defect triage no longer passes a dedup mode",
           'dedup=rec.get("dedup_mode")' not in p11, "p11 audit")
     p12 = (ROOT / "paper_pipeline_parts" / "p12_conflicts_decide.py").read_text("utf-8")
     check("F035 decide no longer passes a dedup mode",

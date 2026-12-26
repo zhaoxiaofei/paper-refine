@@ -546,7 +546,7 @@ def round_judge_opinions(ctx: Ctx, r: int, field=None, coverage: dict = None) ->
         field = rrec.get("field")
     field_ids = {str(v) for v in (field or [])}
     # Mirror aggregate_round's panel: a round with a judge-session selection
-    # (--only r1_judge_w2_j1) judges only those sessions, and a judge index
+    # (--only r1_judge_wsent1_j1) judges only those sessions, and a judge index
     # outside the configured 1..judges range is a stale sheet, not a conflict.
     judges = int(round_judges(ctx, r))
     selection = judge_selection(ctx, r)
@@ -1188,7 +1188,7 @@ def write_round_judge_conflicts(ctx: Ctx, r: int, agg: dict = None, agent_cmd: l
             # The JSON may survive while its sibling .md was deleted (or never
             # written by an interrupted run); callers print the .md path as a
             # produced artifact. Rewrite both from the stored report, as the
-            # defect-audit reuse path does, instead of returning a cache hit
+            # defect-triage reuse path does, instead of returning a cache hit
             # that leaves the printed TODO file absent (F111).
             write_json_atomic(json_path, existing)
             write_text_atomic(ctx.reports_dir / F"round{r}_judge_conflicts.md",
@@ -1284,7 +1284,7 @@ def _agent_backend_problem(cmd, timeout: int = None) -> str:
     `shutil.which` only proves the CLI is INSTALLED.  A logged-out codex is
     installed, and `codex exec` then blocks for the WHOLE stage budget while it
     retries an authentication refresh instead of failing: on 2026-12-11 the LLM
-    defect audit spent its full 14400 s on a `Not logged in` codex (twice, on
+    defect triage spent its full 14400 s on a `Not logged in` codex (twice, on
     two roots) and the round could only continue after the timeout.  That audit
     is ON by default, so an unusable backend has to be refused in the first
     second, not discovered after four hours.

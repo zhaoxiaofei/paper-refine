@@ -353,7 +353,7 @@ def test_r06_per_version_report() -> None:
     check("R06 the label names the per-version map for a selector round",
           pp.scores_per_version_label(
               {"scores_per_version": None,
-               "scores_per_version_by_version": {"w1": 2}})
+               "scores_per_version_by_version": {"wstruct1": 2}})
           == "per-version (see `scores_per_version_by_version`)"
           and pp.scores_per_version_label({"scores_per_version": 4}) == "4")
     check("R06 an empty score record is not claimed as a per-version panel",
@@ -374,15 +374,15 @@ def test_r06_per_version_report() -> None:
                 "anti_regression_ok": True, "judges_seen": 1, "judges_expected": 1,
                 "author_placeholders": 0, "own_counts": {}, "received_counts": {}}
 
-    agg = {"round": 1, "field": ["orig", "w1"], "field_size": 2,
+    agg = {"round": 1, "field": ["orig", "wstruct1"], "field_size": 2,
            "scores_per_version": None,
-           "scores_per_version_by_version": {"orig": 1, "w1": 1},
-           "stats": {"orig": stat(), "w1": stat()},
+           "scores_per_version_by_version": {"orig": 1, "wstruct1": 1},
+           "stats": {"orig": stat(), "wstruct1": stat()},
            "diagnostics": {"sheets_used": 3, "sheets_expected": 4},
            "issue_census": {}, "score_rows": [], "issue_rows": [],
            "dedup_mode": None, "anti_regression_rule": None,
            "base_id": "A1", "base_rep": "orig", "generated": "now"}
-    stored = {"champion": "w1", "pin_path": "pinned/r1_w1", "pin_digest": "d" * 64,
+    stored = {"champion": "wstruct1", "pin_path": "pinned/r1_wstruct1", "pin_digest": "d" * 64,
               "winner_dir": "round1_winner", "plan": {}}
     final = {"round": 1, "stored": stored, "pin": {"digest": "d" * 64}}
     text = pp.build_decision_report(

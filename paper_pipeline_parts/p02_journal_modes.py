@@ -1117,7 +1117,7 @@ ONLY_STAGES = ("rewrite", "guided_review", "cold_start_review",
 # Short spellings for ONE stage each (`merge` is the integration step's name in
 # the round plan). `review` is NOT here: it names the review STEP and lives in
 # ONLY_STAGE_GROUPS below.
-ONLY_ALIASES = {"w": "rewrite", "rewrites": "rewrite",
+ONLY_ALIASES = {"w": "rewrite", "rewrites": "rewrite", "rewrite": "rewrite",
                 # The pre-rename spellings select the renamed stage; the plan
                 # entry and its run id are `review_finding_filtering`.
                 "rff": "review_finding_filtering",
@@ -1462,7 +1462,7 @@ TABLE_CAPTION_START_RE = re.compile(
 #
 # where <token> is `original` (the pre-conformed submission in non-revised/) or
 # the id of the version the copy was compared against -- the round base `a1`,
-# a rewrite `w<k>`, a revision `a<k>`, or `winner<r>` for the published winner
+# a rewrite `wstruct<k>`/`wsent<k>`, a revision `a<k>`, or `winner<r>` for the published winner
 # of round r.
 EDITABLE_DOC_EXTS = (".doc", ".docx", ".tex", ".ltx", ".bib", ".md", ".txt", ".xlsx",
                      ".rtf", ".csv")
@@ -1474,20 +1474,20 @@ TRACKING_EXTS = (".docx", ".tex", ".bib")
 # into a corpus/pin/judge view (see TRACKING_AUX_NAME_RE).
 TRACKING_PDF_EXT = ".pdf"
 # The baseline token of a copy: the pre-conformed original, or the id of the
-# version it was compared against (`a1`, `w2`, `a3`, ... -- the pipeline's own
+# version it was compared against (`a1`, `wsent1`, `a3`, ... -- the pipeline's own
 # version vocabulary) or a published round winner (`winner1`, `winner2`, ...).
 # The token is INFORMATIVE on purpose: "<name>.tracking-a1.docx" says exactly
 # which version the difference was taken against.
 TRACK_TOKEN_ORIGINAL = "original"
-TRACK_TOKEN_RE = re.compile(r"^(?:original|winner[0-9]+|[awi][0-9]+)$", re.IGNORECASE)
+TRACK_TOKEN_RE = re.compile(r"^(?:original|winner[0-9]+|a[0-9]+r?|i[0-9]+|w(?:struct|sent)[0-9]+)$", re.IGNORECASE)
 # The full-file rule: `<anything>.tracking-<token>.<ext>` or
 # `<anything>.logging-<token>.<ext>`. A file matching it is an auxiliary
 # EVERYWHERE in the pipeline (corpus digest, pin, judge view, fingerprint,
 # revision token, recovery backfill), which is what lets the pipeline write the
 # copies next to a document without changing any version's identity.
 TRACKING_AUX_NAME_RE = re.compile(
-    r"\.(?:tracking|logging)-(?:original|winner[0-9]+|[awi][0-9]+)"
-    r"\.(?:docx|tex|bib|pdf)$", re.IGNORECASE)
+    r"\.(?:tracking|logging)-(?:original|winner[0-9]+|a[0-9]+r?|i[0-9]+|"
+    r"w(?:struct|sent)[0-9]+)\.(?:docx|tex|bib|pdf)$", re.IGNORECASE)
 # Trailing version token on a basename stem: the CURRENT content-hash token
 # (`-0x` + 12 lowercase hex characters, 14 characters total) or the LEGACY
 # version tokens (`-b`, `_v2`, "-v10") that older packages carry. The legacy
@@ -1635,19 +1635,30 @@ ORIGINAL_ID = _ranking.ORIGINAL_ID
 #       $paper-revise sessions).
 # The round's POOL is, in this fixed order:
 #   "a1"                       the round's base A1_r        (not an agent run)
-#   "w1" .. "wM"               the M rewritten candidates
+#   "wstruct1", "wsent1", ...  the M rewritten candidates, named by their
+#                              declared LEVEL (wstruct = structural/large,
+#                              wsent = sentence/small) and within-level ordinal
 #   "a2" .. "a{1+N}"           the N reviewed-and-revised candidates
 # and EVERY pool member is then reworked ONCE by an INTEGRATION run that takes
 # that member as its base and ALL the OTHER pool members as donors (this is the
 # stage formerly mis-named "cross-pollination" -- there are no pairwise arms):
 #   "i1" .. "iK"   with K = 1 + M + N, i{k} integrating the k-th pool member,
-#                  so with M=2, N=1:
-#                    i1 = a1 <- (w1, w2, a2)     i3 = w2 <- (a1, w1, a2)
-#                    i2 = w1 <- (a1, w2, a2)     i4 = a2 <- (a1, w1, w2)
+#                  so with one structural and one sentence rewrite and N=1:
+#                    i1 = a1 <- (wstruct1, wsent1, a2)
+#                    i2 = wstruct1 <- (a1, wsent1, a2)
+#                    i3 = wsent1 <- (a1, wstruct1, a2)
+#                    i4 = a2 <- (a1, wstruct1, wsent1)
 # A1_r is the round's incumbent (its row is the field member it deduplicates
 # into) and is not itself a candidate to crown; everything else, the integrated
 # candidates included, competes on the published ranking key.
-FRESH_VID_RE = re.compile(r"^(?:w(\d+)|a(\d+)|i(\d+))$")
+REWRITE_VID_RE = re.compile(r"^(w(?:struct|sent))[1-9]\d*$")
+FRESH_VID_RE = re.compile(r"^(?:w(?:struct|sent)([1-9]\d*)|a(\d+)|i(\d+))$")
+# The pre-repair snapshot of an audited writer's output. It is a judgeable
+# version used only by the separate pre/post repair pair panel; it is NOT a
+# round-plan arm and never joins the main judge field. Examples: wstruct1pre,
+# wsent1pre, i1pre, a1pre.
+AUDIT_PREREPAIR_SUFFIX = "pre"
+PREREPAIR_VID_RE = re.compile(r"^(?:w(?:struct|sent)[1-9]\d*|a\d+|i\d+)" + AUDIT_PREREPAIR_SUFFIX + r"$")
 # The repaired candidate derived from revise arm a{k}: `a2r`, `a3r`, ... It is a
 # CANDIDATE (judged, integratable) but not a pool member: it is produced by the
 # linear chain's repair run from a{k}, never by a new authoring session.
@@ -1659,11 +1670,6 @@ CHAMPION_REPAIRED_ID = "cr"
 CHAMPION_POST_DIR = "champion_postrepair"
 
 
-def rewrite_vid(k) -> str:
-    """Version id of the k-th rewritten candidate of a round ("w1", "w2", ...)."""
-    return f"w{int(k)}"
-
-
 # The LEVEL a rewrite arm works at. A round stages as many large (structural,
 # organization-level) and small (sentence-level) arms as its plan requests; when
 # both are present the pool carries both kinds of difference for the integration
@@ -1672,10 +1678,69 @@ def rewrite_vid(k) -> str:
 REWRITE_LEVELS = ("structural", "sentence")
 
 
+def rewrite_vid(level: str, ordinal: int) -> str:
+    """Version id of a rewrite arm by LEVEL and within-level ordinal.
+
+    Structural (large) arms are `wstruct1`, `wstruct2`, ...; sentence (small)
+    arms are `wsent1`, `wsent2`, .... The id states the arm's level, so a report
+    row is unambiguous without another column.
+    """
+    level = str(level).strip().lower()
+    if level == "structural":
+        tag = "struct"
+    elif level == "sentence":
+        tag = "sent"
+    else:
+        raise ValueError(f"unknown rewrite level {level!r} (expected structural|sentence)")
+    n = int(ordinal)
+    if n < 1:
+        raise ValueError(f"rewrite ordinal must be >= 1, got {n}")
+    return f"w{tag}{n}"
+
+
+def rewrite_ids(small: int, large: int) -> list:
+    """The ordered rewrite version ids for `small` sentence and `large` arms."""
+    levels = rewrite_levels(small, large)
+    counts = {"structural": 0, "sentence": 0}
+    out = []
+    for level in levels:
+        counts[level] += 1
+        out.append(rewrite_vid(level, counts[level]))
+    return out
+
+
+def rewrite_id_level(vid) -> str:
+    """'structural' | 'sentence' for a rewrite version id ('' for any other id)."""
+    m = re.fullmatch(r"w(struct|sent)\d+", str(vid or ""))
+    if not m:
+        return ""
+    return "structural" if m.group(1) == "struct" else "sentence"
+
+
+def audit_prerepair_vid(vid) -> str:
+    """The pre-repair version id derived from a writer version id."""
+    vid = str(vid or "")
+    if not vid or is_audit_prerepair_vid(vid):
+        return vid
+    return vid + AUDIT_PREREPAIR_SUFFIX
+
+
+def is_audit_prerepair_vid(vid) -> bool:
+    return bool(isinstance(vid, str) and PREREPAIR_VID_RE.match(vid))
+
+
+def audit_prerepair_base_vid(vid) -> str:
+    """The writer version a pre-repair version id was derived from ('' if none)."""
+    vid = str(vid or "")
+    if not is_audit_prerepair_vid(vid):
+        return ""
+    return vid[:-len(AUDIT_PREREPAIR_SUFFIX)]
+
+
 def legacy_rewrite_split(m: int) -> tuple:
     """(small, large) for the pre-split `--rewrites M` arrangement.
 
-    The historical arms were structural at w1/w3/... and sentence at w2/w4/...,
+    The historical arms were structural at odd positions (wstruct1, wstruct2, ...) and sentence at even positions (wsent1, wsent2, ...),
     so large = ceil(M/2) and small = floor(M/2). `--rewrites M` uses this split
     exactly, keeping every existing plan and prompt level unchanged.
     """
@@ -1746,19 +1811,22 @@ def integrate_vid(k) -> str:
 
 
 def is_fresh_vid(vid) -> bool:
-    """True for a round-local version id (a1/w*/a>=2/a>=2r/i*/cr), not pins/orig."""
+    """True for a round-local version id (a1/wstruct*/wsent*/a>=2/a>=2r/i*/cr)."""
     return bool(isinstance(vid, str)
                 and (FRESH_VID_RE.match(vid) or REPAIRED_VID_RE.match(vid)
+                     or is_audit_prerepair_vid(vid)
                      or vid == CHAMPION_REPAIRED_ID))
 
 
 def is_integrated_vid(vid) -> bool:
-    return bool(isinstance(vid, str) and vid.startswith("i") and
-                FRESH_VID_RE.match(vid))
+    return bool(isinstance(vid, str) and vid.startswith("i")
+                and FRESH_VID_RE.match(vid))
 
 
 def arm_of_vid(vid) -> str:
     """"rewrite" | "revise" | "integrate" | "base" for a round-local version id."""
+    if is_audit_prerepair_vid(vid):
+        return arm_of_vid(audit_prerepair_base_vid(vid))
     if vid == A1_ID:
         return "base"
     if REPAIRED_VID_RE.match(str(vid)):
@@ -1923,7 +1991,7 @@ def parse_round_masks(values, rounds: int, flag: str) -> list:
     three-digit grouping ("1_000"); a bare `_` between short decimal groups
     keeps the historical list-separator spelling ("1_2" = masks 1 and 2).
     The mask addresses the round's pool in canonical order
-    [a1, w1..wM, a2..a{1+N}]: bit (k-1) selects the integration arm i<k> of the
+    [a1, wstruct1..wstructM/wsent1..wsentM, a2..a{1+N}]: bit (k-1) selects the integration arm i<k> of the
     k-th member (see INTEGRATOR_ALL).
     """
     vals = []
@@ -2138,7 +2206,7 @@ def round_counts(ctx, r: int) -> tuple:
     recorded_n = plan.get("revises") if is_int(plan.get("revises")) else None
     # A concern-scoped major/minor round runs NO rewrite arm. The guard must
     # apply to the RECORDED pair too: the old early return handed a copied or
-    # hand-edited plan's rewrites=2 to round_run_plan, re-creating w1/w2 in a
+    # hand-edited plan's rewrites=2 to round_run_plan, re-creating wstruct1/wsent1 in a
     # mode whose recorded plan must never carry them.
     scoped_no_rewrite = journal_is_scoped(ctx) and not journal_rewrites_allowed(ctx)
     if scoped_no_rewrite and recorded_m is not None:
@@ -2243,7 +2311,7 @@ def auto_champion_vid(ctx, r: int, mode: str = None) -> str:
 
     `revise` promotes the round's single reviewed-and-revised candidate (a2).
     `integrate` promotes that candidate's integration arm: pool order is
-    [a1, w1..wM, a2..a{1+N}], so a2 is pool member M+2 and its arm is i{M+2}.
+    [a1, wstruct1..wstructM/wsent1..wsentM, a2..a{1+N}], so a2 is pool member M+2 and its arm is i{M+2}.
     Both modes need exactly ONE revise arm; with N>1 there is no single
     "review-audit-revised submission version" to crown, and guessing would make
     the winner depend on an undocumented tie-break.
@@ -2267,18 +2335,18 @@ def auto_champion_vid(ctx, r: int, mode: str = None) -> str:
         die(f"--champion-select integrate promotes '{target}', the integration of the revised "
             f"candidate {revise_vid(1)}, but round {r}'s integrator mask "
             f"0x{round_integrators(ctx, r):X} does not plan that arm. Select pool member "
-            f"{m + 2} of [{', '.join(round_pool_ids(m, n))}] (bit index {m + 1}, "
+            f"{m + 2} of [{', '.join(round_pool_ids_for(ctx, r))}] (bit index {m + 1}, "
             f"mask value {1 << (m + 1)}) or use --champion-select revise.")
     return target
 
 
-# --- WHICH JUDGE SESSIONS RUN (`run --only r1_judge_w2_j1`) -----------------
+# --- WHICH JUDGE SESSIONS RUN (`run --only r1_judge_wsent1_j1`) -----------------
 # `--judges` sets HOW MANY judges a version gets; `run --only` can select WHICH
 # of those sessions run in that invocation (a pilot lever: one cheap judge session
 # instead of a panel). No selector = every configured session (the default); the
-# selector is a WHITELIST, e.g. `--only r1_judge_w2_j1,r2_judge_i1_j1`
+# selector is a WHITELIST, e.g. `--only r1_judge_wsent1_j1,r2_judge_i1_j1`
 # (`r<round>[_judge_<version>[_j<index>]]`, also `2:judge_i1_j1` or a roundless
-# `w2_j1`) -- see `OnlySpec` and `validate_only_judge_selectors`, which refuse an
+# `wsent1_j1`) -- see `OnlySpec` and `validate_only_judge_selectors`, which refuse an
 # unknown round, version or judge index before anything starts.
 JUDGES_ENABLED_ALL = "all"
 
@@ -2287,9 +2355,9 @@ def judgeable_ids(ctx, r: int) -> list:
     """The version ids a judge session in round `r` may target, in field order.
 
     The judge field is the pristine original, every EARLIER ROUND's pin (its id is
-    the pinned run id, e.g. `r1_w2` -- in round 2 the base member IS that pin; the
+    the pinned run id, e.g. `r1_wsent1` -- in round 2 the base member IS that pin; the
     fresh `a1` copy of it is always content-identical and dropped by the field's
-    deduplication), the round's pool (a1, w1.., a2..) and the integration arms the
+    deduplication), the round's pool (a1, wstruct1.., a2..) and the integration arms the
     round actually RAN -- its recorded `integrated` list when it has one, else
     the `--integrators` mask's arms -- not just the pool, which is why
     `r2_judge_i1_j1` is a valid selector.
@@ -2307,7 +2375,7 @@ def judgeable_ids(ctx, r: int) -> list:
         except (KeyError, AttributeError):
             _cr = None
         cr_present = isinstance(_cr, dict) and _cr.get("status") == "done"
-    out = ([ORIGINAL_ID] + round_pin_ids(ctx, r) + list(round_pool_ids(m, n))
+    out = ([ORIGINAL_ID] + round_pin_ids(ctx, r) + list(round_pool_ids_for(ctx, r))
            + list(repaired) + list(round_integrated_run_ids(ctx, r, m, n)))
     if cr_present:
         out.append(CHAMPION_REPAIRED_ID)
@@ -2317,9 +2385,9 @@ def judgeable_ids(ctx, r: int) -> list:
 def round_pin_ids(ctx, r: int) -> list:
     """The ids of the pins earlier rounds contributed to round `r`'s field.
 
-    A pin's id is the run id of the version that won its round (`r1_w2`), and the
+    A pin's id is the run id of the version that won its round (`r1_wsent1`), and the
     field's deduplication keeps it as the round's base member: the fresh `a1` copy
-    of that same content is dropped. So `r1_w2` -- not `a1` -- is the version a
+    of that same content is dropped. So `r1_wsent1` -- not `a1` -- is the version a
     round-2 judge session on the base actually targets.
     """
     out = []
@@ -2342,7 +2410,7 @@ def judges_enabled_spec(ctx, r: int) -> str:
     if plan.get("judges_enabled") is not None:
         spec = str(plan["judges_enabled"])
     elif rrec.get("judges_enabled") is not None:
-        # A `run --only r1_judge_w2_j1` invocation records its selection here, so
+        # A `run --only r1_judge_wsent1_j1` invocation records its selection here, so
         # a LATER invocation of the same (still pending) round keeps the smaller
         # panel instead of reading a full-panel gap out of the sheets it finds.
         spec = str(rrec["judges_enabled"])
@@ -2357,17 +2425,17 @@ def judge_item_parts(item: str):
 
     Every spelling the operator or `agents` can produce is accepted:
 
-        r1_judge_w2_j1 / 2:judge_i1_j1   the keyword form (and the oldest spelling)
-        r1_w2_j1 / 2:i1_j1               `agents`-friendly: ROUND_version_index
-        w2_j1 / orig_j2 / a2_j1          no round: every round that has the version
-        w2 / r1_judge_w2                 that version's whole panel
+        r1_judge_wsent1_j1 / 2:judge_i1_j1   the keyword form (and the oldest spelling)
+        r1_wsent1_j1 / 2:i1_j1               `agents`-friendly: ROUND_version_index
+        wsent1_j1 / orig_j2 / a2_j1          no round: every round that has the version
+        wsent1 / r1_judge_wsent1                 that version's whole panel
         j1 / judge_1 / r1_j1 / r1_judge  one judge index, of every version (of a round)
-        r2_r1_w2_j1                      a PIN id as the version: the base of round 2 is
-                                         the pin `r1_w2` (its fresh `a1` copy is
+        r2_r1_wsent1_j1                      a PIN id as the version: the base of round 2 is
+                                         the pin `r1_wsent1` (its fresh `a1` copy is
                                          content-identical and dropped by the field)
 
     A version may itself start with `r<digits>_`, which is why the leading round is
-    read ONCE, from the front (a last-token-wins scan would read `r2_r1_w2_j1` as
+    read ONCE, from the front (a last-token-wins scan would read `r2_r1_wsent1_j1` as
     round 1 and silently drop the selector).
     """
     tok = str(item).strip().lower().replace(" ", "")
@@ -2608,9 +2676,39 @@ def scoped_review_checks(scope: str) -> tuple:
     return FORMATTING_WRITING_CHECKS if scope == "formatting-writing" else ()
 
 
-def round_pool_ids(m: int, n: int) -> list:
-    """The round's pool in canonical order: [a1, w1..wM, a2..a{1+N}]."""
-    return ([A1_ID] + [rewrite_vid(k) for k in range(1, int(m) + 1)]
+def round_rewrite_vids(ctx, r: int) -> list:
+    """The round's rewrite version ids in plan order (level-named)."""
+    small, large = round_rewrite_split(ctx, r)
+    return rewrite_ids(small, large)
+
+
+def round_rewrite_vid(ctx, r: int, k: int) -> str:
+    """The k-th rewrite version id (1-based plan position) of round `r`."""
+    ids = round_rewrite_vids(ctx, r)
+    idx = int(k) - 1
+    if not (0 <= idx < len(ids)):
+        raise ValueError(f"round {int(r)} has no rewrite arm {int(k)} (it has {len(ids)})")
+    return ids[idx]
+
+
+def round_pool_ids_for(ctx, r: int) -> list:
+    """The round's pool with its ACTUAL recorded rewrite split."""
+    m, n = round_counts(ctx, r)
+    small, large = round_rewrite_split(ctx, r)
+    return round_pool_ids(m, n, small, large)
+
+
+def round_pool_ids(m: int, n: int, small: int = None, large: int = None) -> list:
+    """The round's pool in canonical order: [a1, <rewrite ids>, a2..a{1+N}].
+
+    The rewrite ids state their level (`wstruct1`, `wsent1`, ...). When the
+    callers do not pass `small`/`large`, the legacy `--rewrites M` split is
+    used, which is exactly the plan a static caller without a round config has.
+    """
+    if small is None or large is None:
+        small, large = legacy_rewrite_split(m)
+    ids = rewrite_ids(small, large)
+    return ([A1_ID] + ids[:int(m)]
             + [revise_vid(j) for j in range(1, int(n) + 1)])
 
 
@@ -2679,7 +2777,8 @@ def round_integrated_run_ids(ctx, r: int, m: int = None, n: int = None) -> list:
 def round_produced_ids(ctx, r: int) -> list:
     """Every round-local version round `r` produces."""
     m, n = round_counts(ctx, r)
-    return (round_pool_ids(m, n) + round_repaired_ids_run(ctx, r)
+    small, large = round_rewrite_split(ctx, r)
+    return (round_pool_ids(m, n, small, large) + round_repaired_ids_run(ctx, r)
             + round_integrated_run_ids(ctx, r, m, n))
 
 
@@ -2722,7 +2821,8 @@ def round_candidate_ids_run(ctx, r: int) -> list:
     """Every fresh arm of round `r` that can WIN: the pool minus the base, plus
     the repaired and integrated candidates the round actually produced."""
     m, n = round_counts(ctx, r)
-    return (round_pool_ids(m, n)[1:] + round_repaired_ids_run(ctx, r)
+    small, large = round_rewrite_split(ctx, r)
+    return (round_pool_ids(m, n, small, large)[1:] + round_repaired_ids_run(ctx, r)
             + round_integrated_run_ids(ctx, r, m, n))
 
 
@@ -4886,7 +4986,7 @@ def display_kind_rule_text(prof, kind: str, block: dict) -> str:
 # convention across the whole corpus, completes a claim's evidence pointers,
 # makes sibling definitions symmetric, aligns a caption with what is printed,
 # and reorganizes at the scope level. The 2026-09-27 root measured the cost of
-# the review not seeing them: the judges credited the rewrite (w1/w2) with
+# the review not seeing them: the judges credited the rewrite (wstruct1/wsent1) with
 # consistency/completeness rows the frozen review never filed, while the a2 arm
 # had "nothing to fix" and carried them into the field.
 #
@@ -9190,6 +9290,10 @@ REVISED_DIR = "revised"
 REPAIR_POST_DIR = "revised_postrepair"
 REWRITTEN_DIR = "rewritten"          # the rewrite stage's output package
 INTEGRATED_DIR = "integrated"        # the integration stage's output package
+# The pre-repair snapshot of an audited writer's output, published as its own
+# derived version for the separate report-only audit pair panel.
+PREREPAIR_DIR = "prerepair"
+AUDIT_PREREPAIR_KIND = "audit_prerepair"
 CODE_DIR = "code"
 FINDINGS_REL = "guided_review/findings.json"
 FINDINGS_MD_REL = "guided_review/findings.md"

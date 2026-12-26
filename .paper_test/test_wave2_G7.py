@@ -388,7 +388,7 @@ def test_c125_output_guard_never_raises():
     make_docx(base, '<w:p><w:r><w:t>hello</w:t></w:r></w:p>')
     make_docx(rev, '<w:p><w:r><w:t>hello world</w:t></w:r></w:p>')
     res = pp.redline_one_pair("builtin", [], base, rev,
-                              root / "redlines" / "r1_w1" / "out.docx")
+                              root / "redlines" / "r1_wstruct1" / "out.docx")
     check("C125 redline_one_pair returns an attempt log with a dict shape",
           isinstance(res, dict) and res.get("ok") is False
           and res["attempts"][0]["backend"] == "output-guard",
@@ -401,7 +401,7 @@ def test_c125_output_guard_never_raises():
             "cand_rel": "r.docx", "basis": "test",
             "base_digest": sha256(base), "cand_digest": sha256(rev)}
     ctx = type("Ctx", (), {"root": root})()
-    rec = pp.track_one_pair(ctx, 1, "w1", "a1", ".docx", pair, "builtin", None, {},
+    rec = pp.track_one_pair(ctx, 1, "wstruct1", "a1", ".docx", pair, "builtin", None, {},
                             in_package=False)
     check("C125 track_one_pair records the failure instead of propagating it",
           rec.get("ok") is False and "difference tracking failed" in (rec.get("warning") or ""),
@@ -448,9 +448,9 @@ def test_c127_render_set_blocked_path():
         "\\documentclass{article}\\begin{document}hi\\end{document}\n", encoding="utf-8")
     make_docx(pkg / "main.docx", '<w:p><w:r><w:t>hi</w:t></w:r></w:p>')
     (root / "pdfs").mkdir()
-    (root / "pdfs" / "r1_w1").write_text("a file blocking the set dir", encoding="utf-8")
+    (root / "pdfs" / "r1_wstruct1").write_text("a file blocking the set dir", encoding="utf-8")
     ctx = type("Ctx", (), {"root": root})()
-    docs = pp.render_pdf_set(ctx, "r1_w1", [(pkg, "", ())], root / "pdfs" / "r1_w1")
+    docs = pp.render_pdf_set(ctx, "r1_wstruct1", [(pkg, "", ())], root / "pdfs" / "r1_wstruct1")
     docx = [d for d in docs if d.get("kind") == "docx"]
     check("C127 the DOCX attempt is recorded instead of raising",
           len(docx) == 1 and docx[0].get("ok") is False, json.dumps(docs)[:300])

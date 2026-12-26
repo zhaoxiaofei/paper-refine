@@ -97,14 +97,14 @@ def test_symlinked_package_root() -> None:
 
     # The stage postcheck entry point must fail the stage before any of its
     # earlier helpers (hand-off README, format normalization) write through it.
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     sb.mkdir(parents=True)
     stage_out = sb / "rewritten"
     os.symlink(outside, stage_out)
     ctx = pp.Ctx(root)
     ctx.cfg = {"format_fix": "on", "author_to_complete": "readme"}
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1,
-           "sandbox": "runs/r1_w1"}
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
+           "sandbox": "runs/r1_wstruct1"}
     errs, warns = [], []
     pp._format_fix_stage_package(ctx, rec, stage_out, warns, errs)
     check("F01 the stage postcheck REJECTS a symlinked package root",

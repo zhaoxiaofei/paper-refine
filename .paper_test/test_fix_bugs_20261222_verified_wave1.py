@@ -70,7 +70,7 @@ def cli(*args, timeout=120):
 
 
 # ---------------------------------------------------------------- F01
-def test_f01_failed_champion_audit_reason():
+def test_f01_failed_champion_triage_reason():
     print("\n== F01: failed champion audit is not recorded as 'off' ==")
     ctx = SimpleNamespace(cfg={"champion_audit": "on"}, state={"rounds": {}},
                           round_rec=lambda r: {"status": "pending"},
@@ -405,7 +405,7 @@ def test_f45_digest_migration_and_save_order():
     root = tmp / "root"
     write(root / "non-revised" / "main.md", "body\n")
     write(root / "non-revised" / "paper-refine.config.json.bak", "cfg\n")
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     write(sb / "rewritten" / "main.md", "body2\n")
     write(sb / "rewritten" / "paper-refine.config.json.bak", "cfg\n")
     old_digest = pp.manifest_digest(pp.manifest_for_sources(
@@ -426,9 +426,9 @@ def test_f45_digest_migration_and_save_order():
     state = {
         "version": 3,
         "runs": {
-            "r1_w1": {"id": "r1_w1", "kind": "rewrite", "round": 1,
-                      "status": "stale", "sandbox": "runs/r1_w1",
-                      "produces": "w1", "corpus_digest": old_digest,
+            "r1_wstruct1": {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
+                      "status": "stale", "sandbox": "runs/r1_wstruct1",
+                      "produces": "wstruct1", "corpus_digest": old_digest,
                       "content_fingerprint": old_fp,
                       "stale_reason": f"deliverable corpus changed after the run "
                                       f"({new_digest[:12]} != {old_digest[:12]})",
@@ -445,7 +445,7 @@ def test_f45_digest_migration_and_save_order():
     ctx = pp.Ctx(root)
     ctx.load(need_cfg=False, read_only=True)
     stale, blocking = pp.reconcile_inputs(ctx)
-    rec = ctx.state["runs"]["r1_w1"]
+    rec = ctx.state["runs"]["r1_wstruct1"]
     check("F45 a legacy classifier mismatch migrates instead of marking stale",
           stale == [] and blocking == [] and rec["status"] == "done"
           and rec["corpus_digest"] == new_digest
@@ -460,13 +460,13 @@ def test_f45_digest_migration_and_save_order():
           and getattr(ctx, "_corpus_provenance_migrated", False) is True)
     # A genuine content change is still stale.
     write(sb / "rewritten" / "main.md", "changed!\n")
-    rec2 = {"id": "r1_w2", "kind": "rewrite", "round": 1, "status": "done",
-            "sandbox": "runs/r1_w1", "produces": "w2",
+    rec2 = {"id": "r1_wsent1", "kind": "rewrite", "round": 1, "status": "done",
+            "sandbox": "runs/r1_wstruct1", "produces": "wsent1",
             "corpus_digest": new_digest, "inputs_manifest": {}}
-    ctx.state["runs"]["r1_w2"] = rec2
+    ctx.state["runs"]["r1_wsent1"] = rec2
     stale2, blocking2 = pp.reconcile_inputs(ctx)
     check("F45 genuine content drift still marks the run stale",
-          "r1_w2" in stale2 and rec2["status"] == "stale",
+          "r1_wsent1" in stale2 and rec2["status"] == "stale",
           str((stale2, blocking2)))
 
     # A refused invocation (stale conform context) must not persist a stale
@@ -487,11 +487,11 @@ def test_f45_digest_migration_and_save_order():
     if ok_setup:
         st = json.loads((croot / "state.json").read_text())
         # A completed run that the content check would mark stale.
-        sb2 = croot / "runs" / "r1_w1"
+        sb2 = croot / "runs" / "r1_wstruct1"
         write(sb2 / "rewritten" / "submit-manuscript.md", "different bytes\n")
-        st["runs"]["r1_w1"] = {
-            "id": "r1_w1", "kind": "rewrite", "round": 1, "status": "done",
-            "sandbox": "runs/r1_w1", "produces": "w1",
+        st["runs"]["r1_wstruct1"] = {
+            "id": "r1_wstruct1", "kind": "rewrite", "round": 1, "status": "done",
+            "sandbox": "runs/r1_wstruct1", "produces": "wstruct1",
             "corpus_digest": "0" * 64, "inputs_manifest": {}}
         (croot / "state.json").write_text(json.dumps(st))
         # Make the recorded conform context stale.
@@ -505,8 +505,8 @@ def test_f45_digest_migration_and_save_order():
         check("F45 a refused stale-conform command does not persist stale statuses",
               refused_run.returncode == 1
               and "conform stage is stale" in (refused_run.stdout + refused_run.stderr)
-              and after["runs"]["r1_w1"]["status"] == "done"
-              and "stale_reason" not in after["runs"]["r1_w1"],
+              and after["runs"]["r1_wstruct1"]["status"] == "done"
+              and "stale_reason" not in after["runs"]["r1_wstruct1"],
               (refused_run.stdout + refused_run.stderr)[-400:])
     else:
         check("F45 CLI refusal fixture setup succeeded", False,
@@ -567,7 +567,7 @@ def test_r02_legacy_pin_digest_resolution():
     print("\n== R02: legacy pin digest/fingerprint resolution and publishability ==")
     tmp = scratch("fbv_r02_")
     root = tmp / "root"
-    docs = root / "pinned" / "r1_w1" / "documents"
+    docs = root / "pinned" / "r1_wstruct1" / "documents"
     write(docs / "main.md", "body\n")
     write(docs / "paper-refine.config.json.bak", "cfg\n")
     (root / "non-revised").mkdir(parents=True)
@@ -577,7 +577,7 @@ def test_r02_legacy_pin_digest_resolution():
     old_fp = pp.corpus_content_set_fingerprint(
         [(docs, "", ())], bookkeeping_rule_version=1)
     new_fp = pp.corpus_content_set_fingerprint([(docs, "", ())])
-    pin = {"id": "r1_w1", "round": 1, "source_id": "w1", "digest": old_digest,
+    pin = {"id": "r1_wstruct1", "round": 1, "source_id": "wstruct1", "digest": old_digest,
            "content_fingerprint": old_fp, "created": "2026-01-01T00:00:00Z"}
     state = {"version": 3, "pinned": [pin], "runs": {}, "rounds": {"1": {
         "round": 1, "status": "pending"}}, "log": []}
@@ -585,17 +585,17 @@ def test_r02_legacy_pin_digest_resolution():
     ctx = pp.Ctx(root)
     ctx.load(need_cfg=False, read_only=True)
     check("R02 legacy pin digest resolves to the current corpus rule",
-          pp.recorded_version_digest(ctx, 1, "r1_w1") == new_digest,
-          f"{pp.recorded_version_digest(ctx, 1, 'r1_w1')[:12]} != {new_digest[:12]}")
+          pp.recorded_version_digest(ctx, 1, "r1_wstruct1") == new_digest,
+          f"{pp.recorded_version_digest(ctx, 1, 'r1_wstruct1')[:12]} != {new_digest[:12]}")
     check("R02 legacy pin fingerprint resolves to the current corpus rule",
-          pp.recorded_content_fingerprint(ctx, 1, "r1_w1") == new_fp)
+          pp.recorded_content_fingerprint(ctx, 1, "r1_wstruct1") == new_fp)
     check("R02 pinned_integrity still verifies the legacy pinned bytes",
           pp.pinned_integrity(ctx) == [])
     err = io.StringIO()
     published = None
     try:
         with contextlib.redirect_stderr(err):
-            published = pp.publish_winner(ctx, 1, "r1_w1", pin, {"stats": {}})
+            published = pp.publish_winner(ctx, 1, "r1_wstruct1", pin, {"stats": {}})
     except SystemExit:
         published = None
     check("R02 a legacy pin is publishable without a rebuild",
@@ -607,8 +607,8 @@ def test_r02_legacy_pin_digest_resolution():
     sb = root / "runs" / "judge_t1"
     sb.mkdir(parents=True)
     rec = {"id": "judge_t1", "kind": "judge", "round": 1, "status": "done",
-           "sandbox": "runs/judge_t1", "target_id": "r1_w1",
-           "target_digest": pp.recorded_version_digest(ctx, 1, "r1_w1"),
+           "sandbox": "runs/judge_t1", "target_id": "r1_wstruct1",
+           "target_digest": pp.recorded_version_digest(ctx, 1, "r1_wstruct1"),
            "field_digests": [],
            "corpus_rule_version": pp.BOOKKEEPING_RULE_VERSION,
            "inputs_manifest": {}}
@@ -620,7 +620,7 @@ def test_r02_legacy_pin_digest_resolution():
     erred = False
     with contextlib.redirect_stderr(io.StringIO()):
         try:
-            pp.publish_winner(ctx, 1, "r1_w1", pin, {"stats": {}})
+            pp.publish_winner(ctx, 1, "r1_wstruct1", pin, {"stats": {}})
         except SystemExit:
             erred = True
     check("R02 genuine pinned-content drift is still refused", erred)
@@ -716,7 +716,7 @@ def test_f50_receipt_key_safe_open():
               and not (stat.S_IMODE(_st.st_mode) & 0o077))
 
 
-TESTS = (test_f01_failed_champion_audit_reason,
+TESTS = (test_f01_failed_champion_triage_reason,
          test_f02_bookkeeping_own_rows_file_level_bound,
          test_f03_derived_pdf_companion_in_plan,
          test_f04_direction_conflict_vs_margin_asymmetry,

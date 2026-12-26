@@ -130,11 +130,11 @@ def test_r02() -> None:
 
     for label, root, nsattr, delxml in (
             ("single quotes", "a:document", f"xmlns:a='{WORD_NS}'",
-             '<a:del a:author="r1_w1"><a:r><a:delText>DELETED</a:delText></a:r></a:del>'),
+             '<a:del a:author="r1_wstruct1"><a:r><a:delText>DELETED</a:delText></a:r></a:del>'),
             ("spaces around =", "a:document", f'xmlns:a = "{WORD_NS}"',
-             '<a:del a:author="r1_w1"><a:r><a:delText>DELETED</a:delText></a:r></a:del>'),
+             '<a:del a:author="r1_wstruct1"><a:r><a:delText>DELETED</a:delText></a:r></a:del>'),
             ("default namespace", "document", f'xmlns="{WORD_NS}"',
-             '<del author="r1_w1"><r><delText>DELETED</delText></r></del>')):
+             '<del author="r1_wstruct1"><r><delText>DELETED</delText></r></del>')):
         close = "a:document" if root.startswith("a:") else "document"
         body = (f'<?xml version="1.0" encoding="UTF-8"?><{root} {nsattr}>'
                 f'<a:body><a:p>{delxml}<a:r><a:t>Visible</a:t></a:r></a:p></a:body>'
@@ -149,7 +149,7 @@ def test_r02() -> None:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             out = z.read("word/document.xml")
         check(f"R02 the sanitizer strips a revision written with {label}",
-              b"r1_w1" not in out and b"DELETED" not in out, notes)
+              b"r1_wstruct1" not in out and b"DELETED" not in out, notes)
 
 
 def test_r03() -> None:

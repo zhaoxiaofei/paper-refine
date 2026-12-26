@@ -13,10 +13,11 @@ The manuscript is not required to match every source at once. When two sources d
 value, the higher producer wins and, where a session's mandate reaches the change, only a lower
 surface that is editable changes. The producer hierarchy, highest to lowest, is code, then raw data,
 then figures, then tables, then main text, then supplementary text; raw data is a read-only source,
-so the editable surfaces are the levels below it, and a read-only source never changes. Code
-outranks raw data, so a disagreement between them keeps the data byte-identical and brings the
-editable surfaces into agreement with the code; a finding that the code itself is wrong is corrected
-in the code, and the lower surfaces then follow. That is the agreement rule. It is not a second rule
+so the editable manuscript surfaces are the levels below it, and a read-only source never changes.
+Code outranks raw data and its working copy is separately revision content, so a disagreement
+keeps the data byte-identical and brings the editable surfaces into agreement with the code; a
+finding that the code itself is wrong is corrected in the code, and the lower surfaces then follow.
+That is the agreement rule. It is not a second rule
 that the manuscript also match the raw data, and not a licence to edit the data. It governs how a
 change is made when a session's mandate reaches it; it is not an independent obligation to edit a
 conflict outside a session's admitted scope — a concern-scoped reviser records such a conflict as
@@ -39,8 +40,9 @@ decides, it falls back to `generic` (no journal, no venue rules) and says so. A 
 whose `pipeline_config.json` carries NO recorded venue key at all is the one
 backward-compatibility exception: it keeps the pre-venue `nature-biotechnology`
 fallback and records a note; no new root or explicit selection assumes it. The resolved venue, journal and article type are recorded with their source
-(`operator`, `env`, `corpus-config`, `guideline`, `profile-default`, `auto-infer` or
-`generic-fallback`), and an
+(`operator`, `env`, `corpus-config`, `guideline`, `profile-default`, `auto-infer`,
+`generic-fallback`, `shipped-profile-match`, `setup-build`, `pending-build`, `run-build` or
+`unset`), and an
 inference that names an uninstalled profile or an unknown article type is a failed inference,
 never a silent default.
 An article type is measured only against its own limits. A conformance session may use general
@@ -55,10 +57,10 @@ type from the `generic` placeholder vocabulary. Stage 1 (`config-fill` in venue 
 the venue and journal only. Stage 2 resolves the venue profile: a journal that uniquely matches
 a shipped profile is reused rather than rebuilt (unless the operator passes
 `--force-rebuild-profile`), more than one match refuses, and a journal that no installed profile
-covers is authored and installed
-through the audited add-venue flow with `--auto-journal on` (the default), `--auto-journal off`
-leaves the venue at `generic`, and `--no-build-profile` postpones the build instead of guessing
-rules. Stage 3 (`config-fill` in article-type mode) selects the best article type from the FINAL
+covers is authored and installed through the audited add-venue flow. That automatic authoring
+applies to an inferred journal with `--auto-journal on` (the default); `--auto-journal off` leaves
+that inferred journal's venue at `generic`. An explicitly selected journal follows the normal
+add-venue resolution, and `--no-build-profile` postpones the build instead of guessing rules. Stage 3 (`config-fill` in article-type mode) selects the best article type from the FINAL
 profile's real `article_types` using the manuscript excerpt. A separate document-role config-fill
 runs only when roles are not all already specified; it also runs after add-venue, and with
 `--no-build-profile` both post-venue fills run at `run`/`run-decide` after the build. Each fill
@@ -85,12 +87,18 @@ failure messages can name the round.
 ## Rule 5.
 
 **The thing that was scored is the thing that wins.** A candidate's identity is its content digest.
-The champion pin, the next round's base and the published package are that digest's bytes, not a
-later "cleaned up" cousin. Content-identical candidates are one candidate. The candidate digest
-covers the judged corpus: every file the package carries, including the analysis code when the
-corpus carries it and the read-only evidence areas it carries. The published package is that corpus.
-The assembled journal submission is a derived, narrower view; its file set is not a candidate and
-cannot win, and omitting a non-submitted area from it does not change the digest. A panel win requires a judged version.
+The champion pin and the next round's base are that digest's bytes, not a later "cleaned up" cousin.
+Content-identical candidates are one candidate. The candidate digest covers the judged corpus:
+every judged payload file the package carries, including the analysis code when the corpus carries
+it and the read-only evidence areas it carries. Pipeline bookkeeping and instruction files excluded
+by the corpus rule (for example the generated directory manifest, the carried
+`paper-refine.config.json`, and the read-only author guideline) are outside the identity. The
+judged payload of the published corpus is produced by verifying that corpus's pre-increment bytes
+against the pin and then applying the one allowed post-pin generation-counter rename and reference
+repointing; the pre-increment digest remains the judged identity. The assembled journal submission
+is a derived, narrower view; its file set is not a candidate and cannot win, and
+omitting a non-submitted area from it does not change the digest. A panel win requires a judged
+version.
 
 For a competitive round, the exception is the operator's explicit `--champion-select` auto-promotion: a provisional
 hand-off, not a judged win. It may pin the selected bytes as the next round's provisional base and
@@ -112,7 +120,7 @@ severities: critical, major, minor. A newly noticed phenomenon is mapped into th
 becomes a seventh ranked class. Given the panel's own ledger (the score sheets and the defect rows
 they contain), the recorded `--vs-original-rule`, the content digests and which digest is the
 incumbent base, the champion is a pure function of those inputs and of nothing else. Self-reported
-totals, conflict notes and a defect audit may annotate that result; they never replace its inputs.
+totals, conflict notes and a defect triage may annotate that result; they never replace its inputs.
 
 Before the order key applies, a fresh (non-incumbent) arm whose original-only result fails the
 recorded anti-regression rule is ineligible and ranks below every eligible arm; the incumbent is

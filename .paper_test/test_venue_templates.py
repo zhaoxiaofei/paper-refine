@@ -258,8 +258,8 @@ def test_prompt_norm(tmp: Path):
           "VENUE TEMPLATE / STRUCTURE" not in base_review
           and "VENUE TEMPLATE / STRUCTURE" in with_norm
           and with_norm.endswith(block))
-    base_rw = np.rewrite_prompt(Path("/tmp/x"), "r1_w1", 1)
-    with_rw = np.rewrite_prompt(Path("/tmp/x"), "r1_w1", 1, venue_norm=block)
+    base_rw = np.rewrite_prompt(Path("/tmp/x"), "r1_wstruct1", 1)
+    with_rw = np.rewrite_prompt(Path("/tmp/x"), "r1_wstruct1", 1, venue_norm=block)
     check("the rewrite prompt gains the block only when it is passed",
           "VENUE TEMPLATE / STRUCTURE" not in base_rw
           and "VENUE TEMPLATE / STRUCTURE" in with_rw)

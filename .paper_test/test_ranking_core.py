@@ -50,7 +50,7 @@ spec.loader.exec_module(np)
 
 SEVERITIES = ("critical", "major", "minor")
 BASE_REP = "r1_a2"
-CANDIDATES = ["w1", "a2"]
+CANDIDATES = ["wstruct1", "a2"]
 
 
 def stat(median=0.0, mean=None, iqr=0.0, digest="0" * 40, complete=True,
@@ -114,80 +114,80 @@ def test_contract():
 # B. ranking semantics
 # =====================================================================
 def test_semantics():
-    stats = {"w1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
+    stats = {"wstruct1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
     sel = run_rank(stats)
     check("B1 a complete panel ranks the higher median first",
-          sel["champion"] == "w1" and sel["eligible"] == ["w1", "a2", "a1"],
+          sel["champion"] == "wstruct1" and sel["eligible"] == ["wstruct1", "a2", "a1"],
           f"champion={sel['champion']} eligible={sel['eligible']}")
 
     # The median is the leading key: a burden no longer overrides it.
-    cen = {"w1": census_row({("major", "correctness"): 5}), "a2": census_row(),
+    cen = {"wstruct1": census_row({("major", "correctness"): 5}), "a2": census_row(),
            BASE_REP: census_row()}
     sel = run_rank(stats, census=cen)
     check("B2 the median leads the raw defect burden",
-          sel["champion"] == "w1",
+          sel["champion"] == "wstruct1",
           f"champion={sel['champion']} ranking={[r['id'] for r in sel['ranking']]}")
 
-    stats_tie = {"w1": stat(1.0), "a2": stat(1.0), BASE_REP: stat(1.0)}
-    cen = {"w1": census_row({("major", "correctness"): 1}),
+    stats_tie = {"wstruct1": stat(1.0), "a2": stat(1.0), BASE_REP: stat(1.0)}
+    cen = {"wstruct1": census_row({("major", "correctness"): 1}),
            "a2": census_row({("minor", "formatting"): 3}), BASE_REP: census_row()}
     sel = run_rank(stats_tie, base_rep=None, census=cen)
     check("B3 the lower weighted burden wins a median/mean tie",
           sel["champion"] == "a2",
           f"champion={sel['champion']} ranking={[r['id'] for r in sel['ranking']]}")
-    cen = {"w1": census_row({("critical", "correctness"): 1}),
+    cen = {"wstruct1": census_row({("critical", "correctness"): 1}),
            "a2": census_row({("major", "correctness"): 4}), BASE_REP: census_row()}
     sel = run_rank(stats_tie, base_rep=None, census=cen)
     check("B4 one critical beats four majors (epsilon)",
-          sel["champion"] == "w1",
+          sel["champion"] == "wstruct1",
           f"champion={sel['champion']} ranking={[r['id'] for r in sel['ranking']]}")
 
     # Exact full-key tie retains the incumbent; a better burden does not.
-    cen = {"w1": census_row(), "a2": census_row(), BASE_REP: census_row()}
+    cen = {"wstruct1": census_row(), "a2": census_row(), BASE_REP: census_row()}
     sel = run_rank(stats_tie, census=cen)
     check("B5 an exact (median, mean, burden, IQR) tie retains the incumbent base",
           sel["champion"] == "a1" and sel["champion_rep"] == BASE_REP,
           f"champion={sel['champion']} rep={sel['champion_rep']}")
     check("B5 the retention is explained in the trace",
           any("incumbent base is retained" in ln for ln in sel["trace"]), str(sel["trace"]))
-    cen = {"w1": census_row(), "a2": census_row(),
+    cen = {"wstruct1": census_row(), "a2": census_row(),
            BASE_REP: census_row({("major", "correctness"): 1})}
     sel = run_rank(stats_tie, census=cen)
     check("B5 a better burden can retire the incumbent",
           sel["champion"] != "a1", str(sel["champion"]))
 
-    stats = {"w1": stat(1.0, digest="b" * 40), "a2": stat(1.0, digest="a" * 40),
+    stats = {"wstruct1": stat(1.0, digest="b" * 40), "a2": stat(1.0, digest="a" * 40),
              BASE_REP: stat(0.0)}
     sel = run_rank(stats)
     check("B6 the content digest is the final, name-free rung",
           sel["champion"] == "a2",
-          f"champion={sel['champion']} (id order would pick w1)")
+          f"champion={sel['champion']} (id order would pick wstruct1)")
     check("B6 the trace names the provenance-free tie-break",
           any("NAME never decides" in ln for ln in sel["trace"]), str(sel["trace"])[:200])
 
-    stats = {"w1": stat(3.0, complete=False), "a2": stat(1.0), BASE_REP: stat(0.0)}
+    stats = {"wstruct1": stat(3.0, complete=False), "a2": stat(1.0), BASE_REP: stat(0.0)}
     sel = run_rank(stats)
     check("B7 an incomplete panel is ineligible",
-          "w1" not in sel["eligible"] and sel["champion"] == "a2",
+          "wstruct1" not in sel["eligible"] and sel["champion"] == "a2",
           f"eligible={sel['eligible']} champion={sel['champion']}")
-    stats = {"w1": stat(3.0, complete=False), "a2": stat(1.0, complete=False),
+    stats = {"wstruct1": stat(3.0, complete=False), "a2": stat(1.0, complete=False),
              BASE_REP: stat(0.0, complete=False)}
     sel = run_rank(stats)
     check("B8 no eligible row falls back to the round's base",
           sel["champion"] == "a1" and sel["ranking"] == [], str(sel.get("champion")))
     check("B8 the fallback is explained", any("no eligible rows" in ln for ln in sel["trace"]))
 
-    stats = {"w1": stat(3.0, anti=False, vs_orig=-1.0), "a2": stat(1.0),
+    stats = {"wstruct1": stat(3.0, anti=False, vs_orig=-1.0), "a2": stat(1.0),
              BASE_REP: stat(0.0, anti=False, vs_orig=-2.0)}
     sel = run_rank(stats)
     check("B9 a fresh arm that regresses the original is ineligible",
-          "w1" not in sel["eligible"] and sel["champion"] == "a2",
+          "wstruct1" not in sel["eligible"] and sel["champion"] == "a2",
           f"eligible={sel['eligible']}")
     check("B9 the base is exempt from the anti-regression gate",
           sel["eligible"] == ["a2", "a1"], str(sel["eligible"]))
 
-    stats = {"w1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
-    cen = {"w1": census_row({("major", "correctness"): 1}), "a2": census_row(),
+    stats = {"wstruct1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
+    cen = {"wstruct1": census_row({("major", "correctness"): 1}), "a2": census_row(),
            BASE_REP: census_row()}
     before = (copy.deepcopy(stats), copy.deepcopy(cen))
     run_rank(stats, census=cen)
@@ -221,7 +221,7 @@ def test_weighted_burden():
 
 def test_adapter():
     """`select_champion` resolves the structural inputs and delegates the order."""
-    stats = {"w1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
+    stats = {"wstruct1": stat(2.0), "a2": stat(1.0), BASE_REP: stat(0.0)}
     agg = {"stats": stats, "base_rep": BASE_REP, "issue_census": {}}
     calls = {}
     originals = (np.round_candidate_ids_run, np.candidate_tiebreak_inputs,
@@ -235,7 +235,7 @@ def test_adapter():
                          representatives=representatives)
 
     try:
-        np.round_candidate_ids_run = lambda ctx, r: ["w1", "a2"]
+        np.round_candidate_ids_run = lambda ctx, r: ["wstruct1", "a2"]
         np.candidate_tiebreak_inputs = lambda ctx, r, cid: (4, 5, 6)
         np.derive_ranking = spy
         sel = np.select_champion(object(), 2, agg)
@@ -243,12 +243,12 @@ def test_adapter():
         (np.round_candidate_ids_run, np.candidate_tiebreak_inputs,
          np.derive_ranking) = originals
     check("C1 the adapter passes the recorded inputs to the core",
-          calls.get("candidates") == ["w1", "a2"] and calls.get("base_rep") == BASE_REP
+          calls.get("candidates") == ["wstruct1", "a2"] and calls.get("base_rep") == BASE_REP
           and calls.get("round_no") == 2,
           str({k: calls.get(k) for k in ("candidates", "base_rep", "round_no")}))
     check("C1 the adapter does not decide the order itself",
-          sel["champion"] == "w1", sel["champion"])
-    row = next((r for r in sel["ranking"] if r["id"] == "w1"), {})
+          sel["champion"] == "wstruct1", sel["champion"])
+    row = next((r for r in sel["ranking"] if r["id"] == "wstruct1"), {})
     check("C2 the adapter attaches the REPORTED-only tiebreak inputs",
           (row.get("critical_remaining"), row.get("writing_remaining"),
            row.get("manual_steps")) == (4, 5, 6), str(row))
@@ -299,9 +299,9 @@ def test_median_first_order():
     # The median now leads: a version with the higher median wins even when the
     # raw burden favours the other version. The old census-led diagnostic is
     # therefore not raised for that case.
-    stats = {"a2": stat(median=2.0), "w1": stat(median=0.0)}
-    census = {"a2": census_row({("minor", "writing"): 1}), "w1": census_row()}
-    sel = run_rank(stats, ["a2", "w1"], base_rep=None, census=census)
+    stats = {"a2": stat(median=2.0), "wstruct1": stat(median=0.0)}
+    census = {"a2": census_row({("minor", "writing"): 1}), "wstruct1": census_row()}
+    sel = run_rank(stats, ["a2", "wstruct1"], base_rep=None, census=census)
     check("a higher median leads even when the burden favours the other row",
           sel["champion"] == "a2" and sel.get("census_overrides_panel") is None,
           f"{sel.get('champion')} {sel.get('census_overrides_panel')}")
@@ -314,9 +314,9 @@ def test_ranking_disagreement_warning():
     # key. When the census puts one version first and the panel median puts the
     # other first, the disagreement is a SEVERE WARNING, never a fatal error and
     # never a ranking input.
-    stats = {"a2": stat(median=2.0), "w1": stat(median=0.0)}
-    census = {"a2": census_row({("minor", "writing"): 1}), "w1": census_row()}
-    sel = run_rank(stats, ["a2", "w1"], base_rep="a2", census=census)
+    stats = {"a2": stat(median=2.0), "wstruct1": stat(median=0.0)}
+    census = {"a2": census_row({("minor", "writing"): 1}), "wstruct1": census_row()}
+    sel = run_rank(stats, ["a2", "wstruct1"], base_rep="a2", census=census)
     warns = sel.get("ranking_warnings") or []
     check("a burden-vs-median disagreement is a SEVERE WARNING, not a failure",
           len(warns) >= 1
@@ -326,8 +326,8 @@ def test_ranking_disagreement_warning():
     check("the warning carries both orders and the first differing position",
           all(w.get("orders") and isinstance(w.get("first_difference"), int)
               for w in warns), str(warns))
-    same = run_rank(stats, ["a2", "w1"], base_rep="a2",
-                    census={"a2": census_row(), "w1": census_row()})
+    same = run_rank(stats, ["a2", "wstruct1"], base_rep="a2",
+                    census={"a2": census_row(), "wstruct1": census_row()})
     check("no warning when every single-dimension order agrees",
           not (same.get("ranking_warnings") or []), str(same.get("ranking_warnings")))
     one = run_rank({"a2": stat()}, ["a2"], base_rep="a2",

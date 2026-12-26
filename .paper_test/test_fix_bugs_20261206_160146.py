@@ -310,17 +310,17 @@ def test_f10_repair_verify_shape() -> None:
 def test_f11_redline_manifest_shapes() -> None:
     print("== F11: malformed stored redline rows ==")
     man = {"generated": "x", "tool": "auto", "notes": [],
-           "versions": [{"round": 1, "version": "w1",
+           "versions": [{"round": 1, "version": "wstruct1",
                          "comparisons": [None, {"ok": True}], "skipped": [None]}]}
     try:
         text = pp.redline_readme(man)
-        check("redline_readme survives", "w1" in text)
+        check("redline_readme survives", "wstruct1" in text)
     except (AttributeError, KeyError, TypeError) as e:
         check("redline_readme survives", False, f"{type(e).__name__}: {e}")
     man2 = {"generated": "x", "tool": "auto", "notes": [],
-            "versions": [{"round": 1, "version": "w1", "comparisons": [{"ok": True}]}]}
+            "versions": [{"round": 1, "version": "wstruct1", "comparisons": [{"ok": True}]}]}
     try:
-        check("missing skipped key tolerated", "w1" in pp.redline_readme(man2))
+        check("missing skipped key tolerated", "wstruct1" in pp.redline_readme(man2))
     except KeyError as e:
         check("missing skipped key tolerated", False, str(e))
 
@@ -352,7 +352,7 @@ def test_f13_tracking_scalar_members() -> None:
         (root / "tracking" / "manifest.json").write_text(json.dumps({
             "generated": "x", "pipeline_root": str(root), "tool": "auto",
             "token_scheme": "x", "notes": [],
-            "versions": [{"round": 1, "version": "w1",
+            "versions": [{"round": 1, "version": "wstruct1",
                           "comparisons": [{"ok": True}], "skipped": "oops"}]}))
 
         class Ctx:
@@ -378,10 +378,10 @@ def test_f13_tracking_scalar_members() -> None:
                 pass
 
         Ctx.root = root
-        out = pp.run_difference_tracking(Ctx(), rounds=[1], versions=["w1"],
+        out = pp.run_difference_tracking(Ctx(), rounds=[1], versions=["wstruct1"],
                                          tool="auto", quiet=True)
         check("the scalar skipped member is normalized",
-              any(v.get("version") == "w1" and isinstance(v.get("skipped"), list)
+              any(v.get("version") == "wstruct1" and isinstance(v.get("skipped"), list)
                   for v in out.get("versions", [])))
     except (TypeError, AttributeError) as e:
         check("the scalar skipped member is normalized", False,

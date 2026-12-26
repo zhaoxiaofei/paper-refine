@@ -73,7 +73,7 @@ def test_ledger_table_selection():
         "|---|---|---|---|\n"
         "| integrated/ | 29 | - | 68 |\n"
         "| others/a1/ | 38 | 7 | 127 |\n"
-        "| others/w2/ | 30 | 7 | 119 |\n\n"
+        "| others/wsent1/ | 30 | 7 | 119 |\n\n"
         "## 1. The ledger\n\n"
         "| id | donor | location | size (small = wording/sentence, large = section) | "
         "donor says | self says | verdict (port / keep-self / synthesize / ignore-cosmetic) | "
@@ -82,11 +82,11 @@ def test_ledger_table_selection():
         "|---|---|---|---|---|---|---|---|---|---|---|---|\n"
         "| L-001 | a1 | cover letter p5 | small | the donor's sentence | the base's sentence | "
         "keep-self | rejected | base wins | none | `integrated/work/diffs/L-001.md` | none |\n"
-        "| L-002 | w2 | main text headings | large | a different tree | the base tree | "
+        "| L-002 | wsent1 | main text headings | large | a different tree | the base tree | "
         "keep-self | rejected | no M20 row attaches to it | none | "
         "`integrated/work/diffs/L-001.md` | none |\n",
         encoding="utf-8")
-    rep = nb.integration_ledger_report(out, ["a1", "w2"], True)
+    rep = nb.integration_ledger_report(out, ["a1", "wsent1"], True)
     check("the 3-row orientation table is NOT read as the ledger",
           rep["rows"] == 2, f"rows={rep['rows']}")
     check("every ledger row's artifact is found",
@@ -168,7 +168,7 @@ def test_repair_guard_ignores_bytecode():
 def test_integrate_prompt_reads_the_corpora():
     print()
     print("== the integration prompt: read every donor in full, decide on the material ==")
-    p = nb.integrate_prompt(Path("/tmp/paper_sb"), "r1_i3", 1, "w2", ["a1", "w1", "a2"],
+    p = nb.integrate_prompt(Path("/tmp/paper_sb"), "r1_i3", 1, "wsent1", ["a1", "wstruct1", "a2"],
                             caption_limit=0, zotero="edit")
     flat = " ".join(p.split())
     check("no unresolved placeholder is left in the prompt",

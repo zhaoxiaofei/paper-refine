@@ -11,7 +11,7 @@ panel (`reports/raw_scores.csv`: 294 directed scores, -3..+3 used, +-4 never):
      (before: n > expected was reported as "PANEL INCOMPLETE" and the round
      silently fell back to the base);
   B. tie-breaks -- a perfect statistical tie must not be decided by the arm's
-     NAME (a2 < i1 < w1 silently favoured the revise arm on every tie);
+     NAME (a2 < i1 < wstruct1 silently favoured the revise arm on every tie);
   C. the graded basis (judge contract v2) -- a score must be checkable:
      basis tier + ledger items, with the arithmetic rules enforced and legacy
      sheets tolerated-but-counted instead of silently mixed in;
@@ -47,8 +47,8 @@ def check(name, cond, detail=""):
         FAILS.append(name)
 
 
-FIELD = ["orig", "r1_a2", "w1", "a2", "i1", "i2", "i3"]
-DIGESTS = {"orig": "d_orig", "r1_a2": "d_pin", "w1": "a_w1", "a2": "z_a2",
+FIELD = ["orig", "r1_a2", "wstruct1", "a2", "i1", "i2", "i3"]
+DIGESTS = {"orig": "d_orig", "r1_a2": "d_pin", "wstruct1": "a_wstruct1", "a2": "z_a2",
            "i1": "m_i1", "i2": "m_i2", "i3": "m_i3"}
 
 
@@ -67,7 +67,7 @@ def make_ctx(tmp: Path, judges=1, digests=None, summaries=None):
     ctx.state["runs"]["r2_a1"] = {"id": "r2_a1", "kind": "a1", "round": 2,
                                   "sandbox": "runs/r2_a1", "status": "done",
                                   "corpus_digest": dig["r1_a2"], "attempts": 1, "summary": None}
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         rid = np.rid_for_fresh(2, vid)
         summ = {"critical_remaining": 0, "manual_items": 0}
         summ.update((summaries or {}).get(vid) or {})
@@ -127,7 +127,7 @@ def full_panel(ctx, matrix, judges=1):
 def tie_matrix():
     """Every challenger beats the base (+1 both ways); nothing else differs."""
     m = {}
-    for x in ("w1", "a2", "i1", "i2", "i3"):
+    for x in ("wstruct1", "a2", "i1", "i2", "i3"):
         m[(x, "r1_a2")] = 1
         m[("r1_a2", x)] = -1
     return m
@@ -153,18 +153,18 @@ check("A1 the superseded sheet is reported",
 sel = np.select_champion(ctx, 2, agg)
 check("A1 the round is decidable (the champion is not the no-progress fallback)",
       sel["champion"] != "a1"
-      and {"w1", "a2", "i1", "i2", "i3"} <= set(sel["eligible"]),
+      and {"wstruct1", "a2", "i1", "i2", "i3"} <= set(sel["eligible"]),
       f"champion={sel['champion']} eligible={sel['eligible']}")
 shutil.rmtree(tmp, ignore_errors=True)
 
 tmp = Path(tempfile.mkdtemp(prefix="paper_grade_a2_"))
 ctx = make_ctx(tmp, judges=1)
 full_panel(ctx, tie_matrix())
-add_judge(ctx, "w1", 2, {o: 0 for o in FIELD if o != "w1"})       # stale --judges=2 ghost
+add_judge(ctx, "wstruct1", 2, {o: 0 for o in FIELD if o != "wstruct1"})       # stale --judges=2 ghost
 agg = np.aggregate_round(ctx, 2, FIELD)
 check("A2 a judge index outside the configured range is ignored, not counted",
       all(agg["stats"][v]["complete"] for v in FIELD)
-      and "w1" in ((agg["diagnostics"].get("out_of_range_sheets") or [""])[0] or ""),
+      and "wstruct1" in ((agg["diagnostics"].get("out_of_range_sheets") or [""])[0] or ""),
       f"out_of_range={agg['diagnostics'].get('out_of_range_sheets')}")
 shutil.rmtree(tmp, ignore_errors=True)
 
@@ -176,13 +176,13 @@ ctx = make_ctx(tmp)
 full_panel(ctx, tie_matrix())
 agg = np.aggregate_round(ctx, 2, FIELD)
 tied = {v: (agg["stats"][v]["median"], agg["stats"][v]["mean"], agg["stats"][v]["iqr"])
-        for v in ("w1", "a2", "i1", "i2", "i3")}
+        for v in ("wstruct1", "a2", "i1", "i2", "i3")}
 check("B1 the fixture really is an exact five-way tie",
       len(set(tied.values())) == 1,
       str(tied))
 sel = np.select_champion(ctx, 2, agg)
 check("B1 an exact tie is decided by the CONTENT DIGEST, not by the arm's name",
-      sel["champion"] == "w1",
+      sel["champion"] == "wstruct1",
       f"champion={sel['champion']} (id order would pick a2) "
       f"ranking={[r['id'] for r in sel['ranking']]}")
 check("B1 the trace documents the provenance-free tie-break",
@@ -196,23 +196,23 @@ shutil.rmtree(tmp, ignore_errors=True)
 # =====================================================================
 tmp = Path(tempfile.mkdtemp(prefix="paper_grade_b2_"))
 # Self-reported counts are given absurd values on purpose: they must NOT rank.
-ctx = make_ctx(tmp, summaries={"w1": {"writing_remaining": 99, "critical_remaining": 99},
+ctx = make_ctx(tmp, summaries={"wstruct1": {"writing_remaining": 99, "critical_remaining": 99},
                                "a2": {"writing_remaining": 0, "critical_remaining": 0}})
 full_panel(ctx, tie_matrix())
 agg_b2 = np.aggregate_round(ctx, 2, FIELD)
 sel_b2 = np.select_champion(ctx, 2, agg_b2)
 check("B2 self-reported counts no longer decide an exact statistical tie",
-      sel_b2["champion"] == "w1",
+      sel_b2["champion"] == "wstruct1",
       f"champion={sel_b2['champion']} "
       f"ranking={[(r['id'], r['writing_remaining'], r['critical_remaining']) for r in sel_b2['ranking']]}")
 
-# Give w1 ONE extra defect pair inside a net-zero comparison of its own session:
-# an introduced formatting/minor row (attributed to w1) plus a resolved one
+# Give wstruct1 ONE extra defect pair inside a net-zero comparison of its own session:
+# an introduced formatting/minor row (attributed to wstruct1) plus a resolved one
 # (attributed to the opponent). Every SCORE is unchanged, so this isolates the
-# census tie-break: w1 now carries one more minor defect than the other tied
+# census tie-break: wstruct1 now carries one more minor defect than the other tied
 # challengers and must lose the tie despite the smallest digest.
-rid_w1 = np.rid_judge(2, np.judge_target_token(2, "w1"), 1)
-comps = ctx.state["runs"][rid_w1]["scores"]["comparisons"]
+rid_wstruct1 = np.rid_judge(2, np.judge_target_token(2, "wstruct1"), 1)
+comps = ctx.state["runs"][rid_wstruct1]["scores"]["comparisons"]
 comps[0]["resolved"] = [{"tier": "formatting", "severity": "minor",
                          "evidence": "fixture: a defect the opponent carries"}]
 comps[0]["introduced"] = [{"tier": "formatting", "severity": "minor",
@@ -282,7 +282,7 @@ CONTRACT = getattr(np, "JUDGE_CONTRACT_VERSION", 2)
 basis_problems = getattr(np, "judge_basis_problems",
                          lambda c, w, strict: ([], []))
 rec2 = {"id": "r2_judge_tX_j1", "round": 2, "target_id": "a2", "judge_index": 1,
-        "label_map": {"v1": "orig", "v2": "w1"}, "contract": CONTRACT}
+        "label_map": {"v1": "orig", "v2": "wstruct1"}, "contract": CONTRACT}
 rec_legacy = {k: v for k, v in rec2.items() if k != "contract"}
 FULL = [{"opponent_label": "v1", "score": 1, "reason": "target is better",
          "basis": "consistency",
@@ -389,7 +389,7 @@ check("D1 panel calibration is reported (histogram, basis counts, sheet counts)"
 tmp1b = Path(tempfile.mkdtemp(prefix="paper_grade_d1b_"))
 ctx1b = make_ctx(tmp1b)
 full_panel(ctx1b, tie_matrix())
-_rec1b = ctx1b.state["runs"][np.rid_judge(2, np.judge_target_token(2, "w1"), 1)]
+_rec1b = ctx1b.state["runs"][np.rid_judge(2, np.judge_target_token(2, "wstruct1"), 1)]
 for _k in ("basis", "resolved", "introduced"):
     _rec1b["scores"]["comparisons"][0].pop(_k, None)     # basis only on the LAST one
 pq1b = np.aggregate_round(ctx1b, 2, FIELD)["diagnostics"]["panel_quality"]
@@ -401,7 +401,7 @@ check("D1b a basis only on the LAST comparison is not a calibrated sheet",
 tmp1c = Path(tempfile.mkdtemp(prefix="paper_grade_d1c_"))
 ctx1c = make_ctx(tmp1c)
 full_panel(ctx1c, tie_matrix())
-_rec1c = ctx1c.state["runs"][np.rid_judge(2, np.judge_target_token(2, "w1"), 1)]
+_rec1c = ctx1c.state["runs"][np.rid_judge(2, np.judge_target_token(2, "wstruct1"), 1)]
 _rec1c["scores"]["comparisons"][0].update(
     {"score": 1, "basis": "consistency", "resolved": [], "introduced": []})
 pq1c = np.aggregate_round(ctx1c, 2, FIELD)["diagnostics"]["panel_quality"]
@@ -481,9 +481,9 @@ for label, ok in checks:
     check(f"D5 {label}", ok)
 
 stage_prompts = {
-    "rewrite": np.rewrite_prompt(Path("/tmp/x"), "r1_w1", 1),
+    "rewrite": np.rewrite_prompt(Path("/tmp/x"), "r1_wstruct1", 1),
     "revise": np.revise_prompt(Path("/tmp/x"), "r1_a2_revise", 1),
-    "integrate": np.integrate_prompt(Path("/tmp/x"), "r1_i1", 1, "a1", ["w1"]),
+    "integrate": np.integrate_prompt(Path("/tmp/x"), "r1_i1", 1, "a1", ["wstruct1"]),
     "review": np.review_prompt(Path("/tmp/x"), "r1_guided_review", 1),
 }
 for name in ("rewrite", "revise", "integrate"):
@@ -830,15 +830,15 @@ rev_sb = root_ctx / "runs" / "r1_guided_review"
     {"id": "F-001", "check": "M4", "category": 0, "severity": "Critical"},
     {"id": "F-002", "check": "M8", "category": 2, "severity": "Minor"}]}),
     encoding="utf-8")
-rew_sb = root_ctx / "runs" / "r1_w1"
+rew_sb = root_ctx / "runs" / "r1_wstruct1"
 rew_sb.mkdir(parents=True)
 ctx_tb.state = {"runs": {
     "r1_guided_review": {"id": "r1_guided_review", "kind": "guided_review", "round": 1, "status": "done",
                   "sandbox": "runs/r1_guided_review"},
-    "r1_w1": {"id": "r1_w1", "kind": "rewrite", "round": 1,
-              "sandbox": "runs/r1_w1"}},
+    "r1_wstruct1": {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
+              "sandbox": "runs/r1_wstruct1"}},
     "rounds": {"1": {}}, "pinned": [], "log": []}
-rec_tb = {"id": "r1_w1", "kind": "rewrite", "round": 1, "sandbox": "runs/r1_w1"}
+rec_tb = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "sandbox": "runs/r1_wstruct1"}
 check("F7 the round's frozen review is found for an arm without a guided_review/ copy",
       np.critical_findings_input(ctx_tb, rec_tb) == 1
       and np.writing_findings_input(ctx_tb, rec_tb) == 1)
@@ -851,7 +851,7 @@ check("F7 a zero claim is cross-checked for a rewrite arm too",
 
 # F8: the README matches the code's three auditor defaults (2026-10-06): the
 # review auditor stage is on, the LLM cross-judge conflict pass is OFF, and the
-# diagnostic LLM defect audit is on with a real agent backend.  The README must
+# diagnostic LLM defect triage is on with a real agent backend.  The README must
 # state each one.
 readme_text = (WS / "README.md").read_text(encoding="utf-8")
 readme_flat = " ".join(readme_text.split())
@@ -859,7 +859,7 @@ check("F8 the README states the auditor default the code records",
       np.DEFAULT_AUDIT == "on"
       and "The stage is **on by default**" in readme_text
       and "The LLM conflict auditor is OFF by default" in readme_flat
-      and "The audit is OFF by default: enable it explicitly" in readme_flat,
+      and "The triage is OFF by default: enable it explicitly" in readme_flat,
       F"DEFAULT_AUDIT={np.DEFAULT_AUDIT}")
 
 print()

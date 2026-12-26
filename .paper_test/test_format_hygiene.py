@@ -373,7 +373,7 @@ def test_policy_and_prompts():
     review = np.review_prompt(sb, "r1_guided_review", 1, venue=fr)
     revise = np.revise_prompt(sb, "r1_a2", 1, venue=fr)
     integrate = np.integrate_prompt(sb, "r1_i1", 1, "a1", ["a2"], venue=fr)
-    rewrite = np.rewrite_prompt(sb, "r1_w1", 1, venue=fr)
+    rewrite = np.rewrite_prompt(sb, "r1_wstruct1", 1, venue=fr)
     judge = np.judge_prompt(sb, "r1_judge_t_j1", 1, "tok", 1, 2, ["v1"], venue=fr)
     audit = np.audit_prompt(sb, "r1_audit", 1)
     for name, text in (("review", review), ("revise", revise),

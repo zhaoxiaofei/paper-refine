@@ -131,7 +131,7 @@ def deliverable_audit_gaps(ctx) -> list:
     return gaps
 
 
-def _audit_reason_ok(text, min_words: int = 4) -> bool:
+def _triage_reason_ok(text, min_words: int = 4) -> bool:
     t = re.sub(r"\s+", " ", str(text or "")).strip()
     if len(re.findall(r"\S+", t)) < int(min_words):
         return False
@@ -491,7 +491,7 @@ def _defect_basis_ok(basis) -> bool:
         pass
     if _WEAK_DEFECT_BASIS_RE.match(text):
         return False
-    if _defect_audit_reason_ok(text):
+    if _defect_triage_reason_ok(text):
         return True
     return bool(re.search(r"[\w.-]+/[\w./-]+|:\d+\b|`[^`\n]+`|"
                           r"[\"'][^\"'\n]{3,}[\"']", text))
@@ -767,7 +767,7 @@ def concern_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
             errs.append(f"concern {cid}: verdict {verdict!r} must be one of "
                         f"{', '.join(CONCERN_AUDIT_VERDICTS)}")
             continue
-        if not _audit_reason_ok(row.get("reason")):
+        if not _triage_reason_ok(row.get("reason")):
             errs.append(f"concern {cid}: `reason` is empty/filler; name the evidence checked")
         if not _defect_basis_ok(row.get("evidence")):
             errs.append(f"concern {cid}: `evidence` is empty or a rubber stamp; name a "
@@ -1119,7 +1119,7 @@ def concern_repair_ledger_problems(sb: Path, audit, original_rows, repaired_rows
         if action not in REPAIR_ACTIONS:
             errs.append(f"repair row {cid!r}: action {action!r} must be one of "
                         f"{', '.join(REPAIR_ACTIONS)}")
-        if not _audit_reason_ok(row.get("reason")):
+        if not _triage_reason_ok(row.get("reason")):
             errs.append(f"repair row {cid!r}: `reason` is empty/filler; name the evidence "
                         f"you re-checked")
         if not str(row.get("evidence") or "").strip():
@@ -1872,7 +1872,7 @@ def response_audit_artifact_problems(audit, concern_ids, sb: Path) -> list:
         if verdict not in ("confirmed", "defective"):
             errs.append(f"response {cid}: verdict {verdict!r} must be confirmed/defective")
             continue
-        if not _audit_reason_ok(row.get("reason")):
+        if not _triage_reason_ok(row.get("reason")):
             errs.append(f"response {cid}: `reason` is empty/filler")
         if not _defect_basis_ok(row.get("evidence")):
             errs.append(f"response {cid}: `evidence` is empty or a rubber stamp; name a "
@@ -2139,7 +2139,7 @@ def response_repair_ledger_problems(sb: Path, audit, ledger_ids) -> list:
         if action not in ("kept", "corrected", "no-change"):
             errs.append(f"response repair row {cid!r}: action {action!r} must be "
                         f"kept/corrected/no-change")
-        if not _audit_reason_ok(row.get("reason")):
+        if not _triage_reason_ok(row.get("reason")):
             errs.append(f"response repair row {cid!r}: `reason` is empty/filler")
         if not str(row.get("evidence") or "").strip():
             errs.append(f"response repair row {cid!r}: `evidence` is empty")

@@ -98,7 +98,7 @@ def run_root(root: Path, *extra, retries: str = "2"):
     return cli("run", "--root", str(root), "--agent-cmd", FAIL_AGENT,
                "--retries", retries, "--retry-backoff", "0",
                "--no-redline", "--no-track",
-               "--no-defect-audit", "--no-conflict-agent", "--jobs", "1", *extra)
+               "--no-defect-triage", "--no-conflict-agent", "--jobs", "1", *extra)
 
 
 def state(root: Path) -> dict:
@@ -289,7 +289,7 @@ def test_tolerated_trial_is_used_end_to_end() -> None:
     proc = cli("run", "--root", str(root), "--agent-cmd",
                json.dumps([sys.executable, str(stub)]),
                "--retries", "1", "--retry-backoff", "0", "--no-redline",
-               "--no-track", "--no-defect-audit", "--no-conflict-agent", "--jobs", "1")
+               "--no-track", "--no-defect-triage", "--no-conflict-agent", "--jobs", "1")
     check("end-to-end tolerated run exits 0", proc.returncode == 0,
           f"rc={proc.returncode}\n{proc.stdout[-2000:]}")
     check("the exhausted stages print TOLERATED_FAIL",

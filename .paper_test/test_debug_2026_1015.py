@@ -329,18 +329,18 @@ def test_attempt_history_transcript():
     ctx = nb.Ctx(root)
     ctx.state = {"version": nb.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [],
                  "attempts": {}}
-    ctx.state["runs"] = {"r1_w1": {
-        "id": "r1_w1", "kind": "rewrite", "round": 1, "status": "done",
+    ctx.state["runs"] = {"r1_wstruct1": {
+        "id": "r1_wstruct1", "kind": "rewrite", "round": 1, "status": "done",
         "attempts_log": [{
             "attempt": 1, "ok": False, "duration": 1.0, "errors": ["boom"],
-            "agent_log": "runs/r1_w1/logs/agent.log",
+            "agent_log": "runs/r1_wstruct1/logs/agent.log",
             "artifacts_lost": True}]}}
     ctx.cfg = {"rounds": 1, "judges": 1}
     lines = nb.attempt_history_lines(ctx)
     joined = "\n".join(lines)
     check("P6 no one-character transcript", "transcript: r\n" not in joined + "\n", joined[-200:])
     check("P6 the path is printed in full",
-          "transcript: runs/r1_w1/logs/agent.log" in joined, joined[-200:])
+          "transcript: runs/r1_wstruct1/logs/agent.log" in joined, joined[-200:])
 
 
 # ---------------------------------------------------------------------------

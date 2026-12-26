@@ -381,7 +381,7 @@ def integration_ledger_report(out: Path, donors: list, expect_both_levels: bool)
         # only tested "starts with port/synth" and counted any size token, so
         # `delete`/`maybe` passed as a non-edit (bypassing the port gate) and
         # `huge` collapsed the size-class requirement. A cell that starts with a
-        # documented token is that token (the prompt shows `port (from w2)`);
+        # documented token is that token (the prompt shows `port (from wsent1)`);
         # anything else is unclassified and reported, never silently kept.
         if not size:
             # A row can be neither small nor large without failing: the empty

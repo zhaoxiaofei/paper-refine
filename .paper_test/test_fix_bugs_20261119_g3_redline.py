@@ -18,7 +18,7 @@ One check per confirmed defect on the redline / difference-tracking surface:
     followed by a real cell separator, which splits the README row.
   * F019 -- `tracking_readme` interpolated a skipped comparison's `reason` raw,
     so a newline in a tool error injected extra Markdown lines.
-  * F034 -- `redline --version w99` (a syntactically valid but never
+  * F034 -- `redline --version wstruct50` (a syntactically valid but never
     materialized version) wrote a manifest, printed "0 failed" and exited 0.
 
 The suite is hermetic: DOCX fixtures are built with stdlib zipfile, and the one
@@ -270,7 +270,7 @@ def test_f019_skipped_reason_escaped():
     print("== F019: a newline in a skipped reason stays on the same bullet ==")
     manifest = {
         "generated": "2026-11-19T00:00:00Z", "tool": "auto",
-        "versions": [{"round": 1, "version": "w1", "comparisons": [], "skipped": [
+        "versions": [{"round": 1, "version": "wstruct1", "comparisons": [], "skipped": [
             {"baseline": "original", "base_rel": "main.docx",
              "reason": "latexdiff failed: boom\n- INJECTED BULLET: NOT a result"}]}],
         "notes": [],
@@ -282,7 +282,7 @@ def test_f019_skipped_reason_escaped():
     check("F019 the reason does not create a new Markdown line",
           "- INJECTED BULLET: NOT a result" not in lines, str(section))
     check("F019 the whole reason stays on the skip's own bullet",
-          any(ln.startswith("- r1 w1:") and "INJECTED BULLET" in ln for ln in section),
+          any(ln.startswith("- r1 wstruct1:") and "INJECTED BULLET" in ln for ln in section),
           str(section))
     piped = nb._md_cell("a|b")
     check("F019 a pipe in the reason cannot split a rendered bullet",
@@ -295,7 +295,7 @@ def test_f019_skipped_reason_escaped():
 # ---------------------------------------------------------------------------
 def test_f034_unmaterialized_version_fails():
     print()
-    print("== F034: `redline --version w99` on a root without w99 exits non-zero ==")
+    print("== F034: `redline --version wstruct50` on a root without wstruct50 exits non-zero ==")
     tmp = scratch("g3_f034_")
     src, root = tmp / "src", tmp / "root"
     src.mkdir()
@@ -318,7 +318,7 @@ def test_f034_unmaterialized_version_fails():
              "--root", str(root)], capture_output=True, text=True, timeout=300)
         proc = subprocess.run(
             [sys.executable, str(WS / "paper_refine_pipeline.py"), "redline",
-             "--root", str(root), "--version", "w99"],
+             "--root", str(root), "--version", "wstruct50"],
             capture_output=True, text=True, timeout=300)
         output = proc.stdout + proc.stderr
         if proc.returncode == 2 and "STALE sibling module" in output:
@@ -328,7 +328,7 @@ def test_f034_unmaterialized_version_fails():
           proc is not None and proc.returncode != 0,
           f"rc={getattr(proc, 'returncode', None)} out={output[-300:]}")
     check("F034 the report names the version that was never materialized",
-          "w99" in output and "materialized" in output, output[-400:])
+          "wstruct50" in output and "materialized" in output, output[-400:])
 
 
 if __name__ == "__main__":

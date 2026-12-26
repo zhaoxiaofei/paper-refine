@@ -185,7 +185,7 @@ def test_prompts_and_policy():
     revise = np.revise_prompt(sb, "r1_a2_revise", 1)
     check("the revise prompt carries the improvement-row contract",
           "IMPROVEMENT ROWS" in revise and "I-xxx" in revise)
-    integrate = np.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1", "a2"])
+    integrate = np.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1", "a2"])
     check("the integrate difference ledger no longer forbids sentence-level ports",
           "do not only port" not in integrate.split("INTEGRATION DIFFERENCE LEDGER")[-1][:600])
     tmp = Path(tempfile.mkdtemp(prefix="paper_v3_pol_"))
@@ -223,27 +223,27 @@ def test_field_wide_ranking_and_reported_margin():
     ctx.state["runs"]["r2_a1"] = {"id": "r2_a1", "kind": "a1", "round": 2,
                                   "sandbox": "runs/r2_a1", "status": "done",
                                   "corpus_digest": "d_pin", "attempts": 1}
-    for vid in ("w1", "i1"):
+    for vid in ("wstruct1", "i1"):
         ctx.state["runs"][np.rid_for_fresh(2, vid)] = {
             "id": np.rid_for_fresh(2, vid),
-            "kind": "rewrite" if vid == "w1" else "integrate", "round": 2,
+            "kind": "rewrite" if vid == "wstruct1" else "integrate", "round": 2,
             "sandbox": f"runs/{np.rid_for_fresh(2, vid)}", "status": "done",
             "corpus_digest": f"d_{vid}", "attempts": 1,
             "summary": {"critical_remaining": 0, "writing_remaining": 0, "manual_items": 0}}
     (tmp / "reports").mkdir(parents=True, exist_ok=True)
-    field = ["orig", "r1_a2", "w1", "i1"]
+    field = ["orig", "r1_a2", "wstruct1", "i1"]
     stats = {}
     base = {"id": "r1_a2", "n": 6, "expected_n": 6, "complete": True, "median": 1.0,
             "mean": 1.0, "iqr": 1.0, "vs_original": 1.0, "vs_original_complete": True,
             "anti_regression_ok": None, "vs_base": None, "vs_base_vals": [], "is_base": True,
             "digest": "d_pin"}
-    # w1: the best FIELD-WIDE statistics, but it LOSES the pair against the incumbent.
-    w1 = dict(base, id="w1", median=3.0, mean=3.0, vs_original=3.0, vs_base=-2.0,
-              vs_base_vals=[-2, -2], is_base=False, digest="d_w1", anti_regression_ok=True)
+    # wstruct1: the best FIELD-WIDE statistics, but it LOSES the pair against the incumbent.
+    wstruct1 = dict(base, id="wstruct1", median=3.0, mean=3.0, vs_original=3.0, vs_base=-2.0,
+              vs_base_vals=[-2, -2], is_base=False, digest="d_wstruct1", anti_regression_ok=True)
     # i1: weaker field-wide statistics, but it WINS the pair against the incumbent.
     i1 = dict(base, id="i1", median=2.0, mean=2.0, vs_original=2.0, vs_base=2.0,
               vs_base_vals=[2, 2], is_base=False, digest="d_i1", anti_regression_ok=True)
-    for rowd in (base, w1, i1):
+    for rowd in (base, wstruct1, i1):
         stats[rowd["id"]] = rowd
     agg = {"stats": stats, "base_rep": "r1_a2", "field": field, "field_size": len(field),
            "scores_per_version": 6, "diagnostics": {}}
@@ -251,15 +251,15 @@ def test_field_wide_ranking_and_reported_margin():
     # Operator policy (2026-09-21): vs_base carries only 2*judges directed scores,
     # so ONE outlier session flips its sign statistic. The field-wide list decides.
     check("the better field-wide median wins even though it lost the incumbent pair",
-          sel["champion"] == "w1",
+          sel["champion"] == "wstruct1",
           f"champion={sel['champion']} rep={sel['champion_rep']}")
-    # Flip the pair: w1 now wins it and i1 loses it. The champion must NOT move --
+    # Flip the pair: wstruct1 now wins it and i1 loses it. The champion must NOT move --
     # the pair is reported, the field-wide list decides.
-    stats["w1"].update({"vs_base": 2.0, "vs_base_vals": [2, 2]})
+    stats["wstruct1"].update({"vs_base": 2.0, "vs_base_vals": [2, 2]})
     stats["i1"].update({"vs_base": -2.0, "vs_base_vals": [-2, -2]})
     sel2 = np.select_champion(ctx, 2, agg)
     check("flipping the incumbent pair does not change the champion (it is not a ranking key)",
-          sel2["champion"] == "w1", f"champion={sel2['champion']}")
+          sel2["champion"] == "wstruct1", f"champion={sel2['champion']}")
     check("the trace documents the field-wide median-first key and the reported-only margin",
           any("ranking key: median desc -> mean desc -> raw severity burden" in ln
               and "IQR -> digest" in ln for ln in sel2["trace"])

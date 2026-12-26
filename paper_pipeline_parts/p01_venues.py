@@ -5545,7 +5545,7 @@ AGENT_PRESETS = {
     # The cross-judge conflict audit is a small, bounded task: this preset is
     # the same CLI at the cheapest reasoning effort, for an operator who asks
     # for it by name. It is NOT the backend of any audit the pipeline SCHEDULES
-    # any more (2026-12-11): the LLM defect audit runs on the run's own harness
+    # any more (2026-12-11): the LLM defect triage runs on the run's own harness
     # and model (`same_backend_cmd`), so one run never depends on a second CLI's
     # login. The legacy `default_conflict_agent_cmd()` helper still returns it.
     "codex-lite": ["codex", "exec", "-s", "workspace-write",

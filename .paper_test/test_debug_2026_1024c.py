@@ -478,7 +478,7 @@ def test_winner_tracking_key():
     ctx.pristine.mkdir()
     ctx.reports_dir = d / "reports"
     ctx.reports_dir.mkdir()
-    ctx.round_get = lambda r: {"champion": "w1", "winner_dir": "round1_winner"}
+    ctx.round_get = lambda r: {"champion": "wstruct1", "winner_dir": "round1_winner"}
     ctx.rounds_count = lambda: 1
     ctx.cfg = {}
     ctx.run = lambda rid: None
@@ -502,7 +502,7 @@ def test_winner_tracking_key():
         pp._close_tracking_entry = lambda *a, **k: None
         pp.tracking_entry_is_fresh = lambda *a, **k: False
         pp.tracking_readme = lambda *a, **k: "test readme"
-        pp.run_difference_tracking(ctx, rounds=[1], versions=["w1"])
+        pp.run_difference_tracking(ctx, rounds=[1], versions=["wstruct1"])
     finally:
         pp._track_one_entry = old_track
         pp.compile_tracking_pdfs = old_compile
@@ -511,7 +511,7 @@ def test_winner_tracking_key():
         pp.tracking_readme = old_readme
     vids = captured.get("vids") or []
     check("the winner is tracked under the champion's version id",
-          vids and vids[-1] == "w1", str(vids))
+          vids and vids[-1] == "wstruct1", str(vids))
 
 
 # ---------------------------------------------------------------------------

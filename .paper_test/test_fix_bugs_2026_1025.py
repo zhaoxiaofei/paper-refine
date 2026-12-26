@@ -145,8 +145,8 @@ def test_pipeline_text():
     check("a version id containing j<digits> is not split",
           pp.judge_item_parts("proj2") == (None, "proj2", None),
           str(pp.judge_item_parts("proj2")))
-    check("the documented w2_j1 split still works",
-          pp.judge_item_parts("w2_j1") == (None, "w2", 1))
+    check("the documented wsent1_j1 split still works",
+          pp.judge_item_parts("wsent1_j1") == (None, "wsent1", 1))
     check("numeric probe values compare exactly",
           pp._cold_start_value_equal("0.912", "0.9120") is True
           and pp._cold_start_value_equal("0.912", "0.9121") is False)

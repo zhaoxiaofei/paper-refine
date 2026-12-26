@@ -70,9 +70,11 @@ reference, and the two profiles must resolve a conflict to the same instruction.
 
 ## Rule 13.
 
-**Every stage is a complete session by itself, every stage retries under the same contract (three
-attempts by default, two retries, each handed the previous attempt's failure except the blinded
-judge), and the stages relate only by a recorded DAG.** A STAGE is one RUN of one role: the guided
+**Every stage is a complete session by itself, every stage retries under the same contract
+(content failures default to at most three attempts/two retries; harness/transport failures to
+seven attempts/six retries; a deterministic credential refusal is not retried; each retry is
+handed the previous failure except the blinded judge), and the stages relate only by a recorded
+DAG.** A STAGE is one RUN of one role: the guided
 review (a split review's A and B are two), the cold-start review, the review audit, each revise arm
 with its revision audit, bounded repair and verification (`repair_verify`), each judge, each
 integration and rewrite arm, and the journal-mode sessions. Two stages may exercise one role; each
@@ -87,9 +89,11 @@ still has its own sandbox, attempts and postcheck.
   complete (an empty repair plan ends the chain; the repair and verification are skipped, not
   missing), and a configuration that removes required coverage records a named gap. A conditional stage
   with no applicable input (such as repair after an empty plan) can be skipped normally.
-* **One retry contract for every stage.** Default `--retries 2` = at most three attempts per stage
-  per invocation (two retries), exponential backoff, budget per invocation (`stage_attempts` keeps
-  the lifetime history). Preserve failed trials in `runs/<id>_try<N>_failed/` on rebuild.
+* **One retry contract for every stage.** Content failures default to `--retries 2` = at most
+  three attempts per stage per invocation (two retries); harness/transport failures use the
+  separate budget below, so a mixed sequence can consume both budgets. Exponential backoff,
+  budget per invocation (`stage_attempts` keeps the lifetime history). Preserve failed trials in
+  `runs/<id>_try<N>_failed/` on rebuild.
   An exhausted optional chain step settles as skipped. An optional step whose required upstream
   FAILED stays blocked, not skipped: the upstream is still retryable, and only a skipped upstream
   forecloses its product. An exhausted required stage leaves the
@@ -121,8 +125,10 @@ still has its own sandbox, attempts and postcheck.
   three fields, `--infer-documents` / `PAPER_INFER_DOCUMENTS`). Each fill has its own independent
   audit/repair gate, and with `--no-build-profile` the two post-venue fills run at
   `run`/`run-decide` after the profile build. A single-type profile needs no LLM article-type
-  choice; a failed or invalid inference is never a silent default. Each inference session uses
-  the stage timeout and ends as soon as its complete answer file is on disk.
+  choice when there was no successful venue inference or no inference command; otherwise the
+  article-type fill runs, and a failed or invalid inference is never a silent default. Each
+  inference session uses the stage timeout and ends as soon as its complete answer file is on
+  disk.
 * **Every retry carries the previous attempt's failure.** A retry is a fresh sandbox re-materialized
   from the recorded inputs. Its prompt includes a budgeted failure summary in a
   `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` block and, when the sandbox write succeeds, the full record in

@@ -75,7 +75,7 @@ def test_pr003_paged_sidecar_uses_readme_paths():
     print()
     print("== PR-003: paged integration rules use the policy's hand-off path ==")
     sb = scratch("pr003_")
-    pp.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1"], author_to_complete="readme",
+    pp.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1"], author_to_complete="readme",
                         execution_profile="medium")
     sidecar = (sb / pp.PROFILE_RULES_REL).read_text(encoding="utf-8")
     check("PR-003 the paged sidecar carries no integrated/MANUAL_STEPS.md",
@@ -514,12 +514,12 @@ def test_pr110_plain_citation():
 
 
 # ---------------------------------------------------------------------------
-# PR-117 -- the defect audit's final instruction allows UNVERIFIED
+# PR-117 -- the defect triage's final instruction allows UNVERIFIED
 # ---------------------------------------------------------------------------
 def test_pr117_unverified_label():
     print()
     print("== PR-117: the final audit instruction matches the three-label schema ==")
-    prompt = pp._defect_audit_prompt(1, 3)
+    prompt = pp._defect_triage_prompt(1, 3)
     check("PR-117 the final instruction names UNVERIFIED",
           'label "TP", "FP" or "UNVERIFIED"' in prompt,
           prompt[-400:])

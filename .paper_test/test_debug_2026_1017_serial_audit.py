@@ -406,8 +406,8 @@ def test_declared_submission_set() -> None:
 
 
 def _champion_fixture(root: Path):
-    field = ["orig", "r1_a2", "w1", "a2", "i1", "i2", "i3"]
-    digests = {"orig": "d_orig", "r1_a2": "d_pin", "w1": "a_w1",
+    field = ["orig", "r1_a2", "wstruct1", "a2", "i1", "i2", "i3"]
+    digests = {"orig": "d_orig", "r1_a2": "d_pin", "wstruct1": "a_wstruct1",
                "a2": "z_a2", "i1": "m_i1", "i2": "m_i2", "i3": "m_i3"}
     ctx = pp.Ctx(root)
     ctx.cfg = {
@@ -426,7 +426,7 @@ def _champion_fixture(root: Path):
         "status": "done", "corpus_digest": digests["r1_a2"],
         "attempts": 1, "summary": None,
     }
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         rid = pp.rid_for_fresh(2, vid)
         ctx.state["runs"][rid] = {
             "id": rid,

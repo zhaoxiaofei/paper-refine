@@ -76,7 +76,7 @@ for mode, letter, title in MODES:
         field = d.node("field", "Candidate field + prior champions")
         d.edge(pool, integrate, "whole pool", True); d.edge(pool, field); d.edge(integrate, field, dashed=True)
         judges = d.node("judges", "Independent judge sessions", "read")
-        diagnostics = d.node("diagnostics", "Panel conflict / defect auditors\noptional diagnostics", "read")
+        diagnostics = d.node("diagnostics", "Panel conflict / defect triagers\noptional diagnostics", "read")
         accepted = d.node("selection", "Code selection + pin\nrepeat round if scheduled")
         d.edge(field, judges); d.edge(judges, accepted); d.edge(judges, diagnostics, dashed=True)
         d.edge(field, accepted, "auto-promotion option\nprovisional; no panel", True)

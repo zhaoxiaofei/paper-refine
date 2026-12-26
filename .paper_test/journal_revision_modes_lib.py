@@ -164,7 +164,7 @@ def test_response_postcheck_verifies_its_input_manifest():
     check("J11 input_mismatches names the rewritten target/",
           any("target/ was modified" in e for e in nb.input_mismatches(ctx, rec)),
           str(nb.input_mismatches(ctx, rec)))
-    ok2, errs2, _w2, _x2 = nb.postcheck_response(ctx, rec)
+    ok2, errs2, _wsent1, _x2 = nb.postcheck_response(ctx, rec)
     check("J11 the tampered response attempt fails", not ok2 and errs2, str(errs2)[:200])
 
 
@@ -329,7 +329,7 @@ def test_review_split_keeps_journal_stages_fresh():
     resp = done("r1_response", ["concerns"])
     done("r1_guided_review", ["base"])
     done("r1_guided_review_b", ["review"])
-    done("r1_w1", ["base"])
+    done("r1_wstruct1", ["base"])
     (resp / "concerns" / "a.txt").write_text("content", encoding="utf-8")
     ctx.save_state()
     # Drift ONLY the feedback's base: its own freshness check compares it with
@@ -575,7 +575,7 @@ def test_j3_narrative():
           str(files))
     check("J3 the submission still excludes raw-data",
           not any(f.startswith("raw-data/") for f in files))
-    wsb = root / "runs" / "r1_w1"
+    wsb = root / "runs" / "r1_wstruct1"
     prompt = (wsb / "PROMPT.md").read_text(encoding="utf-8")
     check("J3 the rewrite prompt carries the concern block",
           "the rewrite answers the concerns" in prompt

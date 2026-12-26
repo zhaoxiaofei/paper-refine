@@ -183,13 +183,13 @@ def main() -> int:
     check("F184 a total-only row has no measured burden",
           pp.champion_sort_key(row)[2] == (1, 0), str(pp.champion_sort_key(row)))
     stats = {
-        "w1": {"n": 6, "complete": True, "vs_original_complete": True,
-               "anti_regression_ok": True, "digest": "w1", "median": 2.0,
+        "wstruct1": {"n": 6, "complete": True, "vs_original_complete": True,
+               "anti_regression_ok": True, "digest": "wstruct1", "median": 2.0,
                "mean": 2.0, "iqr": 0.0, "vs_original": 2.0, "vs_base": 2.0},
         "r1": {"n": 0, "complete": False, "digest": "r1", "median": 2.0,
                "mean": 2.0, "iqr": 0.0},
     }
-    got = pp.derive_ranking(stats, ["w1"], "r1", {}, 1)
+    got = pp.derive_ranking(stats, ["wstruct1"], "r1", {}, 1)
     check("F185 the incumbent is retained when its panel is incomplete",
           got["champion"] == pp.A1_ID, str(got)[:300])
 
@@ -277,7 +277,7 @@ def main() -> int:
     check("F179 colliding JSON keys are refused", raised)
     check("F189 an anonymous scores sheet is not adopted",
           pp._signal_names_this_run({}, {"id": "r1", "kind": "judge",
-                                         "target_id": "w1"}, pp.SCORES_FILE) is False)
+                                         "target_id": "wstruct1"}, pp.SCORES_FILE) is False)
 
     print("\n== F151: a corrupt cells_used is not indexed from the end ==")
     census = {"r1_a2": {"tiers": {"correctness": {"severities": {

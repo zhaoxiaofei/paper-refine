@@ -249,10 +249,10 @@ def test_prompt_wiring():
     for name, text in (
             ("review", nb.review_prompt(sandbox, "r1_guided_review", 1, venue_norm=marker)),
             ("revise", nb.revise_prompt(sandbox, "r1_a2_revise", 1, venue_norm=marker)),
-            ("integrate", nb.integrate_prompt(sandbox, "r1_i1", 1, "a1", ["w1"],
+            ("integrate", nb.integrate_prompt(sandbox, "r1_i1", 1, "a1", ["wstruct1"],
                                               venue_norm=marker)),
             ("audit", nb.audit_prompt(sandbox, "r1_audit", 1, venue_norm=marker)),
-            ("rewrite", nb.rewrite_prompt(sandbox, "r1_w1", 1, venue_norm=marker)),
+            ("rewrite", nb.rewrite_prompt(sandbox, "r1_wstruct1", 1, venue_norm=marker)),
             ("judge", nb.judge_prompt(sandbox, "r1_judge_x_j1", 1, "t", 1, 1, ["l1"],
                                       venue_norm=marker))):
         check(f"the {name} prompt carries the venue template block", marker in text)

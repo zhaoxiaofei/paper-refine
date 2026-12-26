@@ -1369,8 +1369,8 @@ def test_pipeline_wiring():
     check("decide exposes --format-gate", hasattr(args, "format_gate"))
     prompts = {"review": nb.review_prompt(Path(tmp) / "sb", "r1_guided_review", 1),
                "revise": nb.revise_prompt(Path(tmp) / "sb", "r1_a2_revise", 1),
-               "rewrite": nb.rewrite_prompt(Path(tmp) / "sb", "r1_w1", 1),
-               "integrate": nb.integrate_prompt(Path(tmp) / "sb", "r1_i1", 1, "a1", ["w1"])}
+               "rewrite": nb.rewrite_prompt(Path(tmp) / "sb", "r1_wstruct1", 1),
+               "integrate": nb.integrate_prompt(Path(tmp) / "sb", "r1_i1", 1, "a1", ["wstruct1"])}
     for stage, text in prompts.items():
         check(f"the {stage} prompt carries the M20 formatting mandate",
               "M20" in text and "paper_docx_format.py" in text, text[text.find("M20") - 40:][:120])

@@ -70,10 +70,10 @@ def round_one_ctx(tmp: Path, **cfg):
     ctx.state["rounds"]["1"] = {"id": 1, "status": "pending",
                                 "plan": {"rewrites": 1, "revises": 0,
                                          "integrated": [], "judges": 2}}
-    agg = {"stats": {"w1": full_row("w1")}, "base_rep": None, "issue_census": {},
-           "field": ["w1"], "field_size": 1, "scores_per_version": 2,
+    agg = {"stats": {"wstruct1": full_row("wstruct1")}, "base_rep": None, "issue_census": {},
+           "field": ["wstruct1"], "field_size": 1, "scores_per_version": 2,
            "diagnostics": {}, "dedup_mode": None, "anti_regression_rule": None}
-    return ctx, agg, [{"id": "w1", "digest": "d_w1"}]
+    return ctx, agg, [{"id": "wstruct1", "digest": "d_wstruct1"}]
 
 
 # ---------------------------------------------------------------- F181
@@ -83,7 +83,7 @@ def test_f181() -> None:
         ctx, agg, field = round_one_ctx(Path(tmp), tiebreak_defect_floor=10)
         sel = np.select_champion(ctx, 1, agg)
         rrec = np.finalize_round(ctx, 1, field, [], agg, sel,
-                                 {"id": "r1_w1", "digest": "d_w1"})
+                                 {"id": "r1_wstruct1", "digest": "d_wstruct1"})
         check("F181 the retired floor is not frozen on the selection or round record",
               "tiebreak" not in sel and "tiebreak_defect_floor" not in rrec)
         disk = json.loads((ctx.reports_dir / "round1.json").read_text(
@@ -103,7 +103,7 @@ def test_f182() -> None:
             RuntimeError("disk full"))
         try:
             rrec = np.finalize_round(ctx, 1, field, [], agg, sel,
-                                     {"id": "r1_w1", "digest": "d_w1"})
+                                     {"id": "r1_wstruct1", "digest": "d_wstruct1"})
         finally:
             np.archive_review_outputs = real
         disk = json.loads((ctx.reports_dir / "round1.json").read_text(
@@ -122,7 +122,7 @@ def test_f183() -> None:
     print("\n== F183: pin idempotence compares like with like ==")
     with tempfile.TemporaryDirectory(prefix="fixP-f183-") as tmp:
         ctx, _agg, _field = round_one_ctx(Path(tmp))
-        docs = ctx.pins_dir / "r1_w1" / "documents"
+        docs = ctx.pins_dir / "r1_wstruct1" / "documents"
         docs.mkdir(parents=True, exist_ok=True)
         (docs / "main.md").write_text("same bytes\n", encoding="utf-8")
         # Legacy pin carrying the pipeline's own bookkeeping: the corpus rule
@@ -140,7 +140,7 @@ def test_f183() -> None:
         np.effective_content_fingerprint = lambda c, r, vid: "FP"
         np.placeholder_info_for = lambda c, r, vid: {}
         try:
-            np.pin_champion(ctx, 1, "w1", {})
+            np.pin_champion(ctx, 1, "wstruct1", {})
         finally:
             (np.build_corpus_dir, np.recorded_version_digest, np.caption_info_for,
              np.scan_captions_in_sources, np.effective_content_fingerprint,
@@ -148,10 +148,10 @@ def test_f183() -> None:
         check("F183 an identical existing pin is kept (no _superseded churn)",
               not (ctx.pins_dir / "_superseded").exists()
               and (docs / "main.md").is_file(),
-              str(sorted(p.name for p in (ctx.pins_dir / "r1_w1").iterdir())))
+              str(sorted(p.name for p in (ctx.pins_dir / "r1_wstruct1").iterdir())))
         check("F183 the legacy bookkeeping file was not treated as content",
               (docs / "CHANGELOG.md").is_file()
-              and (ctx.pins_dir / "r1_w1" / "documents.tmp").exists() is False,
+              and (ctx.pins_dir / "r1_wstruct1" / "documents.tmp").exists() is False,
               "documents.tmp should have been removed as identical")
 
 
@@ -173,11 +173,11 @@ def test_f185() -> None:
         ctx.state["rounds"]["1"] = {"id": 1, "status": "pending",
                                     "plan": {"rewrites": 1, "revises": 0,
                                              "integrated": [], "judges": 1}}
-        ctx.state["runs"]["r1_w1"] = {"id": "r1_w1", "kind": "rewrite", "round": 1,
-                                      "status": "done", "corpus_digest": "d_w1",
+        ctx.state["runs"]["r1_wstruct1"] = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
+                                      "status": "done", "corpus_digest": "d_wstruct1",
                                       "summary": {}}
-        agg = {"stats": {"w1": full_row("w1", median=None, mean=None, iqr=None)},
-               "base_rep": None, "issue_census": {}, "field": ["w1"]}
+        agg = {"stats": {"wstruct1": full_row("wstruct1", median=None, mean=None, iqr=None)},
+               "base_rep": None, "issue_census": {}, "field": ["wstruct1"]}
         try:
             sel = np.select_champion(ctx, 1, agg)
             outcome = "no error"
@@ -197,11 +197,11 @@ def test_f186() -> None:
     print("\n== F186: a member with no stats row renders '-' ==")
     with tempfile.TemporaryDirectory(prefix="fixP-f186-") as tmp:
         ctx = mkctx(Path(tmp), {"rounds": 1, "judges": 1})
-        agg = {"stats": {"w1": full_row("w1")}, "issue_census": {}}
-        sel = {"ranking": [], "champion": "w1", "champion_rep": "w1"}
+        agg = {"stats": {"wstruct1": full_row("wstruct1")}, "issue_census": {}}
+        sel = {"ranking": [], "champion": "wstruct1", "champion_rep": "wstruct1"}
         try:
             rows = np.round_member_table_rows(
-                ctx, 1, [{"id": "w1"}, {"id": "gone"}], agg, sel, "w1")
+                ctx, 1, [{"id": "wstruct1"}, {"id": "gone"}], agg, sel, "wstruct1")
             outcome = "no error"
         except Exception as e:                                  # noqa: BLE001
             rows, outcome = [], f"{type(e).__name__}: {e}"

@@ -152,10 +152,10 @@ def test_session_id_capture():
     print()
     print("== the `--json` session line is read from _agent.log (LAST id wins) ==")
     root = scratch("paper_dsh_sid_")
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     sb.mkdir(parents=True)
     ctx = nb.Ctx(root)
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1, "sandbox": "runs/r1_w1"}
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "sandbox": "runs/r1_wstruct1"}
     (sb / "_agent.log").write_text(
         f'cmd: dsh --profile headless --json -\n'
         f'{{"type":"session","sessionId":"{DSH_SID}","cwd":"' + str(sb) + '"}\n'
@@ -397,8 +397,8 @@ def test_end_to_end_oneshot():
     proc = run_with_fake_dsh(root, bindir, "--retries", "0")
     out = proc.stdout + proc.stderr
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
-    rec = state["runs"]["r1_w1"]
-    sandbox = root / "runs" / "r1_w1"
+    rec = state["runs"]["r1_wstruct1"]
+    sandbox = root / "runs" / "r1_wstruct1"
     calls = calls_of(bindir)
     # `--only rewrite` drives one session and stops: the ROUND stays incomplete
     # on purpose (exit code 3, "round 1 is incomplete"), which is what the codex
@@ -432,7 +432,7 @@ def test_end_to_end_continuation():
     proc = run_with_fake_dsh(root, bindir, "--retries", "0")
     out = proc.stdout + proc.stderr
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
-    rec = state["runs"]["r1_w1"]
+    rec = state["runs"]["r1_wstruct1"]
     calls = calls_of(bindir)
     sources = [e.get("source") for e in rec.get("attempts_log") or []]
     check("the run completes on the continuation (no fresh attempt was needed)",
@@ -449,7 +449,7 @@ def test_end_to_end_continuation():
           rec.get("agent_session_id") == DSH_SID and rec.get("resume_attempts") == {DSH_SID: 1},
           f"{rec.get('agent_session_id')} {rec.get('resume_attempts')}")
     check("the console names the continuation with the unique session id prefix",
-          "[resume] r1_w1" in out and DSH_SID.split("-", 1)[1][:8] in out
+          "[resume] r1_wstruct1" in out and DSH_SID.split("-", 1)[1][:8] in out
           and "session- —" not in out, out[-200:])
 
 

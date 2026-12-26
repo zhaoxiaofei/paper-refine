@@ -199,8 +199,8 @@ def test_prompts():
     prompts = {
         "review": nb.review_prompt(tmp, "r1_guided_review", 1),
         "revise": nb.revise_prompt(tmp, "r1_a2_revise", 1),
-        "rewrite": nb.rewrite_prompt(tmp, "r1_w1", 1),
-        "integrate": nb.integrate_prompt(tmp, "r1_i1", 1, "a1", ["w1"]),
+        "rewrite": nb.rewrite_prompt(tmp, "r1_wstruct1", 1),
+        "integrate": nb.integrate_prompt(tmp, "r1_i1", 1, "a1", ["wstruct1"]),
         "judge": nb.judge_prompt(tmp, "r1_judge_t1_j1", 1, "t1", 1, 3, ["v1"]),
     }
     for stage, text in prompts.items():
@@ -284,7 +284,7 @@ def test_stub_round_sessions():
     check("setup succeeds", setup.returncode == 0, (setup.stdout + setup.stderr)[-200:])
     p = run_only(root, "rewrite")
     check("--only rewrite seeds the rewrite session's pack",
-          (root / "runs" / "r1_w1" / "work" / "CODE_SCANS.json").is_file(),
+          (root / "runs" / "r1_wstruct1" / "work" / "CODE_SCANS.json").is_file(),
           (p.stdout + p.stderr)[-160:])
     p = run_only(root, "review")
     rev_sb = root / "runs" / "r1_guided_review"

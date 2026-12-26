@@ -169,7 +169,7 @@ def test_context_budget_is_global() -> None:
     role = {"id": "r1_guided_review", "kind": "guided_review", "round": 1}
     prompts = {
         "continuation": pp.resume_prompt(role, ["x"], "stopped", 0),
-        "defect audit": pp._defect_audit_prompt(1, 2),
+        "defect triage": pp._defect_triage_prompt(1, 2),
         "conflict audit": pp._judge_conflict_agent_prompt(1),
         "add-venue": pp.add_venue_prompt("demo", Path("/tmp/demo")),
     }
@@ -177,7 +177,7 @@ def test_context_budget_is_global() -> None:
     ctx = pp.Ctx(root)
     ctx.cfg = {"author_to_complete": "readme"}
     prompts["artifact repair"] = pp.repair_prompt(
-        ctx, {"id": "r1_w1", "kind": "rewrite", "round": 1}, ["a problem"])
+        ctx, {"id": "r1_wstruct1", "kind": "rewrite", "round": 1}, ["a problem"])
     src = root / "source"
     src.mkdir()
     (src / "manuscript.docx").write_bytes(b"x")
@@ -285,7 +285,7 @@ def test_pkg2_leaves_work_scratch() -> None:
 def test_code_area_sweep() -> None:
     print("\n== C11: the stage sweep covers code/ as well as the package ==")
     root = scratch("paper_code_1018_")
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     (sb / "base").mkdir(parents=True)
     pkg = sb / "rewritten"
     pkg.mkdir()
@@ -300,8 +300,8 @@ def test_code_area_sweep() -> None:
     junk.write_text("[ZoneTransfer]\nZoneId=3\n", encoding="utf-8")
     ctx = pp.Ctx(root)
     ctx.cfg = {"format_fix": "on", "author_to_complete": "readme"}
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1,
-           "sandbox": "runs/r1_w1"}
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
+           "sandbox": "runs/r1_wstruct1"}
     patches = dict(
         ensure_handoff_readme=lambda *a, **k: {},
         hold_internal_readme_notes=lambda *a, **k: [],

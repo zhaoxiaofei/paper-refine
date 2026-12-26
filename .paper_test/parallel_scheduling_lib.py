@@ -6,12 +6,12 @@ Run:  one of the `test_parallel_scheduling_*_*.py` parts.
 The round is a DAG, not a pipeline of barriers:
 
     a1 (copy)
-      +-- w1..wM  rewrites   } start TOGETHER (both only need the base)
+      +-- wstruct1..wstructM/wsent1..wsentM  rewrites   } start TOGETHER (both only need the base)
       +-- review             }
     review
       +-- a2..a{1+N} revisions   start the moment the review marker exists,
                                  WITHOUT waiting for the rewrites
-    pool = {a1, w1..wM, a2..a{1+N}}
+    pool = {a1, wstruct1..wstructM/wsent1..wsentM, a2..a{1+N}}
       +-- i1..iK integrations    start only once the WHOLE pool is done
     field deduplicated
       +-- judge sessions         start once the field is complete
@@ -191,31 +191,31 @@ def test_dag_scheduling():
     check("the round completes", proc.returncode == 0, out[-300:])
     names = sorted(spans)
     check("every expected session was instrumented",
-          set(names) >= {"r1_w1", "r1_w2", "r1_guided_review", "r1_review_finding_filtering", "r1_a2_revise",
+          set(names) >= {"r1_wstruct1", "r1_wsent1", "r1_guided_review", "r1_review_finding_filtering", "r1_a2_revise",
                          "r1_i1", "r1_i2", "r1_i3", "r1_i4"}
           and sum(1 for n in names if ("_judge_" in n or n.startswith("judge_"))) == 16,
           str(names[:6]) + f" ... {len(names)} total")
-    w1, w2, rev = spans["r1_w1"], spans["r1_w2"], spans["r1_guided_review"]
+    wstruct1, wsent1, rev = spans["r1_wstruct1"], spans["r1_wsent1"], spans["r1_guided_review"]
     # Either signal counts: the stub's own span, or the scheduler's submission
     # stamps (which do not include the child's boot latency).
     submitted = submitted_spans(root, set(spans))
     check("the two rewrites run in parallel with each other",
-          overlap(w1, w2) or overlap(submitted.get("r1_w1", {}), submitted.get("r1_w2", {})),
-          f"w1 {w1['start']:.2f}-{w1['end']:.2f} w2 {w2['start']:.2f}-{w2['end']:.2f}"
-          f" submitted {submitted.get('r1_w1', {}).get('start')}-"
-          f"{submitted.get('r1_w1', {}).get('end')} / "
-          f"{submitted.get('r1_w2', {}).get('start')}-{submitted.get('r1_w2', {}).get('end')}")
+          overlap(wstruct1, wsent1) or overlap(submitted.get("r1_wstruct1", {}), submitted.get("r1_wsent1", {})),
+          f"wstruct1 {wstruct1['start']:.2f}-{wstruct1['end']:.2f} wsent1 {wsent1['start']:.2f}-{wsent1['end']:.2f}"
+          f" submitted {submitted.get('r1_wstruct1', {}).get('start')}-"
+          f"{submitted.get('r1_wstruct1', {}).get('end')} / "
+          f"{submitted.get('r1_wsent1', {}).get('start')}-{submitted.get('r1_wsent1', {}).get('end')}")
     # The INVARIANT is structural (the deps below); the wall-clock comparisons
     # stay one-sided and generous so a loaded box cannot turn a scheduling bug
     # into a false alarm -- a barrier would put the review AFTER the last
     # rewrite, which even a slow machine cannot hide inside an 8 s sleep.
     check("the REVIEW starts while the rewrites are still running (no stage barrier)",
-          rev["start"] < max(w1["end"], w2["end"]),
+          rev["start"] < max(wstruct1["end"], wsent1["end"]),
           f"review {rev['start']:.2f}-{rev['end']:.2f} "
-          f"rewrite ends {w1['end']:.2f}/{w2['end']:.2f}")
+          f"rewrite ends {wstruct1['end']:.2f}/{wsent1['end']:.2f}")
     check("the review finishes BEFORE the slow rewrites (so a revise can start early)",
-          rev["end"] < max(w1["end"], w2["end"]) - 0.3,
-          f"review end {rev['end']:.2f} vs rewrite ends {w1['end']:.2f}/{w2['end']:.2f}")
+          rev["end"] < max(wstruct1["end"], wsent1["end"]) - 0.3,
+          f"review end {rev['end']:.2f} vs rewrite ends {wstruct1['end']:.2f}/{wsent1['end']:.2f}")
     a2 = spans["r1_a2_revise"]
     # 2026-09-22: the auditor sits between the review and the revisers (default
     # `--review-finding-filtering on`), so the revise starts after the AUDIT -- still without waiting
@@ -232,12 +232,12 @@ def test_dag_scheduling():
     # The DAG is the invariant, so it is checked structurally below; the timings
     # are printed for the operator.
     print(f"[info] revise start {a2['start']:.2f} vs rewrite ends "
-          f"{w1['end']:.2f}/{w2['end']:.2f} (wall-clock overlap is expected on an idle box; "
+          f"{wstruct1['end']:.2f}/{wsent1['end']:.2f} (wall-clock overlap is expected on an idle box; "
           f"the dependency graph below is the invariant)")
     check("the revise does not start before the review ends",
           a2["start"] >= rev["end"] - 0.05,
           f"revise {a2['start']:.2f} review end {rev['end']:.2f}")
-    pool_end = max(w1["end"], w2["end"], a2["end"])
+    pool_end = max(wstruct1["end"], wsent1["end"], a2["end"])
     integrations = {n: s for n, s in spans.items() if re.search(r"_i\d+$", n)}
     check("EVERY integration starts only after the WHOLE pool is done",
           all(s["start"] >= pool_end - 0.05 for s in integrations.values()),
@@ -267,19 +267,19 @@ def test_dag_scheduling():
     ctx = nb.Ctx(root)
     ctx.load()
     plan = {e["id"]: e for e in nb.round_run_plan(ctx, 1)}
-    check("the DAG has no barrier on the rewrites (guided-review/revise deps exclude w1/w2)",
-          all(w not in plan["r1_guided_review"]["deps"] for w in ("r1_w1", "r1_w2"))
-          and all(w not in plan["r1_a2_revise"]["deps"] for w in ("r1_w1", "r1_w2"))
+    check("the DAG has no barrier on the rewrites (guided-review/revise deps exclude wstruct1/wsent1)",
+          all(w not in plan["r1_guided_review"]["deps"] for w in ("r1_wstruct1", "r1_wsent1"))
+          and all(w not in plan["r1_a2_revise"]["deps"] for w in ("r1_wstruct1", "r1_wsent1"))
           and "r1_guided_review" in plan["r1_a2_revise"]["deps"],
           str({k: plan[k]["deps"] for k in ("r1_guided_review", "r1_a2_revise")}))
     check("the integrations depend on the WHOLE pool",
-          all(set(plan[f"r1_i{k}"]["deps"]) >= {"r1_w1", "r1_w2", "r1_a2_revise"}
+          all(set(plan[f"r1_i{k}"]["deps"]) >= {"r1_wstruct1", "r1_wsent1", "r1_a2_revise"}
               for k in (1, 2, 3, 4) if f"r1_i{k}" in plan),
           str({k: v["deps"] for k, v in plan.items() if re.search(r"_i\d+$", k)}))
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
     check("the round is decided normally",
           state["rounds"]["1"]["status"] == "done"
-          and state["rounds"]["1"]["field"] == ["orig", "w1", "w2", "a2", "i1", "i2", "i3", "i4"],
+          and state["rounds"]["1"]["field"] == ["orig", "wstruct1", "wsent1", "a2", "i1", "i2", "i3", "i4"],
           str(state["rounds"]["1"].get("field")))
     check("the printed plan names the parallel schedule",
           "Sessions start as soon as their inputs exist" in out, out[-200:])
@@ -310,7 +310,7 @@ def test_dependency_order_is_never_violated():
     root, proc, spans = run_round(tmp, rewrites="2", revises="2", jobs=12, sleeps=sleeps)
     out = proc.stdout + proc.stderr
     check("the M=2/N=2 round completes", proc.returncode == 0, out[-200:])
-    pool = ["r1_w1", "r1_w2", "r1_a2_revise", "r1_a3_revise"]
+    pool = ["r1_wstruct1", "r1_wsent1", "r1_a2_revise", "r1_a3_revise"]
     integrations = {n: s for n, s in spans.items() if re.search(r"_i\d+$", n)}
     check("all K = 1+M+N = 5 integrations ran", len(integrations) == 5, str(sorted(integrations)))
     pool_end = max(spans[n]["end"] for n in pool)
@@ -323,7 +323,7 @@ def test_dependency_order_is_never_violated():
     check("no judge started while an integration was still running",
           min(s["start"] for s in judges) >= integ_end - 0.05,
           f"integrations end {integ_end:.2f} vs first judge {min(s['start'] for s in judges):.2f}")
-    # field = orig + (w1, w2, a2, a3) + (i1..i5) = 10 members, 2 judges each
+    # field = orig + (wstruct1, wsent1, a2, a3) + (i1..i5) = 10 members, 2 judges each
     check("all ten field members were judged (2 judges each)",
           len(judges) == 20, str(len(judges)))
 
@@ -394,14 +394,14 @@ def test_broken_marker_is_a_failed_attempt():
     start = time.time()
     root, proc, spans = run_round(tmp, rewrites="1", revises="1", jobs=4, sleeps=sleeps,
                                   retries="1",
-                                  extra_env={"PAPER_TIMING_BAD_MARKER": "r1_w1"})
+                                  extra_env={"PAPER_TIMING_BAD_MARKER": "r1_wstruct1"})
     elapsed = time.time() - start
     out = proc.stdout + proc.stderr
     check("the run terminates instead of spinning on the broken marker", elapsed < 240,
           f"{elapsed:.1f}s")
     check("`run` reports the round as incomplete", proc.returncode != 0, str(proc.returncode))
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
-    rec = state["runs"]["r1_w1"]
+    rec = state["runs"]["r1_wstruct1"]
     check("the broken marker was treated as a FAILED ATTEMPT (whole retry budget used)",
           rec["status"] == "failed" and rec.get("stage_attempts") == 2,
           f"status={rec['status']} attempts={rec.get('attempts')} "

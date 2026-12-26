@@ -355,14 +355,29 @@ def champion_audit_chain(ctx: Ctx, r: int, pre_champion: str, *,
 
 def materialize_post_repair_judges(ctx: Ctx, r: int,
                                    pre_vid: str,
-                                   post_vid: str = CHAMPION_REPAIRED_ID) -> list:
-    """Create the blinded pre/post champion judge sessions."""
-    judges = round_post_repair_judges(ctx, r)
+                                   post_vid: str = CHAMPION_REPAIRED_ID, *,
+                                   pair_key: str = None,
+                                   judges: int = None,
+                                   token_namespace: str = None) -> list:
+    """Create the blinded pre/post pair judge sessions.
+
+    The champion audit uses pair_key "champion" (the historical default). The
+    rewrite, integrate and conform audits pass their own stable key and get
+    report-only pair panels; every session is bound to the pair by
+    `audit_pair_key`, so several pairs in one round never share a sheet.
+    """
+    pair_key = str(pair_key or "champion")
+    if judges is None:
+        judges = (round_post_repair_judges(ctx, r) if pair_key == "champion"
+                  else round_judges(ctx, r))
+    if token_namespace is None:
+        token_namespace = ("post_repair" if pair_key == "champion"
+                           else f"audit_pair|{pair_key}")
     field = [pre_vid, post_vid]
     out = []
     for vid in field:
         other = post_vid if vid == pre_vid else pre_vid
-        token = judge_token_for(ctx, r, f"post_repair|{vid}")
+        token = judge_token_for(ctx, r, f"{token_namespace}|{vid}")
         view_stamp = time.time()
         for j in range(1, judges + 1):
             rid = rid_post_repair_judge(r, token, j)
@@ -371,9 +386,12 @@ def materialize_post_repair_judges(ctx: Ctx, r: int,
             if existing is not None and sb.is_dir() and (sb / "PROMPT.md").is_file():
                 saved_field = ((existing.get("field_digests") or [{}])[0]
                                .get("digest") if existing.get("field_digests") else None)
+                _existing_key = str(existing.get("audit_pair_key") or
+                                    ("champion" if existing.get("post_repair") else ""))
                 same_view = (
                     existing.get("target_digest") == recorded_version_digest(ctx, r, vid)
-                    and saved_field == recorded_version_digest(ctx, r, other))
+                    and saved_field == recorded_version_digest(ctx, r, other)
+                    and _existing_key == pair_key)
                 if same_view and not hash_checks_skipped():
                     _seed = f"{judge_salt_of(ctx)}|{token}|{j}"
                     try:
@@ -398,7 +416,7 @@ def materialize_post_repair_judges(ctx: Ctx, r: int,
                 try:
                     _lm_existing = existing.get("label_map") or {}
                     _labels_existing = list(_lm_existing) or [
-                        sample_labels(r, f"post_repair|{vid}", j, 1,
+                        sample_labels(r, f"{token_namespace}|{vid}", j, 1,
                                       salt=judge_salt_of(ctx))[0]]
                     _seed_existing = f"{judge_salt_of(ctx)}|{token}|{j}"
                     _expected_prompt = judge_prompt(
@@ -447,7 +465,7 @@ def materialize_post_repair_judges(ctx: Ctx, r: int,
             sb.mkdir(parents=True, exist_ok=True)
             seed = f"{judge_salt_of(ctx)}|{token}|{j}"
             ensure_judge_view(ctx, r, vid, sb / "target", view_stamp, f"{seed}|target")
-            label = sample_labels(r, f"post_repair|{vid}", j, 1,
+            label = sample_labels(r, f"{token_namespace}|{vid}", j, 1,
                                   salt=judge_salt_of(ctx))[0]
             ensure_judge_view(ctx, r, other, sb / "field" / label, view_stamp,
                               f"{seed}|{label}")
@@ -474,7 +492,9 @@ def materialize_post_repair_judges(ctx: Ctx, r: int,
             rec = ctx.register(rid, POST_REPAIR_JUDGE_KIND, r, f"runs/{rid}",
                                target_id=vid, judge_index=j,
                                judge_order="target-first", label_map={label: other},
-                               field_ids=[other], post_repair=True,
+                               field_ids=[other],
+                               post_repair=(pair_key == "champion"),
+                               audit_pair_key=pair_key,
                                post_repair_pair=[pre_vid, post_vid],
                                judge_target_token=token,
                                contract=JUDGE_CONTRACT_VERSION)
@@ -660,7 +680,8 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
         return False, dict(pre_sel), dict(block, error="post-repair judge not complete")
     agg = aggregate_round(ctx, r, [pre, post],
                           judge_kind=POST_REPAIR_JUDGE_KIND,
-                          judges_override=judges, base_rep_override=pre)
+                          judges_override=judges, base_rep_override=pre,
+                          pair_key="champion")
     # Dedicated pre/post artifacts: the pair-relative rows are a separate table
     # and are never merged into the main round's tables. The final `cr` champion
     # is recorded in the separate post_repair record and the pin/winner.
@@ -862,6 +883,7 @@ def run_selected_champion_stages(ctx: Ctx, r: int, selected: list, *,
                                  nowait: bool = False, poll: int = 5,
                                  judge_cmd: list = None,
                                  judge_timeout: int = None,
+                                 judge_manual: bool = None,
                                  retry_backoff: int = None,
                                  retry_backoff_max: int = None) -> bool:
     """Run explicitly selected champion stages for one round (Rule 13).
@@ -962,6 +984,41 @@ def run_selected_champion_stages(ctx: Ctx, r: int, selected: list, *,
             print(f"[run] r{r}: the champion audit recorded no repaired package; "
                   f"nothing to repair")
     if "post_repair_judge" in selected:
+        # The report-only rewrite/integrate/conform pairs use the same judge
+        # stage; when the operator asks for `--only post_repair_judge`, drive
+        # them too (the champion pair is not the only pair in the round).
+        try:
+            _panels, _gaps = run_audit_pair_panels(
+                ctx, r, cmd=cmd, timeout=timeout, jobs=jobs,
+                retries=DEFAULTS["retries"] if retries is None else retries,
+                manual=manual, nowait=nowait, poll=poll,
+                judge_cmd=judge_cmd, judge_timeout=judge_timeout,
+                judge_manual=judge_manual,
+                retry_backoff=(DEFAULTS["retry_backoff"]
+                               if retry_backoff is None else retry_backoff),
+                retry_backoff_max=(DEFAULTS["retry_backoff_max"]
+                                   if retry_backoff_max is None else retry_backoff_max))
+            if _panels:
+                rrec = ctx.round_rec(r)
+                _existing_panels = rrec.get("audit_panels")
+                _merged = (dict(_existing_panels)
+                           if isinstance(_existing_panels, dict) else {})
+                _merged.update(_panels)
+                rrec["audit_panels"] = _merged
+                print(f"[run] r{r} audit pair panels: "
+                      + ", ".join(sorted(_panels)))
+            if _gaps:
+                rrec = ctx.round_rec(r)
+                rrec["audit_pair_gaps"] = list(_gaps)
+                print(f"[run] r{r} audit pair panel gap(s): "
+                      + "; ".join(str(g.get("pair") or "?") + ": "
+                                  + str(g.get("reason") or "") for g in _gaps[:6]))
+            else:
+                rrec = ctx.round_rec(r)
+                rrec.pop("audit_pair_gaps", None)
+        except Exception as exc:                                  # noqa: BLE001
+            print(f"[run] r{r} WARNING: audit pair panels could not run: {exc}")
+    if "post_repair_judge" in selected:
         audit_rec = ctx.run(rid_champion_audit(r)) or {}
         if audit_rec.get("champion_post_champion") != CHAMPION_REPAIRED_ID:
             print(f"[run] r{r}: post-repair judge needs an accepted repaired champion")
@@ -977,7 +1034,7 @@ def run_selected_champion_stages(ctx: Ctx, r: int, selected: list, *,
         ok, paused = run_phase(
             ctx, ids, cmd=j_cmd, timeout=j_timeout, jobs=jobs,
             retries=DEFAULTS["retries"] if retries is None else retries,
-            manual=manual, nowait=nowait, poll=poll,
+            manual=(manual or bool(judge_manual)), nowait=nowait, poll=poll,
             label=f"r{r} post-repair judge",
             retry_backoff=(DEFAULTS["retry_backoff"]
                            if retry_backoff is None else retry_backoff),
@@ -998,8 +1055,10 @@ REBUILD_HANDLERS["champion_audit"] = rebuild_champion_audit
 REBUILD_HANDLERS["champion_repair"] = rebuild_champion_repair
 REBUILD_HANDLERS[POST_REPAIR_JUDGE_KIND] = (
     lambda ctx, rec: materialize_post_repair_judges(
-        ctx, int(rec["round"]), str(rec.get("target_id")),
-        str((rec.get("post_repair_pair") or [None, CHAMPION_REPAIRED_ID])[1])))
+        ctx, int(rec["round"]),
+        str((rec.get("post_repair_pair") or [rec.get("target_id"), CHAMPION_REPAIRED_ID])[0]),
+        str((rec.get("post_repair_pair") or [rec.get("target_id"), CHAMPION_REPAIRED_ID])[1]),
+        pair_key=str(rec.get("audit_pair_key") or "champion")))
 SIGNAL_ALT_DIRS[POST_REPAIR_JUDGE_KIND] = ("judge_review",)
 SIGNAL_ALT_DIRS[CHAMPION_AUDIT_KIND] = (CHAMPION_DIR,)
 SIGNAL_ALT_DIRS[CHAMPION_REPAIR_KIND] = (CHAMPION_POST_DIR,)

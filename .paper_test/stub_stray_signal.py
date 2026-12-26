@@ -46,7 +46,7 @@ def stage_dir(name: str) -> str:
         return "audit"
     if re.search(r"_a\d+_revise$", name):
         return "revised"
-    if re.search(r"_w\d+$", name):
+    if re.search(r"_(?:wstruct|wsent)\d+$", name):
         return "rewritten"
     if re.search(r"_i\d+$", name):
         return "integrated"
@@ -60,7 +60,7 @@ def round_of(name: str) -> int:
 
 def package_of(name: str) -> str:
     """The stage's package directory (the one the stage delivers into)."""
-    if re.search(r"_w\d+$", name):
+    if re.search(r"_(?:wstruct|wsent)\d+$", name):
         return "rewritten"
     if re.search(r"_a\d+_revise$", name):
         return "revised"

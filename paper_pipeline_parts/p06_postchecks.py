@@ -4299,7 +4299,7 @@ def check_review_contract(ctx: Ctx, sb: Path, fj, errs: list, warns: list,
     #     nothing, and J5 is the only home of the scope-level (rewrite-class)
     #     issues. These are the classes a from-scratch rewrite fixes as it
     #     goes; a review that never enumerated them leaves the revision arm
-    #     with nothing to fix (the documented w1/w2-vs-a2 gap).
+    #     with nothing to fix (the documented wstruct1/wsent1-vs-a2 gap).
     parity = {"M25_artwork_parity.md": ("M25", "the rewrite-parity check"),
               # M2's seed is the OTHER mechanical side of the citation sweep: the
               # entries' own DOIs, the resolver's verdict for each and the

@@ -234,8 +234,8 @@ def f034_036():
               "the rule says so"):
         falsy(pipe._defect_basis_ok(s), s)
     for s in ("pressure 1.5", "p<.05", "2.0 vs 3.0"):
-        falsy(pipe._defect_audit_drop_reason_ok(s), s)
-    truthy(pipe._defect_audit_drop_reason_ok("checked raw-data/x.tsv line 4"))
+        falsy(pipe._defect_triage_drop_reason_ok(s), s)
+    truthy(pipe._defect_triage_drop_reason_ok("checked raw-data/x.tsv line 4"))
 
 
 def f037():
@@ -492,10 +492,10 @@ def f114_115():
     out = Path(tempfile.mkdtemp())
     (out / "DIFF_LEDGER.md").write_text(
         "| donor | artifact | size | finding effect | why |\n"
-        "|---|---|---|---|---|\n| w1 | work/x.md | small |  | y |\n")
-    led = pipe.integration_ledger_report(out, ["w1", "w2"], False)
-    eq(led["donors_absent"], ["w2"])
-    eq(led["missing_finding"], ["w1"])
+        "|---|---|---|---|---|\n| wstruct1 | work/x.md | small |  | y |\n")
+    led = pipe.integration_ledger_report(out, ["wstruct1", "wsent1"], False)
+    eq(led["donors_absent"], ["wsent1"])
+    eq(led["missing_finding"], ["wstruct1"])
     truthy(led["legacy_no_revalidated"])
 
 

@@ -207,7 +207,7 @@ For every edited `.docx`, ALSO emit `<name>.tracking-<baseline>.<ext>` with real
 Word tracked changes (`w:ins`/`w:del` in the OOXML) covering every edit, where
 `<baseline>` NAMES THE VERSION the copy was revised FROM: `a1` for a rewrite or
 revision arm (the round base) and the id of your own `self/<version-id>` member
-for an integration (`w1`, `a2`, … — the id is named in your prompt). Produce it
+for an integration (`wstruct1`, `wsent1`, `a2`, … — the id is named in your prompt). Produce it
 with the Word-native compare engine when you can reach it: call the
 `docxcompare.sh` script (or the `docx-compare` MCP tool, which wraps that script
 through `CompareDocuments` under Word COM automation) with the baseline and the

@@ -229,16 +229,16 @@ def test_abstained_opinions() -> None:
 
     class Ctx:
         def round_rec(self, r):
-            return {"field": ["orig", "w1", "w2"]}
+            return {"field": ["orig", "wstruct1", "wsent1"]}
 
         def runs(self, kind=None, round_no=None):
             return [{"id": "j1", "kind": "judge", "round": 1, "status": "done",
                      "target_id": "orig", "judge_index": 1,
-                     "label_map": {"w1": "w1", "w2": "w2"},
+                     "label_map": {"wstruct1": "wstruct1", "wsent1": "wsent1"},
                      "scores": {"comparisons": [
-                         {"opponent_label": "w1", "score": 0,
+                         {"opponent_label": "wstruct1", "score": 0,
                           "checks": {"M1": "unable"}, "introduced": []},
-                         {"opponent_label": "w2", "score": 2,
+                         {"opponent_label": "wsent1", "score": 2,
                           "checks": {"M1": "clean"}, "introduced": []}]}}]
 
     old_r, old_s = pp.round_judges, pp.judge_selection
@@ -246,12 +246,12 @@ def test_abstained_opinions() -> None:
     pp.judge_selection = lambda ctx, r: None
     try:
         coverage = {}
-        ops = pp.round_judge_opinions(Ctx(), 1, field=["orig", "w1", "w2"],
+        ops = pp.round_judge_opinions(Ctx(), 1, field=["orig", "wstruct1", "wsent1"],
                                       coverage=coverage)
     finally:
         pp.round_judges, pp.judge_selection = old_r, old_s
     check("F002 an abstention is not copied into the opinions",
-          [(o["target"], o["opponent"]) for o in ops] == [("orig", "w2")], str(ops))
+          [(o["target"], o["opponent"]) for o in ops] == [("orig", "wsent1")], str(ops))
     check("F002 the coverage claim is not complete when a comparison abstained",
           coverage.get("abstained") == 1 and coverage.get("complete") is False,
           str(coverage))
@@ -340,10 +340,10 @@ def test_census_opportunities() -> None:
                                 "evidence": ev}], "checks": {}}
     obs = []
     for session in ("j1", "j2"):
-        for opp, ev in (("w1", "line 1: alpha beta gamma delta"),
-                        ("w2", "line 2: epsilon zeta eta theta")):
+        for opp, ev in (("wstruct1", "line 1: alpha beta gamma delta"),
+                        ("wsent1", "line 2: epsilon zeta eta theta")):
             obs.append((session, "a1", opp, comp(ev)))
-    census = pp.build_issue_census(obs, ["a1", "w1", "w2"], sessions_expected=2)
+    census = pp.build_issue_census(obs, ["a1", "wstruct1", "wsent1"], sessions_expected=2)
     c = census["a1"]
     sev = c["tiers"]["consistency"]["severities"]["minor"]
     check("F004 the denominator counts (session, opponent) opportunities",
@@ -366,27 +366,27 @@ def test_ranking_representative() -> None:
     stats = {"orig": stat(digest="dorig"), "r1_pin": stat(digest="d1", median=2.0),
              "r2_pin": stat(digest="d2", is_base=True, median=1.0),
              "a2": stat(digest="d2b")}
-    sel = pp.derive_ranking(stats, ["w1"], "r2_pin", {}, 2,
-                            representatives={"w1": "r1_pin"})
+    sel = pp.derive_ranking(stats, ["wstruct1"], "r2_pin", {}, 2,
+                            representatives={"wstruct1": "r1_pin"})
     # Rule 5: identity is the content digest, and a version that was not judged
-    # cannot win. `w1` has no panel row of its own (its bytes differ from the
+    # cannot win. `wstruct1` has no panel row of its own (its bytes differ from the
     # pin's by file name), so its content competes as `r1_pin` -- the bytes the
-    # panel actually scored -- and `w1` itself is not eligible.
+    # panel actually scored -- and `wstruct1` itself is not eligible.
     check("F005 a candidate deduplicated into a pin is NOT eligible itself",
-          "w1" not in sel["eligible"], str(sel["eligible"]))
+          "wstruct1" not in sel["eligible"], str(sel["eligible"]))
     check("F005 the trace names the judged member that carries the content",
           any("r1_pin" in str(t) and "not eligible" in str(t) for t in sel["trace"]),
           str(sel["trace"])[-300:])
     check("F005 the deduplicated candidate is never crowned",
-          sel["champion"] != "w1", sel["champion"])
+          sel["champion"] != "wstruct1", sel["champion"])
 
 
-def test_defect_audit_off() -> None:
-    print("\n== --no-defect-audit cleanup ==")
+def test_defect_triage_off() -> None:
+    print("\n== --no-defect-triage cleanup ==")
     root = scratch("auditoff_") / "root"
     reports = root / "reports"
     reports.mkdir(parents=True)
-    stale = reports / "round1_auditedTP_defects.csv"
+    stale = reports / "round1_triageTP_defects.csv"
     stale.write_text("stale\n", encoding="utf-8")
 
     class Ctx:
@@ -403,25 +403,25 @@ def test_defect_audit_off() -> None:
     real = pp.defect_list_rows
     pp.defect_list_rows = lambda ctx, r, agg: [{"defect_id": "D1"}]
     try:
-        res = pp.write_round_defect_audit(
+        res = pp.write_round_defect_triage(
             Ctx(root), 1, agg={"issue_rows": [{"x": 1}], "field": []}, use_agent=False)
     finally:
         pp.defect_list_rows = real
     check("F020 the disabled audit removes the stale TP-only family",
           not stale.exists(), str(stale))
-    meta = json.loads((reports / "round1_defect_audit.json").read_text(encoding="utf-8"))
+    meta = json.loads((reports / "round1_defect_triage.json").read_text(encoding="utf-8"))
     check("F020 the disabled audit records itself as off",
-          meta.get("audit") == "off" and meta.get("ok") is False, str(meta))
+          meta.get("triage") == "off" and meta.get("ok") is False, str(meta))
     check("F020 the result names the removal", res.get("removed"), str(res))
 
-    # R02: an explicit --no-defect-audit with an EMPTY defect list must still
+    # R02: an explicit --no-defect-triage with an EMPTY defect list must still
     # remove the previous success's family and record the disabled state.
-    meta_path = reports / "round1_defect_audit.json"
+    meta_path = reports / "round1_defect_triage.json"
     meta_path.unlink()
     stale.write_text("stale\n", encoding="utf-8")
     pp.defect_list_rows = lambda ctx, r, agg: []
     try:
-        res_empty = pp.write_round_defect_audit(
+        res_empty = pp.write_round_defect_triage(
             Ctx(root), 1, agg={"issue_rows": [], "field": []}, use_agent=False)
     finally:
         pp.defect_list_rows = real
@@ -429,11 +429,11 @@ def test_defect_audit_off() -> None:
           not stale.exists(), str(stale))
     check("R02 a zero-row disabled audit records itself as off",
           meta_path.exists()
-          and json.loads(meta_path.read_text(encoding="utf-8")).get("audit") == "off",
+          and json.loads(meta_path.read_text(encoding="utf-8")).get("triage") == "off",
           meta_path.read_text(encoding="utf-8") if meta_path.exists() else "missing")
     check("R02 the zero-row result is the disabled one, not 'no defect rows'",
           res_empty.get("rows") == 0
-          and res_empty.get("reason") == "the LLM defect audit is off", str(res_empty))
+          and res_empty.get("reason") == "the LLM defect triage is off", str(res_empty))
 
 
 def test_visual_template_gate() -> None:
@@ -532,7 +532,7 @@ def test_csv_formula() -> None:
     print("\n== CSV formula neutralisation ==")
     d = scratch("csv_")
     p = pp.write_csv_atomic(d / "r.csv", ["version", "evidence"],
-                            [{"version": "w1",
+                            [{"version": "wstruct1",
                               "evidence": '=HYPERLINK("http://evil","click")'},
                              {"version": 2, "evidence": -12}])
     text = p.read_text(encoding="utf-8")
@@ -625,7 +625,7 @@ def main() -> int:
     test_cover_letter_gate()
     test_census_opportunities()
     test_ranking_representative()
-    test_defect_audit_off()
+    test_defect_triage_off()
     test_visual_template_gate()
     test_atomic_secret_mode()
     test_safe_mkdir_and_compact()

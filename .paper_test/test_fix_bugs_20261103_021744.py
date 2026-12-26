@@ -156,7 +156,7 @@ def test_f09_audit_no_au_rows() -> None:
 def test_f14_integrate_rescan() -> None:
     print("\n== F14: integration rescan M21-M24 ==")
     sb = scratch("f14_")
-    text = pp.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1"])
+    text = pp.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1"])
     lines = text.splitlines()
     rescan = [l for l in lines if "frozen integration rescan set" in l
               or "M1-M17 + J1-J4" in l or "cover the" in l]
@@ -339,14 +339,14 @@ def test_f39_m30_pinned_seed() -> None:
           any("DROPPED" in e for e in errs), str(errs)[:220])
     # Deleting the pin must not silently fall back to the live pack.
     pp.m30_seed_pin_path(sb).unlink()
-    errs2, _w2 = pp.m30_hierarchy_problems(sb, frozen)
+    errs2, _wsent1 = pp.m30_hierarchy_problems(sb, frozen)
     check("F39 a deleted pin in a real sandbox is reported, not skipped",
           any("identity check is not skipped" in e for e in errs2), str(errs2)[:220])
     # A fully disposed ledger under a valid pin passes.
     pp.pin_m30_seed(sb, {"hierarchy": {"rows": rows, "count": len(rows)}})
     (sb / "work" / "M30_hierarchy_reconciliation.md").write_text(
         _m30_ledger(rows, ["OK — read it"] * len(rows)), encoding="utf-8")
-    errs3, _w3 = pp.m30_hierarchy_problems(sb, frozen)
+    errs3, _wstruct2 = pp.m30_hierarchy_problems(sb, frozen)
     check("F39 a fully disposed ledger passes", not errs3, str(errs3)[:220])
     # A PROMPT-less unit fixture keeps the pre-pin fallback (old R04 suites).
     fix = scratch("f39_fixture_")
@@ -355,7 +355,7 @@ def test_f39_m30_pinned_seed() -> None:
         json.dumps({"hierarchy": {"rows": rows, "count": len(rows)}}), encoding="utf-8")
     (fix / "work" / "M30_hierarchy_reconciliation.md").write_text(
         _m30_ledger(rows[:1], ["OK — read it"]), encoding="utf-8")
-    errs4, _w4 = pp.m30_hierarchy_problems(fix, frozen)
+    errs4, _wsent2 = pp.m30_hierarchy_problems(fix, frozen)
     check("F39 a PROMPT-less fixture still uses its live seed",
           any("DROPPED" in e for e in errs4), str(errs4)[:220])
     seed_src = inspect_source(pp.seed_evidence_pack)
@@ -440,7 +440,7 @@ def test_f80_hash_root_link() -> None:
     (root / "non-revised" / "raw-data").mkdir(parents=True)
     (root / "non-revised" / "raw-data" / "t.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     (root / "state.json").write_text("{}", encoding="utf-8")
-    sand = root / "runs" / "r1_w1"
+    sand = root / "runs" / "r1_wstruct1"
     (sand / "non-revised").mkdir(parents=True)
     os.symlink(root / "non-revised" / "raw-data", sand / "non-revised" / "raw-data")
     got = pp.hash_manifest(sand / "non-revised" / "raw-data", follow_dir_links=True)

@@ -1273,7 +1273,7 @@ class OnlySpec:
         self.stages = set()      # stages named without a round (all rounds)
         self.all_stages = False  # an `all`/`everything`/`*` item was given
         # round (or None = every round that has it) -> [session tokens], from
-        # `r1_w2`, `rewriter1`, `integrator2`, `r2_a2`, ...: WHICH producing
+        # `r1_wsent1`, `wstruct1`, `integrator2`, `r2_a2`, ...: WHICH producing
         # session runs (a whitelist; see entry_selected(), which run_round_runs
         # and drive_round read).
         self.sessions = {}
@@ -1283,7 +1283,7 @@ class OnlySpec:
         # and `entry_selected()` matches it verbatim.
         self.run_ids = {}
         # round (or None = every round that has it) -> [judge-session selectors]
-        # from `r1_judge_w2_j1`, `2:judge_i1_j1`, `w2_j1`, `judge1`: WHICH judge
+        # from `r1_judge_wsent1_j1`, `2:judge_i1_j1`, `wsent1_j1`, `judge1`: WHICH judge
         # sessions run (see judge_spec_for(), which expands them through
         # judges_enabled_spec/parse_judges_enabled).
         self.judge_selectors = {}
@@ -1332,9 +1332,9 @@ class OnlySpec:
     def judge_spec_for(self, r: int) -> str:
         """The judge-session selector this invocation gives round `r` ("" = none).
 
-        Roundless items (`w2_j1`) apply to every round; a round that has no such
+        Roundless items (`wsent1_j1`) apply to every round; a round that has no such
         version simply expands to nothing (see parse_judges_enabled). A
-        round-qualified item keeps its round in the selector (`r1_w2_j1`), so the
+        round-qualified item keeps its round in the selector (`r1_wsent1_j1`), so the
         expansion is scoped to THAT round even when the rounds have different
         `--judges` counts.
         """
@@ -1359,7 +1359,7 @@ class OnlySpec:
     def judge_class_named(self, r: int) -> bool:
         """Was the WHOLE judge stage named for round `r` (`judge`, `2:judge`, `all`)?
 
-        A judge SESSION selector (`r1_judge_w2_j1`, `w2_j1`) is not the class: it
+        A judge SESSION selector (`r1_judge_wsent1_j1`, `wsent1_j1`) is not the class: it
         asks for a smaller panel and must never clear one recorded earlier.
         """
         if self.all_stages:
@@ -1377,7 +1377,7 @@ class OnlySpec:
             class (`judge`, `2:judge`) select the whole step -- its panel is the
             CONFIGURED panel (`round_judges` per version) and the decision may run
             once that panel is complete;
-          * a judge SESSION selector (`r1_judge_w2_j1`, `judge1`, `w2_j1`, a
+          * a judge SESSION selector (`r1_judge_wsent1_j1`, `judge1`, `wsent1_j1`, a
             version without an index) runs exactly those sessions and NOTHING
             downstream: no winner is selected, nothing is pinned and the next
             round is not entered, even if the sessions it ran happen to complete
@@ -1395,7 +1395,7 @@ class OnlySpec:
 
     @staticmethod
     def _token_stage(tok: str) -> str:
-        """The stage a session token belongs to (`w2` -> rewrite, `a2` -> revise...)."""
+        """The stage a session token belongs to (`wsent1` -> rewrite, `a2` -> revise...)."""
         # Both CLI spellings name the same stage; the plan's own label is the
         # underscore form.
         vid = str(tok).replace("-", "_")
@@ -1499,7 +1499,7 @@ class OnlySpec:
     def selects_round(self, ctx: "Ctx", r: int) -> bool:
         """Does ANY session of round `r` run under this selection?
 
-        A roundless item (`w2`) applies to every round that has it, so a round
+        A roundless item (`wsent1`) applies to every round that has it, so a round
         whose plan never mentions the session is not "incomplete": it is simply
         untouched by this invocation (see _cmd_run_locked's round loop).
         """
@@ -1573,9 +1573,9 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
     stage names are rewrite, review, audit, revise, integrate and judge, plus the
     aliases people use in the round plan (w, a/a2, i, merge, j) and the plural
     spellings. A single AGENT session can be named instead of a whole stage:
-    `rewriter1`, `reviser1` (the a2 arm), `integrator2`, `w2`, `r1_w2`, `2:w2`,
+    `wstruct1`, `wsent1`, `reviser1` (the a2 arm), `integrator2`, `r1_wstruct1`,
     `reviewer`, `audit`; a judge session adds either the `judge` keyword
-    (`r1_judge_w2_j1`) or a `_j<k>` suffix (`w2_j1`), and `judge1`/`j1` is judge
+    (`r1_judge_wsent1_j1`) or a `_j<k>` suffix (`wsent1_j1`), and `judge1`/`j1` is judge
     index 1 of every version.
     """
     if raw is None:
@@ -1599,7 +1599,7 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
         if token in ("all", "everything", "*"):
             spec.all_stages = True
             continue
-        # `r1_judge_w2_j1` / `1_judge_w2` / `r1:judge:w2:j1`: WHICH judge sessions
+        # `r1_judge_wsent1_j1` / `1_judge_wsent1` / `r1:judge:wsent1:j1`: WHICH judge sessions
         # of one round run (see OnlySpec.judge_selectors).
         sel = re.fullmatch(r"r?(\d+)\s*[_:/.-]\s*judge\s*[_:/.-]\s*(.+)", token)
         if sel:
@@ -1615,27 +1615,27 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
                 f"j{_only_ordinal(sel.group(2), part, flag, 'judge index')}",
                 part, flag)
             continue
-        # `r2_r1_w2` / `r2_r1_w2_j1`: a PIN id as the version of one round's
+        # `r2_r1_wsent1` / `r2_r1_wsent1_j1`: a PIN id as the version of one round's
         # judge panel (the inherited base of round 2). `judge_item_parts()`
         # already reads this spelling; the parser used to reject it as an
         # unknown stage, so the documented selector could not reach a run.
-        sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(r\d+[_:/.-](?:w\d+|a\d+|i\d+))"
+        sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(r\d+[_:/.-](?:w(?:struct|sent)[1-9]\d*|a\d+|i\d+))"
                            r"((?:[_:/.-]j\d+)?)", token)
         if sel:
             _add_judge_selector(
                 spec, _only_ordinal(sel.group(1), part, flag, "round"),
                 sel.group(2) + sel.group(3), part, flag)
             continue
-        # `r1_w2` / `r1_guided_review` / `r1_audit`: ONE session of one round (a
+        # `r1_wsent1` / `r1_guided_review` / `r1_audit`: ONE session of one round (a
         # `_j<k>` tail makes it a judge session); the old spellings still work.
-        sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(w\d+|a\d+r?|i\d+|cr|guided_review|"
+        sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(w(?:struct|sent)[1-9]\d*|a\d+r?|i\d+|cr|guided_review|"
                            r"cold_start_review|review_finding_filtering|"
                            r"review_audit|audit|champion_audit|champion_repair|"
                            r"post_repair_judge|feedback|concerns|"
                            r"concern_audit|"
                            r"concern_repair|response_draft|response|response_audit|"
                            r"response_repair|"
-                           r"rewriter\d+|reviser\d+|integrator\d+|reviewer|reviewer_b|"
+                           r"reviser\d+|integrator\d+|reviewer|reviewer_b|"
                            r"review_b)((?:[_:/.-](?:b|j\d+))?)",
                            token)
         if sel:
@@ -1666,7 +1666,7 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
                     session, part, flag)
             continue
         # `r1_a2_revise`: the exact RUN ID `agents` prints for a revise arm (the
-        # others -- `r1_w1`, `r1_i1`, `r1_guided_review`, `r1_audit` -- are already
+        # others -- `r1_wstruct1`, `r1_i1`, `r1_guided_review`, `r1_audit` -- are already
         # session ids, so only the revise arm needs the suffix).
         sel = re.fullmatch(r"r(\d+)\s*[_:/.-]\s*(a\d+r?)[_:/.-](audit|repair|verify)",
                            token)
@@ -1689,7 +1689,7 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
         m = re.fullmatch(r"([0-9][0-9,\-\s]*)\s*[:/.]\s*(.+?)\s*", token)
         if m and re.match(r"^\s*\d", m.group(1)):
             # `ROUND[:.]STAGE` (or `ROUND:all`): a per-round stage selection; the
-            # stage side may itself name one session (`2:w2`, `2:rewriter1`) or
+            # stage side may itself name one session (`2:wsent1`, `2:wstruct1`) or
             # carry judge sessions (`2:judge_i1_j1`, `2:judge1`).
             rounds = parse_only_rounds(m.group(1), part, flag)
             stage_token = m.group(2).strip()
@@ -1708,7 +1708,7 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
                 for r in rounds:
                     _add_judge_selector(spec, r, stage_token, part, flag)
                 continue
-            elif re.fullmatch(r"(?:w\d+|a\d+r?|i\d+|cr|rewriter\d+|reviser\d+|revise\d+|"
+            elif re.fullmatch(r"(?:w(?:struct|sent)[1-9]\d*|a\d+r?|i\d+|cr|reviser\d+|revise\d+|"
                               r"integrator\d+|integrate\d+|reviewer|reviewer_b|review_b)"
                               r"(?:[_:/.-]j\d+)?", stage_token):
                 is_judge = re.fullmatch(r".+?[_:/.-]j\d+", stage_token)
@@ -1744,12 +1744,12 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
         if re.fullmatch(r"judge_[0-9a-z]+(?:_j\d+)?", token):
             _add_judge_run_id(spec, token, part)
             continue
-        # `w2_j1` / `i1_j2` / `a2_j1` / `orig_j2`: a judge session named WITHOUT a
+        # `wsent1_j1` / `i1_j2` / `a2_j1` / `orig_j2`: a judge session named WITHOUT a
         # round applies to every round that has that version.
-        if re.fullmatch(r"(?:a\d+r?|w\d+|i\d+|cr|orig)[_:/.-]j\d+", token):
+        if re.fullmatch(r"(?:a\d+r?|w(?:struct|sent)[1-9]\d*|i\d+|cr|orig)[_:/.-]j\d+", token):
             _add_judge_selector(spec, None, token, part, flag)
             continue
-        # `w2` / `rewriter2` / `integrator1` / `reviser1` / `reviewer`: ONE
+        # `wstruct1` / `integrator1` / `reviser1` / `reviewer`: ONE
         # producing session, in every round that has it. `a2` alone stays the
         # documented revise ALIAS (the stage branch below), so the un-suffixed
         # revise spelling must be `reviser1`. The guided review's own session
@@ -1757,7 +1757,7 @@ def parse_only_spec(raw, flag: str = "--only") -> OnlySpec:
         # `guided_review`/`guided_review_b` and the pre-rename
         # `review`/`review_b` -- because a bare `guided_review` is also a
         # legitimate STAGE name, and the stage branch below handles that one.
-        if re.fullmatch(r"(?:w\d+|i\d+|rewriter\d+|writer\d+|reviser\d+|revise\d+|"
+        if re.fullmatch(r"(?:w(?:struct|sent)[1-9]\d*|i\d+|reviser\d+|revise\d+|"
                         r"integrator\d+|integrate\d+|reviewer|review_b|guided_review_b)",
                         token):
             _add_session_token(spec, None, token, part, flag)
@@ -1778,7 +1778,7 @@ def _add_judge_selector(spec: "OnlySpec", r, session: str, part: str,
 
     The round's judge stage is implied (the selector is a WHITELIST of its
     sessions), and the round filter picks up a round-qualified item so
-    `--only r1_judge_w2_j1` never looks at the other rounds.
+    `--only r1_judge_wsent1_j1` never looks at the other rounds.
     """
     if r is not None and int(r) < 1:
         die(f"{flag}: {part!r} names round {r}; rounds are 1-based", code=2)
@@ -1827,6 +1827,21 @@ def resolve_judge_run_ids(ctx: Ctx, only, label: str = "[run]", sink=None,
             for _side in ([pre_side] if pre_side else []) + [CHAMPION_REPAIRED_ID]:
                 key = judge_token_for(ctx, r, f"post_repair|{_side}")
                 index.setdefault(key, (int(r), str(_side), "post_repair_judge"))
+        # The report-only rewrite/integrate/conform audit pairs use their own
+        # opaque tokens; index them too so an `agents`-printed id resolves.
+        if "audit_pair_specs" in globals():
+            try:
+                _pair_specs = audit_pair_specs(ctx, r)
+            except Exception:                                     # noqa: BLE001
+                _pair_specs = []
+            for _spec in _pair_specs:
+                for _side in (_spec.get("pre_vid"), _spec.get("post_vid")):
+                    if not _side:
+                        continue
+                    key = judge_token_for(
+                        ctx, r, f"audit_pair|{_spec.get('key')}|{_side}")
+                    index.setdefault(key, (int(r), str(_side),
+                                           "post_repair_judge"))
     for tok, part in list(only.judge_run_ids):
         m = re.fullmatch(r"judge_([0-9a-z]+?)(?:_j(\d+))?", str(tok))
         hit = index.get(m.group(1)) if m else None
@@ -1862,7 +1877,7 @@ def _add_session_token(spec: "OnlySpec", r, session: str, part: str,
                        flag: str = "--only") -> None:
     """Record one session selector on an OnlySpec (`r` None = every round that has it).
 
-    A token is a producing session's id (`w2`, `a2`, `i1`, `review`, `review_b`,
+    A token is a producing session's id (`wsent1`, `a2`, `i1`, `review`, `review_b`,
     `audit`); the stage class it belongs to is implied (see
     `OnlySpec._token_stage`).
     """
@@ -1888,7 +1903,7 @@ def _add_run_id(spec: "OnlySpec", r, run_id: str, part: str,
 
 def _add_session_id(spec: "OnlySpec", r, session_id: str, part: str,
                     flag: str = "--only") -> None:
-    """Record one session by its EXACT pipeline id (`a2`, `w1`, `i3`, `review`...).
+    """Record one session by its EXACT pipeline id (`a2`, `wstruct1`, `i3`, `review`...).
 
     This is the spelling the round plan, the run ids and `agents` use, so nothing
     is re-indexed here: `a2` is the a2 ARM (the friendly "reviser 2" spelling,
@@ -1898,15 +1913,15 @@ def _add_session_id(spec: "OnlySpec", r, session_id: str, part: str,
     if sid == "a1":
         die(f"{flag}: {part!r} names a1, the round base COPY -- it has no agent session "
             f"(use `reviser1` for the first reviser, which edits a1 into a2)", code=2)
-    if not re.fullmatch(r"(?:w\d+|a\d+|i\d+|guided_review|guided_review_b|"
+    if not re.fullmatch(r"(?:w(?:struct|sent)[1-9]\d*|a\d+|i\d+|guided_review|guided_review_b|"
                         r"cold_start_review|review_finding_filtering|review_audit|"
                         r"audit|champion_audit|champion_repair|post_repair_judge|"
                         r"feedback|concerns|"
                         r"concern_audit|concern_repair|response_draft|response|"
                         r"response_audit|response_repair)", sid):
         die(f"{flag}: {part!r} is not a session this pipeline knows (use a stage name, or a "
-            f"session such as `rewriter1`, `reviser1`, `integrator1`, `review`, `audit`, `w2`, "
-            f"`w2_j1`, `r1_w2`, `r1_judge_w2_j1`)", code=2)
+            f"session such as `wstruct1`, `wsent1`, `reviser1`, `integrator1`, `review`, "
+            f"`audit`, `wstruct1_j1`, `r1_wstruct1`, `r1_judge_wstruct1_j1`)", code=2)
     if r is not None:
         spec.rounds.add(int(r))
     spec.sessions.setdefault(None if r is None else int(r), []).append(sid)
@@ -1916,7 +1931,7 @@ def _judge_selector_token(raw: str, part: str, flag: str = "--only") -> str:
     """Normalize one JUDGE-session selector (`integrator2_j1` -> `i2_j1`).
 
     `judge1`/`j1` is judge index 1 of every version; a version id without an
-    index (`w2`, `i1`) is every judge session of that version (the historical
+    index (`wsent1`, `i1`) is every judge session of that version (the historical
     behaviour). An un-indexed `a2` keeps the pipeline's own arm id (unlike the
     producing spelling, where `a2` is the revise ALIAS and `reviser1` is the
     first reviser -> a2).
@@ -1930,15 +1945,16 @@ def _judge_selector_token(raw: str, part: str, flag: str = "--only") -> str:
     m = re.fullmatch(r"(a\d+r|cr)(?:[_:/.-]j(\d+))?", tok)
     if m:
         return m.group(1) + (f"_j{m.group(2)}" if m.group(2) else "")
-    m = re.fullmatch(r"(rewriter|writer|w|reviser|revise|a|integrator|integrate|i)"
+    m = re.fullmatch(r"(w(?:struct|sent)[1-9]\d*)(?:[_:/.-]j(\d+))?", tok)
+    if m:
+        return m.group(1) + (f"_j{m.group(2)}" if m.group(2) else "")
+    m = re.fullmatch(r"(reviser|revise|a|integrator|integrate|i)"
                      r"(\d+)(?:[_:/.-]j(\d+))?", tok)
     if m:
         cls, idx, j = (m.group(1),
                        _only_ordinal(m.group(2), part, flag, "session index"),
                        m.group(3))
-        if cls in ("rewriter", "writer", "w"):
-            vid = f"w{idx}"
-        elif cls in ("reviser", "revise"):
+        if cls in ("reviser", "revise"):
             vid = f"a{idx + 1}"          # reviser N is the a{N+1} arm
         elif cls == "a":
             vid = f"a{idx}"              # the pipeline's own arm id, as before
@@ -1947,16 +1963,18 @@ def _judge_selector_token(raw: str, part: str, flag: str = "--only") -> str:
         return vid + (f"_j{j}" if j else "")
     if re.fullmatch(r"orig(?:[_:/.-]j\d+)?", tok):
         return tok
-    if re.fullmatch(r"r\d+[_:/.-](?:w\d+|a\d+|i\d+)(?:[_:/.-]j\d+)?", tok):
-        # A PIN id (`r1_w2`) is a legal judge-field version: it names the
+    if re.fullmatch(r"r\d+[_:/.-](?:w(?:struct|sent)[1-9]\d*|a\d+|i\d+)(?:[_:/.-]j\d+)?", tok):
+        # A PIN id (`r1_wstruct1`) is a legal judge-field version: it names the
         # inherited base of a later round.
         return tok
     die(f"{flag}: {part!r} is not a judge session this pipeline knows (use `judge` for the whole "
-        f"stage, or a session such as `r1_judge_w2_j1`, `w2_j1`, `integrator2_j1` or `judge1`)", code=2)
+        f"stage, or a session such as `r1_judge_wstruct1_j1`, `wstruct1_j1`, "
+        f"`integrator2_j1` or `judge1`)", code=2)
 
 
 def _session_token(raw: str, part: str, flag: str = "--only") -> str:
-    """Normalize one session token: `rewriter2` -> `w2`, `reviser1` -> `a2`, ...
+    """Normalize one session token: `reviser1` -> `a2`, `integrator2` -> `i2`, ...
+
 
     The friendly class+index spellings the operator is most likely to type are
     mapped onto the pipeline's own version ids. An empty token is refused with
@@ -1965,14 +1983,8 @@ def _session_token(raw: str, part: str, flag: str = "--only") -> str:
     tok = str(raw).strip().strip("_:/.-").lower().replace(" ", "")
     if not tok:
         die(f"{flag}: {part!r} names no session (use a stage name, or a session such as "
-            f"`rewriter1`, `integrator2`, `w2`, `r1_w2` or `r1_judge_w2_j1`)", code=2)
-    m = re.fullmatch(r"(rewriter|writer|w)(\d+)", tok)
-    if m:
-        n = _only_ordinal(m.group(2), part, flag, "session index")
-        if n < 1:
-            die(f"{flag}: {part!r} names {tok}: session indices are 1-based "
-                f"(`rewriter1`/`w1` is the first rewrite arm)", code=2)
-        return f"w{n}"
+            f"`wstruct1`, `wsent1`, `integrator2`, `r1_wstruct1` or "
+            f"`r1_judge_wstruct1_j1`)", code=2)
     m = re.fullmatch(r"(reviser|revise|a)(\d+)", tok)
     if m:
         # The pipeline numbers its revise arms a2, a3, ... (a1 is the base copy),
@@ -1998,7 +2010,7 @@ def _session_token(raw: str, part: str, flag: str = "--only") -> str:
     m = re.fullmatch(r"(guided_review|reviewer|review)(_?b)?", tok)
     if m:
         return "guided_review_b" if m.group(2) else "guided_review"
-    if re.fullmatch(r"(?:a1|w\d+|a\d+|i\d+|orig|guided_review|guided_review_b|"
+    if re.fullmatch(r"(?:a1|w(?:struct|sent)[1-9]\d*|a\d+|i\d+|orig|guided_review|guided_review_b|"
                     r"cold_start_review|review_finding_filtering|review_audit|"
                     r"audit|champion_audit|champion_repair|post_repair_judge|"
                     r"feedback|concerns|"
@@ -2011,12 +2023,12 @@ def _session_token(raw: str, part: str, flag: str = "--only") -> str:
             die(f"{flag}: {part!r} names the pristine original, which has no agent session", code=2)
         return tok
     die(f"{flag}: {part!r} is not a session this pipeline knows (use a stage name, or a session "
-        f"such as `rewriter1`, `reviser1`, `integrator1`, `guided_review`, `audit`, `w2`, `w2_j1`, "
-        f"`r1_w2`, `r1_judge_w2_j1`)", code=2)
+        f"such as `wstruct1`, `wsent1`, `reviser1`, `integrator1`, `guided_review`, "
+        f"`audit`, `wstruct1_j1`, `r1_wstruct1`, `r1_judge_wstruct1_j1`)", code=2)
 
 
 def session_id_of_entry(entry: dict) -> str:
-    """The id of the agent session a round-plan entry runs (`w2`, `a2`, `review`...).
+    """The id of the agent session a round-plan entry runs (`wsent1`, `a2`, `review`...).
 
     Review and audit entries carry no `vid`; their session id is the bare stage
     name, except the second review session of `--review-split`, which is

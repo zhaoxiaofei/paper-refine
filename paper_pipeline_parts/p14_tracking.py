@@ -24,7 +24,7 @@ from __future__ import annotations
 #     token = original      the pre-conformed submission (non-revised/)
 #             a1            the round base (from round 2: the pinned champion of
 #                           round r-1, published as round<r-1>_winner/)
-#             w<k> / a<k>   the k-th rewrite / revision of this round -- the
+#             wstruct<k>/wsent<k> / a<k>   the k-th rewrite / revision of this round -- the
 #                           base an integration run reworked (its self/ member)
 #             winner<r>     the published winner of round r
 #
@@ -76,7 +76,7 @@ LATEXDIFF_TIMEOUT = 600
 TRACKING_TOKEN_SCHEME = (
     "<token> is the baseline a copy was compared against: `original` for the "
     "pre-conformed submission (non-revised/), or the baseline version's id -- the "
-    "round base `a1`, a rewrite `w<k>`, a revision `a<k>` (an integration's own "
+    "round base `a1`, a rewrite `wstruct<k>`/`wsent<k>`, a revision `a<k>` (an integration's own "
     "self/ member), or `winner<r>` for the published winner of round r")
 TRACKING_MANIFEST_NOTES = (
     "A copy named <name>.tracking-<token>.<ext> shows the difference between the "
@@ -181,7 +181,7 @@ def tracking_previous_baseline(ctx: Ctx, r: int, vid: str) -> tuple:
     rewrite   -> `a1` (the round base = the version before it was rewritten)
     revise    -> `a1` (the round base = the version before it was reviewed)
     integrate -> the integration's own `self/` member id, which is a pool id
-                 (`a1`, `w<k>` or `a<k>`) -- the version it reworked
+                 (`a1`, `wstruct<k>`/`wsent<k>` or `a<k>`) -- the version it reworked
     a1/other  -> none: a1 IS the previous version (round 1: a copy of the
                  pristine original; round r>1: a copy of the previous
                  champion), so a copy against itself would say nothing.
@@ -1899,7 +1899,9 @@ def tracking_readme(manifest: dict) -> str:
          "| `<name>.tracking-original.ext` | vs the pre-conformed submission (`non-revised/`) |",
          "| `<name>.tracking-a1.ext` | vs the round base `a1` (for round r > 1: the pinned "
          "champion of round r-1, published as `round<r-1>_winner/`) |",
-         "| `<name>.tracking-w<k>.ext` | vs the k-th rewritten candidate (an integration's own "
+         "| `<name>.tracking-wstruct<k>.ext` | vs the k-th structural rewrite (an integration's own "
+         "base) |",
+         "| `<name>.tracking-wsent<k>.ext` | vs the k-th sentence rewrite (an integration's own "
          "base) |",
          "| `<name>.tracking-a<k>.ext` | vs the k-th revised candidate (an integration's own "
          "base) |",

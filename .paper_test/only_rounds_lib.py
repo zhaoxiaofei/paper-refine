@@ -11,7 +11,7 @@ repo's stub agents:
     started or adopted, so a filtered invocation leaves them pending.
   * `setup --integrators 0x5` (a per-round 32-bit mask) selects which pool
     members run an integration: bit (k-1) belongs to the k-th pool member
-    [a1, w1..wM, a2..a{1+N}]. A clear bit means no session, no judge row and no
+    [a1, wstruct1..wstructM/wsent1..wsentM, a2..a{1+N}]. A clear bit means no session, no judge row and no
     chance to win; the default is 0xFFFFFFFF,0xFFFFFFFF,0x0 -- rounds 1-2 keep
     every applicable agent and the final review-audit-revise round stages none.
   * `setup --judges 1,2` sets the number of judge sessions per version PER
@@ -187,7 +187,7 @@ def test_integrator_mask():
     p = run(root)
     out = p.stdout + p.stderr
     st = state_of(root)
-    # pool = [a1, w1, w2, a2]; mask 0x5 = bits 0 and 2 -> i1 (a1) and i3 (w2).
+    # pool = [a1, wstruct1, wsent1, a2]; mask 0x5 = bits 0 and 2 -> i1 (a1) and i3 (wsent1).
     check("the mask 0x5 plans exactly the arms i1 and i3",
           [v for v in ("r1_i1", "r1_i2", "r1_i3", "r1_i4") if st["runs"].get(v)]
           == ["r1_i1", "r1_i3"],
@@ -294,7 +294,7 @@ def test_plan_survives_a_config_edit():
     ctx = nb.Ctx(root)
     ctx.load()
     check("the recorded mask still selects only i1 and i3",
-          nb.round_candidate_ids_run(ctx, 1) == ["w1", "w2", "a2", "i1", "i3"],
+          nb.round_candidate_ids_run(ctx, 1) == ["wstruct1", "wsent1", "a2", "i1", "i3"],
           str(nb.round_candidate_ids_run(ctx, 1)))
     check("the recorded judge count is still the round's panel size",
           nb.round_judges(ctx, 1) == 1, str(nb.round_judges(ctx, 1)))
@@ -308,22 +308,22 @@ def test_plan_survives_a_config_edit():
 
 def test_only_judge_sessions():
     print()
-    print("== `run --only r1_judge_w2_j1` runs ONE judge session ==")
+    print("== `run --only r1_judge_wsent1_j1` runs ONE judge session ==")
     # --- the grammar --------------------------------------------------------
-    o = nb.parse_only_spec("r1_judge_w2_j1")
-    check("O1 `r1_judge_w2_j1` = round 1, judge stage, session w2_j1",
+    o = nb.parse_only_spec("r1_judge_wsent1_j1")
+    check("O1 `r1_judge_wsent1_j1` = round 1, judge stage, session wsent1_j1",
           sorted(o.rounds) == [1] and o.classes_for(1) == {"judge"}
-          and o.judge_spec_for(1) == "r1_w2_j1" and o.judge_spec_for(2) == ""
-          and not o.is_everything() and "judge session(s) w2_j1" in o.describe(),
+          and o.judge_spec_for(1) == "r1_wsent1_j1" and o.judge_spec_for(2) == ""
+          and not o.is_everything() and "judge session(s) wsent1_j1" in o.describe(),
           o.describe())
-    o2 = nb.parse_only_spec("2:judge_i1_j1,r1_judge_w2")
+    o2 = nb.parse_only_spec("2:judge_i1_j1,r1_judge_wsent1")
     check("O2 the `ROUND:judge_…` form and several selectors combine",
           sorted(o2.rounds) == [1, 2] and o2.classes_for(2) == {"judge"}
-          and o2.judge_spec_for(1) == "r1_w2" and o2.judge_spec_for(2) == "r2_i1_j1",
+          and o2.judge_spec_for(1) == "r1_wsent1" and o2.judge_spec_for(2) == "r2_i1_j1",
           f"{o2.judge_spec_for(1)} / {o2.judge_spec_for(2)}")
-    o3 = nb.parse_only_spec("w2_j1")
+    o3 = nb.parse_only_spec("wsent1_j1")
     check("O3 a roundless session name applies to every round that has it",
-          o3.judge_spec_for(1) == "w2_j1" and o3.judge_spec_for(2) == "w2_j1"
+          o3.judge_spec_for(1) == "wsent1_j1" and o3.judge_spec_for(2) == "wsent1_j1"
           and not o3.rounds, o3.describe())
     check("O4 plain stage, round and `all` items are unchanged",
           nb.parse_only_spec("judge").judge_spec_for(1) == ""
@@ -341,14 +341,14 @@ def test_only_judge_sessions():
     run(root, "--only", "rewrite")
     st = state_of(root)
     check("O6 the pool ran without any judge session",
-          not kinds_of(st, 1, "judge") and st["runs"]["r1_w1"]["status"] == "done",
+          not kinds_of(st, 1, "judge") and st["runs"]["r1_wstruct1"]["status"] == "done",
           str(kinds_of(st, 1, "judge")))
-    p1 = run(root, "--only", "r1_judge_w1_j1")
+    p1 = run(root, "--only", "r1_judge_wstruct1_j1")
     st = state_of(root)
     judges = kinds_of(st, 1, "judge")
     rrec = st["rounds"]["1"]
-    check("O7 only the selected session ran, and it judged w1",
-          len(judges) == 1 and st["runs"][judges[0]].get("target_id") == "w1"
+    check("O7 only the selected session ran, and it judged wstruct1",
+          len(judges) == 1 and st["runs"][judges[0]].get("target_id") == "wstruct1"
           and st["runs"][judges[0]].get("judge_index") == 1,
           str([(j, st["runs"][j].get("target_id"), st["runs"][j].get("judge_index"))
                for j in judges]))
@@ -385,7 +385,7 @@ def test_only_judge_sessions():
     # --- a wrong session name is refused before any session starts --------
     tmp2 = scratch("paper_only_judge_bad_")
     root2 = make_root(tmp2, rounds=1, rewrites=1, revises=0, integrators="0x0", judges=2)
-    bad = run(root2, "--only", "r1_judge_w1_j7")
+    bad = run(root2, "--only", "r1_judge_wstruct1_j7")
     st2 = state_of(root2)
     check("O10 an unknown judge index dies with the valid range, before any session",
           bad.returncode != 0 and "judge index 7 is outside 1..2" in (bad.stdout + bad.stderr)
@@ -395,11 +395,11 @@ def test_only_judge_sessions():
     # --- a remembered selection survives a later invocation, `judge` clears it
     ctx2 = nb.Ctx(root2)
     ctx2.load()
-    ctx2.round_rec(1)["judges_enabled"] = "w1_j1"      # as a selector run records it
+    ctx2.round_rec(1)["judges_enabled"] = "wstruct1_j1"      # as a selector run records it
     ctx2.save_state()
     check("O11 a pending round remembers the selector recorded by a previous invocation",
-          nb.judges_enabled_spec(ctx2, 1) == "w1_j1"
-          and nb.enabled_judges(ctx2, 1, "w1") == 1
+          nb.judges_enabled_spec(ctx2, 1) == "wstruct1_j1"
+          and nb.enabled_judges(ctx2, 1, "wstruct1") == 1
           and nb.enabled_judges(ctx2, 1, "a1") == 0,
           f"{nb.judges_enabled_spec(ctx2, 1)}")
     run(root2, "--only", "judge")
@@ -416,10 +416,10 @@ def test_only_judge_sessions():
     ctx_o = nb.Ctx(root)
     ctx_o.load()
     field_ids = [e["id"] for e in ((st.get("rounds", {}).get("1") or {}).get("field_entries")
-                                   or [])] or ["orig", "w1"]
+                                   or [])] or ["orig", "wstruct1"]
     ctx_o.state["runs"]["judge_out_of_range_j9"] = {
         "id": "judge_out_of_range_j9", "kind": "judge", "round": 1, "status": "done",
-        "judge_index": 9, "target_id": "w1", "sandbox": "runs/judge_out_of_range_j9",
+        "judge_index": 9, "target_id": "wstruct1", "sandbox": "runs/judge_out_of_range_j9",
         "attempts": 1}
     ctx_o.save_state()
     agg = nb.aggregate_round(ctx_o, 1, field_ids)
@@ -432,16 +432,16 @@ def test_only_judge_sessions():
 
 def test_only_agent_sessions():
     print()
-    print("== `run --only rewriter2` / `integrator2` select ONE agent session ==")
+    print("== `run --only wsent1` / `integrator2` select ONE agent session ==")
     # --- the grammar --------------------------------------------------------
-    check("A1 `ROUND:rewriter2` = round 1's second rewrite session, and nothing else",
-          sorted(nb.parse_only_spec("1:rewriter2").rounds) == [1]
-          and nb.parse_only_spec("1:rewriter2").session_tokens_for(1) == ["w2"]
-          and nb.parse_only_spec("1:rewriter2").classes_for(1) == set(),
-          nb.parse_only_spec("1:rewriter2").describe())
+    check("A1 `ROUND:wsent1` = round 1's second rewrite session, and nothing else",
+          sorted(nb.parse_only_spec("1:wsent1").rounds) == [1]
+          and nb.parse_only_spec("1:wsent1").session_tokens_for(1) == ["wsent1"]
+          and nb.parse_only_spec("1:wsent1").classes_for(1) == set(),
+          nb.parse_only_spec("1:wsent1").describe())
     check("A2 the friendly spellings map onto the pipeline's own session ids",
-          nb.parse_only_spec("rewriter1").session_tokens_for(1) == ["w1"]
-          and nb.parse_only_spec("w2").session_tokens_for(1) == ["w2"]
+          nb.parse_only_spec("wstruct1").session_tokens_for(1) == ["wstruct1"]
+          and nb.parse_only_spec("wsent1").session_tokens_for(1) == ["wsent1"]
           and nb.parse_only_spec("reviser1").session_tokens_for(1) == ["a2"]
           and nb.parse_only_spec("integrator2").session_tokens_for(1) == ["i2"]
           and nb.parse_only_spec("r2_i1").session_tokens_for(2) == ["i1"]
@@ -455,10 +455,10 @@ def test_only_agent_sessions():
           and nb.parse_only_spec("judge1").judge_spec_for(1) == "j1"
           and not nb.parse_only_spec("judge1").judge_class_named(1))
     check("A4 a round-qualified session keeps its round in the judge selector",
-          nb.parse_only_spec("r1_judge_w2_j1").judge_spec_for(1) == "r1_w2_j1"
-          and nb.parse_only_spec("r1_judge_w2_j1").judge_spec_for(2) == ""
-          and nb.parse_only_spec("r1_w2_j1").judge_spec_for(1) == "r1_w2_j1"
-          and nb.parse_only_spec("w2_j1").judge_spec_for(1) == "w2_j1")
+          nb.parse_only_spec("r1_judge_wsent1_j1").judge_spec_for(1) == "r1_wsent1_j1"
+          and nb.parse_only_spec("r1_judge_wsent1_j1").judge_spec_for(2) == ""
+          and nb.parse_only_spec("r1_wsent1_j1").judge_spec_for(1) == "r1_wsent1_j1"
+          and nb.parse_only_spec("wsent1_j1").judge_spec_for(1) == "wsent1_j1")
     check("A4b the items are a UNION: a roundless item keeps its rounds in play",
           nb.parse_only_spec("review,2:merge").covers_round(1)
           and nb.parse_only_spec("review,2:merge").covers_round(2)
@@ -476,12 +476,12 @@ def test_only_agent_sessions():
                   str(e.code))
     tmp0 = scratch("paper_only_agent_gate_")
     root0 = make_root(tmp0, rounds=1, rewrites=2, revises=1, integrators="0xFFFFFFFF", judges=1)
-    for bad in ("rewriter9", "integrator9"):
+    for bad in ("wstruct5", "integrator9"):
         p0 = run(root0, "--only", bad)
         check(f"A5 `--only {bad}` is refused with the sessions the round plans",
               p0.returncode != 0
               and "no round of this pipeline runs session(s)" in (p0.stdout + p0.stderr)
-              and "round 1 plans w1, w2" in (p0.stdout + p0.stderr),
+              and "round 1 plans wstruct1, wsent1" in (p0.stdout + p0.stderr),
               (p0.stdout + p0.stderr).strip().splitlines()[-1][:150])
     p0 = run(root0, "--only", "1:reviser9")
     check("A5 a round-qualified typo is refused against THAT round's plan",
@@ -492,36 +492,36 @@ def test_only_agent_sessions():
     # --- one producing session runs, and NOTHING else ------------------------
     tmp = scratch("paper_only_agent_")
     root = make_root(tmp, rounds=1, rewrites=2, revises=1, integrators="0xFFFFFFFF", judges=1)
-    p = run(root, "--only", "rewriter2")
+    p = run(root, "--only", "wsent1")
     st = state_of(root)
     done = {rid for rid, rec in st["runs"].items() if rec.get("status") == "done"}
-    check("A6 `--only rewriter2` runs w2 and nothing else (no judge wave either)",
-          done == {"r1_a1", "r1_w2"}, str(sorted(done)))
+    check("A6 `--only wsent1` runs wsent1 and nothing else (no judge wave either)",
+          done == {"r1_a1", "r1_wsent1"}, str(sorted(done)))
     check("A7 a producing-session selection never starts the judge wave",
           not kinds_of(st, 1, "judge")
           and "the judge wave and the round decision are NOT started" in (p.stdout + p.stderr),
           str(kinds_of(st, 1, "judge")))
-    p = run(root, "--only", "1:rewriter1")
+    p = run(root, "--only", "1:wstruct1")
     st = state_of(root)
-    check("A8 `--only 1:rewriter1` adds exactly w1",
+    check("A8 `--only 1:wstruct1` adds exactly wstruct1",
           {rid for rid, rec in st["runs"].items() if rec.get("status") == "done"}
-          == {"r1_a1", "r1_w1", "r1_w2"}, str(sorted(st["runs"])))
+          == {"r1_a1", "r1_wstruct1", "r1_wsent1"}, str(sorted(st["runs"])))
 
     # --- a roundless item applies to the rounds that have the session --------
     root2 = make_root(scratch("paper_only_agent_r2_"), rounds=2, rewrites="2,1", revises="1,1",
                       integrators="0xFFFFFFFF", judges=1)
-    p2 = run(root2, "--only", "w2")
+    p2 = run(root2, "--only", "wsent1")
     st2 = state_of(root2)
     check("A9 a roundless session item runs where it exists and skips the rest",
-          (st2["runs"].get("r1_w2") or {}).get("status") == "done"
-          and (st2["runs"].get("r1_w1") or {}).get("status") != "done"
+          (st2["runs"].get("r1_wsent1") or {}).get("status") == "done"
+          and (st2["runs"].get("r1_wstruct1") or {}).get("status") != "done"
           and not any(rec.get("round") == 2 for rec in st2["runs"].values())
           and "round 1 is incomplete" in (p2.stdout + p2.stderr),
           str(sorted(st2["runs"])))
-    j9 = json.loads(cli("agents", "--root", str(root2), "--only", "w2", "--json").stdout)
+    j9 = json.loads(cli("agents", "--root", str(root2), "--only", "wsent1", "--json").stdout)
     check("A9 the dry plan keeps a roundless item to the rounds that have the session",
           [row["round"] for row in j9["rounds"]] == [1]
-          and [s["id"] for s in j9["rounds"][0]["producing"]] == ["r1_w2"],
+          and [s["id"] for s in j9["rounds"][0]["producing"]] == ["r1_wsent1"],
           json.dumps(j9["rounds"])[:160])
 
     # --- an integration waits for the WHOLE pool, then runs alone -----------
@@ -531,9 +531,9 @@ def test_only_agent_sessions():
     st3 = state_of(root3)
     check("A10 `--only integrator2` starts nothing while the pool is missing",
           all((st3["runs"].get(rid) or {}).get("status") != "done"
-              for rid in ("r1_w1", "r1_guided_review", "r1_a2_revise", "r1_i1", "r1_i2")),
+              for rid in ("r1_wstruct1", "r1_guided_review", "r1_a2_revise", "r1_i1", "r1_i2")),
           str({rid: (st3["runs"].get(rid) or {}).get("status")
-               for rid in ("r1_w1", "r1_guided_review", "r1_a2_revise", "r1_i1", "r1_i2")}))
+               for rid in ("r1_wstruct1", "r1_guided_review", "r1_a2_revise", "r1_i1", "r1_i2")}))
     run(root3, "--only", "rewrite,review,audit,revise")
     run(root3, "--only", "integrator2")
     st3 = state_of(root3)
@@ -555,7 +555,7 @@ def test_only_accepts_the_printed_ids():
           and nb.parse_only_spec("r1_a2").session_tokens_for(1) == ["a2"]
           and nb.parse_only_spec("2:a3").session_tokens_for(2) == ["a3"]
           and nb.parse_only_spec("r1_reviser2").session_tokens_for(1) == ["a3"]
-          and nb.parse_only_spec("r1_w1").session_tokens_for(1) == ["w1"]
+          and nb.parse_only_spec("r1_wstruct1").session_tokens_for(1) == ["wstruct1"]
           and nb.parse_only_spec("r1_guided_review").session_tokens_for(1) == ["guided_review"])
     check("H2 `judge_<k>` and the round-qualified index forms parse",
           nb.parse_only_spec("judge_1").judge_spec_for(1) == "j1"
@@ -574,21 +574,21 @@ def test_only_accepts_the_printed_ids():
     root = make_root(tmp, rounds=1, rewrites=1, revises=0, integrators="0x0", judges=3)
     run(root, "--only", "rewrite")
     j = json.loads(cli("agents", "--root", str(root), "--json").stdout)
-    w1_ids = [s["id"] for row in j["rounds"] for s in row["judge"] if s["target"] == "w1"]
+    w1_ids = [s["id"] for row in j["rounds"] for s in row["judge"] if s["target"] == "wstruct1"]
     check("H4 `agents` prints the judge ids with their targets", len(w1_ids) == 3, str(w1_ids))
     ctx = nb.Ctx(root)
     ctx.load()
     check("H4 the printed token is the resolved (round, version) token",
-          w1_ids[0] == nb.rid_judge(1, nb.judge_token_for(ctx, 1, "w1"), 1)
-          and w1_ids[2] == nb.rid_judge(1, nb.judge_token_for(ctx, 1, "w1"), 3),
+          w1_ids[0] == nb.rid_judge(1, nb.judge_token_for(ctx, 1, "wstruct1"), 1)
+          and w1_ids[2] == nb.rid_judge(1, nb.judge_token_for(ctx, 1, "wstruct1"), 3),
           str(w1_ids))
     p = run(root, "--only", w1_ids[1])
     st = state_of(root)
     judges = kinds_of(st, 1, "judge")
     check("H5 `run --only judge_<token>_j2` runs exactly that judge session",
           judges == [w1_ids[1]] and st["runs"][w1_ids[1]]["status"] == "done"
-          and kind_of(st, w1_ids[1]) == ("judge", "w1", 2)
-          and "judge run id -> round 1, version w1, judge 2" in (p.stdout + p.stderr),
+          and kind_of(st, w1_ids[1]) == ("judge", "wstruct1", 2)
+          and "judge run id -> round 1, version wstruct1, judge 2" in (p.stdout + p.stderr),
           str({rid: (st["runs"][rid]["status"], st["runs"][rid].get("target_id"),
                      st["runs"][rid].get("judge_index")) for rid in judges}))
     check("H5b the round stays UNDECIDED: a judge session is a step, not the judge step",
@@ -606,14 +606,14 @@ def test_only_accepts_the_printed_ids():
     j2 = json.loads(cli("agents", "--root", str(root), "--only", w1_ids[2],
                         "--json").stdout)
     check("H7 `agents --only <judge run id>` previews the very same session",
-          [(s["id"], s["target"]) for s in j2["rounds"][0]["judge"]] == [(w1_ids[2], "w1")]
+          [(s["id"], s["target"]) for s in j2["rounds"][0]["judge"]] == [(w1_ids[2], "wstruct1")]
           and j2["rounds"][0]["judge"][0]["status"] == "planned",
           json.dumps(j2["rounds"][0]["judge"]))
 
 
 def test_only_judge_the_pinned_base():
     print()
-    print("== a round-2 judge session on the PINNED base (`r1_w2`) ==")
+    print("== a round-2 judge session on the PINNED base (`r1_wsent1`) ==")
     tmp = scratch("paper_only_pin_")
     root = make_root(tmp, rounds=2, rewrites="2,1", revises="1,1",
                      integrators="0x5", judges="2,1",
@@ -680,24 +680,24 @@ def test_agents_command():
     out = p.stdout + p.stderr
     check("G1 the dry plan lists every producing session of every round",
           p.returncode == 0
-          and all(s in out for s in ("r1_a1", "r1_w1", "r1_w2", "r1_guided_review",
+          and all(s in out for s in ("r1_a1", "r1_wstruct1", "r1_wsent1", "r1_guided_review",
                                      "r1_review_finding_filtering",
                                      "r1_a2_revise", "r1_i1", "r1_i3",
-                                     "r2_w1", "r2_guided_review", "r2_a2_revise", "r2_i1", "r2_i3"))
-          and "r2_w2" not in out and "r1_i2" not in out,
+                                     "r2_wstruct1", "r2_guided_review", "r2_a2_revise", "r2_i1", "r2_i3"))
+          and "r2_wsent1" not in out and "r1_i2" not in out,
           out[:200])
     check("G2 it lists the judge sessions of both rounds, with their targets",
-          out.count("judge_t") >= 20 and "-> w1" in out and "2 per version" in out
+          out.count("judge_t") >= 20 and "-> wstruct1" in out and "2 per version" in out
           and "1 per version" in out,
           str([l for l in out.splitlines() if "judge_t" in l][:2]))
-    j = json.loads(cli("agents", "--root", str(root), "--only", "r1_w2", "--json").stdout)
+    j = json.loads(cli("agents", "--root", str(root), "--only", "r1_wsent1", "--json").stdout)
     check("G3 `agents --only` previews exactly the sessions the equivalent run would drive",
-          j["only"] == "r1_w2" and len(j["rounds"]) == 1
-          and [s["id"] for s in j["rounds"][0]["producing"]] == ["r1_w2"]
+          j["only"] == "r1_wsent1" and len(j["rounds"]) == 1
+          and [s["id"] for s in j["rounds"][0]["producing"]] == ["r1_wsent1"]
           and j["rounds"][0]["judges_selected"] is False
           and j["rounds"][0]["judge"] == [],
           json.dumps(j["rounds"][0])[:200])
-    j2 = json.loads(cli("agents", "--root", str(root), "--only", "r1_judge_w1_j2",
+    j2 = json.loads(cli("agents", "--root", str(root), "--only", "r1_judge_wstruct1_j2",
                         "--json").stdout)
     check("G4 a judge-session preview lists exactly that session",
           len(j2["rounds"][0]["judge"]) == 1

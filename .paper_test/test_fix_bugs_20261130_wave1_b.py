@@ -400,8 +400,8 @@ def test_judge_and_response() -> None:
     out = scratch(); (out / "DIFF_LEDGER.md").write_text(
         "| # | donor | size | artifact | finding effect | verdict | revalidated |\n"
         "|---|---|---|---|---|---|---|\n"
-        "| 1 | w1 |  | integrated/x.md | F-1 addressed | port | yes |\n")
-    rep = pp.integration_ledger_report(out, ["w1"], False)
+        "| 1 | wstruct1 |  | integrated/x.md | F-1 addressed | port | yes |\n")
+    rep = pp.integration_ledger_report(out, ["wstruct1"], False)
     check("an empty integration size is invalid", bool(rep.get("invalid_size")))
     sb = scratch(); (sb / "target").mkdir(); (sb / "target" / "main.md").write_text("x")
     (sb / "response").mkdir()

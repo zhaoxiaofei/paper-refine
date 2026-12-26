@@ -142,7 +142,9 @@ GOLDEN = {
     # requires both classes only when both structural (large) and sentence-level
     # (small) arms are in the pool.
     "integrate": "6f17de9bd0c5a5e5",
-    "rewrite": "e76f132347d54ce4",
+    # Regenerated for the level-named rewrite version ids (`wstruct<k>`/`wsent<k>`),
+    # which the rewrite prompt names in its run id.
+    "rewrite": "14c5980ba9b07d35",
     # Back to the pre-retry-block value: the judge is the ONE stage that must
     # stay blind (rule 4), so its prompt never carries a previous-attempt block.
     # Regenerated for the F30 deliberate prompt change: the judge contract uses
@@ -355,7 +357,7 @@ def test_medium_profile_pages_the_elaborations() -> None:
         "revise": lambda p: P.revise_prompt(sb, "r1_a2_revise", 1, venue=prof, execution_profile=p),
         "integrate": lambda p: P.integrate_prompt(sb, "r1_i1", 1, "v1", ["v2"], venue=prof,
                                                   execution_profile=p),
-        "rewrite": lambda p: P.rewrite_prompt(sb, "r1_w1", 1, venue=prof, execution_profile=p),
+        "rewrite": lambda p: P.rewrite_prompt(sb, "r1_wstruct1", 1, venue=prof, execution_profile=p),
         "judge": lambda p: P.judge_prompt(sb, "judge_x_j1", 1, "v1", 1, 2, [], venue=prof,
                                           execution_profile=p),
     }

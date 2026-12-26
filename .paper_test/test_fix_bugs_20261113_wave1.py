@@ -83,7 +83,8 @@ def test_docs():
           and "provisional one exits 0 unless `--require-complete`" in readme)
     check("F043 README: raw-data is stripped from journal_submission, not the corpus",
           "never shipped in the published package" not in readme
-          and "the judged corpus and DOES carry it" in readme)
+          and "is produced from the judged corpus by the" in readme
+          and "documented generation-counter rename and DOES carry it" in readme)
     check("F044 REV_HISTORY: the removed `none` alias is refused",
           "still accepted everywhere as an alias" not in hist
           and "`none` was removed" in hist)
@@ -506,7 +507,7 @@ def test_pipeline():
         state = {}
 
     try:
-        got = pipe.expected_view_digest(_S(), 1, "w1", "seed")
+        got = pipe.expected_view_digest(_S(), 1, "wstruct1", "seed")
         check("F105 expected_view_digest omits an unreadable payload instead of raising",
               got == [], str(got))
     finally:

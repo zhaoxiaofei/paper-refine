@@ -641,7 +641,7 @@ def test_remaining_batch() -> None:
         def sandbox_of(self, rec):
             return sb
     try:
-        pp._resume_writer_quality(_Ctx(), {"id": "w1"}, [], 10)
+        pp._resume_writer_quality(_Ctx(), {"id": "wstruct1"}, [], 10)
         f142 = False
     except SystemExit as exc:
         f142 = exc.code == 3

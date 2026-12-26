@@ -355,7 +355,9 @@ def derive_ranking(stats: dict, candidates: list, base_rep, census: dict,
     for cid, row_id in eligible:
         st = stats[row_id]
         counts = severity_counts_from_census(row_id, census)
-        rows.append({"id": cid, "rep": row_id, "is_base": bool(cid == A1_ID and base_rep),
+        rows.append({"id": cid, "rep": row_id,
+                     "is_base": bool(cid == A1_ID and base_rep
+                                     and row_id == base_rep),
                      "n": st["n"], "median": st["median"], "mean": st["mean"],
                      "iqr": st["iqr"], "vs_original": st.get("vs_original"),
                      "vs_base": st.get("vs_base"),

@@ -195,9 +195,9 @@ def test_prompts_prefer_the_cli():
     sb = Path("/tmp/paper_mcp_sb")
     prompts = {
         "review": nb.review_prompt(sb, "r1_guided_review", 1),
-        "rewrite": nb.rewrite_prompt(sb, "r1_w1", 1),
+        "rewrite": nb.rewrite_prompt(sb, "r1_wstruct1", 1),
         "revise": nb.revise_prompt(sb, "r1_a2_revise", 1),
-        "integrate": nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1"]),
+        "integrate": nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1"]),
         "judge": nb.judge_prompt(sb, "r1_judge_t1_j1", 1, "t1", 1, 3, ["v1"]),
     }
     for name, text in prompts.items():

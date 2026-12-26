@@ -107,10 +107,10 @@ def all_prompts(venue=None) -> dict:
     sb = Path("/tmp/paper_venue_prompt")
     return {
         "review": nb.review_prompt(sb, "r1_guided_review", 1, venue=venue),
-        "rewrite": nb.rewrite_prompt(sb, "r1_w1", 1, venue=venue),
+        "rewrite": nb.rewrite_prompt(sb, "r1_wstruct1", 1, venue=venue),
         "revise": nb.revise_prompt(sb, "r1_a2_revise", 1, venue=venue),
         "audit": nb.audit_prompt(sb, "r1_audit", 1, venue=venue),
-        "integrate": nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1"], venue=venue),
+        "integrate": nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1"], venue=venue),
         "judge": nb.judge_prompt(sb, "r1_judge_t1_j1", 1, "t1", 1, 3, ["v1"], venue=venue),
     }
 
@@ -760,8 +760,8 @@ def test_force_and_snapshot_precedence():
     tmp = scratch("paper_venue_force_")
     root = setup_root(tmp, "--venue", "nature-biotechnology")
     st = state_of(root)
-    st.setdefault("runs", {})["r1_w1"] = {"id": "r1_w1", "kind": "rewrite", "round": 1,
-                                          "status": "done", "sandbox": "runs/r1_w1"}
+    st.setdefault("runs", {})["r1_wstruct1"] = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
+                                          "status": "done", "sandbox": "runs/r1_wstruct1"}
     write(root / "state.json", json.dumps(st))
     proc = run_cli("set-venue", "--root", root, "generic")
     check("VC5 a venue change on a root with runs needs --force",
@@ -1006,8 +1006,8 @@ def test_article_types():
     # it, and falls back to the new profile's default (with a note) when it does
     # not; a change on a root with runs needs --force.
     st = state_of(root)
-    st.setdefault("runs", {})["r1_w1"] = {"id": "r1_w1", "kind": "rewrite", "round": 1,
-                                          "status": "done", "sandbox": "runs/r1_w1"}
+    st.setdefault("runs", {})["r1_wstruct1"] = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
+                                          "status": "done", "sandbox": "runs/r1_wstruct1"}
     write(root / "state.json", json.dumps(st))
     locked = run_cli("set-article-type", "--root", root, "brief-communication")
     check("VC8 a type change on a root with runs needs --force",

@@ -141,11 +141,11 @@ def test_f023_root_completion_signal() -> None:
     jsb = pp.find_signal_path(sb, "guided_review", pp.MARKER_FILE).parent
     scores = jsb / pp.SCORES_FILE
     scores.write_text("{}", encoding="utf-8")
-    jrec = {"id": "r1_judge_w1_j1", "kind": "judge", "round": 1,
-            "sandbox": "runs/r1_review", "target_id": "w1"}
+    jrec = {"id": "r1_judge_wstruct1_j1", "kind": "judge", "round": 1,
+            "sandbox": "runs/r1_review", "target_id": "wstruct1"}
     check("F023 an empty scores.json is not a completion signal",
           pp.completion_signal_exists(ctx, jrec) is False)
-    scores.write_text(json.dumps({"run_id": "r1_judge_w1_j1", "comparisons": []}),
+    scores.write_text(json.dumps({"run_id": "r1_judge_wstruct1_j1", "comparisons": []}),
                       encoding="utf-8")
     check("F023 a scores.json naming this run is a completion signal",
           pp.completion_signal_exists(ctx, jrec) is True)
@@ -248,7 +248,7 @@ def _agg_ctx(tmp: Path, runs: dict):
 def _judge_rec(rid: str, target: str, comps: list) -> dict:
     return {"id": rid, "kind": "judge", "round": 1, "status": "done",
             "target_id": target, "judge_index": 1,
-            "label_map": {"v1": "w1", "v2": "orig"},
+            "label_map": {"v1": "wstruct1", "v2": "orig"},
             "created": "2026-01-01T00:00:00Z",
             "scores": {"comparisons": comps}}
 
@@ -258,18 +258,18 @@ def test_f095_duplicate_comparison_does_not_incomplete_opponent() -> None:
     tmp = scratch("g4_f095_")
     ctx = _agg_ctx(tmp, {
         "j_o": _judge_rec("j_o", "orig", [{"opponent_label": "v1", "score": 0}]),
-        "j_w": _judge_rec("j_w", "w1", [{"opponent_label": "v2", "score": 0},
+        "j_w": _judge_rec("j_w", "wstruct1", [{"opponent_label": "v2", "score": 0},
                                         {"opponent_label": "v2", "score": 0}]),
     })
-    agg = pp.aggregate_round(ctx, 1, ["orig", "w1"])
+    agg = pp.aggregate_round(ctx, 1, ["orig", "wstruct1"])
     orig = agg["stats"]["orig"]
-    w1 = agg["stats"]["w1"]
+    wstruct1 = agg["stats"]["wstruct1"]
     check("F095 the opponent's directed counts are exactly expected",
           orig["n"] == orig["expected_n"] == 2, f"n={orig['n']} exp={orig['expected_n']}")
     check("F095 the innocent opponent stays eligible",
           orig["complete"] is True, str(orig["complete"]))
     check("F095 the duplicated sheet's TARGET is still incomplete",
-          w1["complete"] is False, str(w1["complete"]))
+          wstruct1["complete"] is False, str(wstruct1["complete"]))
     check("F095 the duplicate is still diagnosed",
           any("reported twice" in d
               for d in (agg["diagnostics"].get("duplicate_comparisons") or [])),
@@ -311,7 +311,7 @@ def test_f096_one_pin_per_round() -> None:
     pp.placeholder_info_for = lambda *a: {}
     pp.working_original_digest = lambda c: "d_orig"
     try:
-        pp.pin_champion(ctx, 1, "w1", {})
+        pp.pin_champion(ctx, 1, "wstruct1", {})
         pp.pin_champion(ctx, 1, "a2", {})
         pinned = [p["id"] for p in ctx.state["pinned"]]
         check("F096 the re-decided round keeps exactly its new pin",
@@ -319,10 +319,10 @@ def test_f096_one_pin_per_round() -> None:
         field, _dropped = pp.build_field(ctx, 2)
         ids = [e["id"] for e in field]
         check("F096 the superseded version is not a member of the next field",
-              "r1_a2" in ids and "r1_w1" not in ids, str(ids))
+              "r1_a2" in ids and "r1_wstruct1" not in ids, str(ids))
         check("F096 the superseded pin directory is archived, not deleted",
-              not (ctx.pins_dir / "r1_w1").exists()
-              and any(p.name.startswith("r1_w1.")
+              not (ctx.pins_dir / "r1_wstruct1").exists()
+              and any(p.name.startswith("r1_wstruct1.")
                       for p in (ctx.pins_dir / "_superseded").iterdir()),
               str(sorted(p.name for p in (ctx.pins_dir / "_superseded").iterdir())))
         pp.pin_champion(ctx, 1, "a2", {})

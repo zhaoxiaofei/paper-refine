@@ -578,17 +578,17 @@ def test_f32_f33_f34_f35_f36_f37_f38_f39():
           str(seen.get("paths")))
     # F33
     tmp33 = scratch("f33_")
-    sb = tmp33 / "runs" / "r1_w1"
+    sb = tmp33 / "runs" / "r1_wstruct1"
     sb.mkdir(parents=True)
     (sb / "_pipeline_done.json").write_text("{}", encoding="utf-8")
     ctx = SimpleNamespace(sandbox_of=lambda rec: sb, save_state=lambda: None,
                           root=tmp33)
-    rec = {"id": "r1_w1", "kind": "rewrite", "status": "failed", "round": 1,
-           "sandbox": "runs/r1_w1"}
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "status": "failed", "round": 1,
+           "sandbox": "runs/r1_wstruct1"}
     old_bf, old_tf, old_fv = (PP.best_failed_trial, PP.tolerate_fail_of,
                               PP.freshness_vid)
     PP.best_failed_trial = lambda c, r: {"sandbox": str(sb), "outputs": 1,
-                                         "fail_messages": 0, "record": {"id": "r1_w1"}}
+                                         "fail_messages": 0, "record": {"id": "r1_wstruct1"}}
     PP.tolerate_fail_of = lambda c: True
     PP.freshness_vid = lambda r: ""
     crashed = None

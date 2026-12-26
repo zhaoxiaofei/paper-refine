@@ -235,9 +235,9 @@ def test_f10() -> None:
         pp._execute_attempt_in = fake
         pp.round_judge_opinions = lambda *a, **k: []
         ctx = FakeCtx(scratch("f10_"))
-        info = pp.run_defect_audit_agent(ctx, 1, {"defects": []},
+        info = pp.run_defect_triage_agent(ctx, 1, {"defects": []},
                                          ["/bin/true"], timeout=10)[1]
-        check("F10 a 10 s defect-audit timeout stays 10 s", seen == [10], seen)
+        check("F10 a 10 s defect-triage timeout stays 10 s", seen == [10], seen)
         check("F10 the effective/requested timeout is recorded",
               info.get("timeout") == 10 and info.get("timeout_requested") == 10, info)
         seen.clear()

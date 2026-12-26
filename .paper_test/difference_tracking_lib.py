@@ -11,7 +11,7 @@ that baseline:
     <name>.tracking-<baseline>.<ext> / <name>.logging-<baseline>.<ext>
 
 with <baseline> = `original`, the round base `a1`, a rewrite/revision id
-(`w1`, `a2`, ... -- the version an integration reworked) or a published round
+(`wstruct1`, `a2`, ... -- the version an integration reworked) or a published round
 winner (`winner1`, ...).
 
 for .docx (Word's own compare engine via the docx-compare MCP tool, then the
@@ -118,15 +118,15 @@ AUX_SAMPLES = (
     "manuscript.tracking-original.docx", "manuscript.logging-original.docx",
     # the baseline token names the version the copy was compared against
     "manuscript.tracking-a1.docx", "manuscript.logging-a1.docx",
-    "manuscript.tracking-w1.docx", "manuscript.logging-w1.docx",
+    "manuscript.tracking-wstruct1.docx", "manuscript.logging-wstruct1.docx",
     "manuscript.tracking-a2.docx", "manuscript.logging-a2.docx",
     "manuscript.tracking-winner1.docx", "manuscript.logging-winner1.docx",
-    "main.tracking-original.tex", "main.tracking-a1.tex", "main.tracking-w2.tex",
-    "main.logging-original.tex", "main.logging-a1.tex", "main.logging-w2.tex",
+    "main.tracking-original.tex", "main.tracking-a1.tex", "main.tracking-wsent1.tex",
+    "main.logging-original.tex", "main.logging-a1.tex", "main.logging-wsent1.tex",
     "refs.tracking-original.bib", "refs.tracking-a3.bib", "refs.tracking-winner12.bib",
     "refs.logging-original.bib", "refs.logging-a3.bib", "refs.logging-winner12.bib",
     # the compiled PDF of a tracking .tex root is the same family
-    "main.tracking-original.pdf", "main.tracking-a1.pdf", "main.logging-w2.pdf",
+    "main.tracking-original.pdf", "main.tracking-a1.pdf", "main.logging-wsent1.pdf",
 )
 # The superseded generic spellings are ordinary names now (back-compat was
 # dropped on purpose: only the baseline-named pattern is an auxiliary).
@@ -156,7 +156,7 @@ def build_source(root: Path) -> Path:
 def build_root(root: Path, source: Path, *, rounds: int = 2) -> "nb.Ctx":
     """A synthetic root whose round-1/round-2 version sandboxes exist on disk.
 
-    a1 (r1) = the original; w1 = an edited copy; i1 = w1's package integrated
+    a1 (r1) = the original; wstruct1 = an edited copy; i1 = wstruct1's package integrated
     with self_id a1... plus round 2's a2 (revised from round 1's winner) and the
     two published winner directories.
     """
@@ -179,21 +179,21 @@ def build_root(root: Path, source: Path, *, rounds: int = 2) -> "nb.Ctx":
     shutil.copytree(pristine, a1)
     ctx.state["runs"]["r1_a1"] = {"id": "r1_a1", "kind": "a1", "round": 1, "status": "done",
                                   "sandbox": "runs/r1_a1", "corpus_digest": "d", "attempts": 1}
-    w1 = root / "runs/r1_w1/rewritten"
-    shutil.copytree(pristine, w1)
-    make_docx(w1 / "manuscript-a.docx", ["Title", "The NEW abstract text.", "Methods.",
+    wstruct1 = root / "runs/r1_wstruct1/rewritten"
+    shutil.copytree(pristine, wstruct1)
+    make_docx(wstruct1 / "manuscript-a.docx", ["Title", "The NEW abstract text.", "Methods.",
                                          "An added paragraph."])
-    write(w1 / "main.tex", TEX.replace("Hello world.", "Hello brave new world."))
-    write(w1 / "refs.bib", BIB.replace("One", "Two").replace("2020", "2021"))
-    register("w1", "rewrite", 1)
+    write(wstruct1 / "main.tex", TEX.replace("Hello world.", "Hello brave new world."))
+    write(wstruct1 / "refs.bib", BIB.replace("One", "Two").replace("2020", "2021"))
+    register("wstruct1", "rewrite", 1)
     i1 = root / "runs/r1_i1/integrated"
-    shutil.copytree(w1, i1)
+    shutil.copytree(wstruct1, i1)
     make_docx(i1 / "manuscript-a.docx", ["Title", "The integrated abstract text.", "Methods."])
-    register("i1", "integrate", 1, self_id="w1")
+    register("i1", "integrate", 1, self_id="wstruct1")
     win1 = root / "round1_winner"
-    shutil.copytree(w1, win1)
+    shutil.copytree(wstruct1, win1)
     ctx.state["rounds"]["1"] = {"status": "done", "winner_dir": "round1_winner",
-                                "winner_id": "w1", "champion": "w1"}
+                                "winner_id": "wstruct1", "champion": "wstruct1"}
     a1r2 = root / "runs/r2_a1/base"
     shutil.copytree(win1, a1r2)
     ctx.state["runs"]["r2_a1"] = {"id": "r2_a1", "kind": "a1", "round": 2, "status": "done",
@@ -219,7 +219,7 @@ def test_name_family_and_aux_rule():
     check("the suffix builder names the baseline and its extension",
           nb.tracking_aux_suffix("original", ".docx") == ".tracking-original.docx"
           and nb.tracking_aux_suffix("a1", ".tex") == ".tracking-a1.tex"
-          and nb.tracking_aux_suffix("w2", ".bib") == ".tracking-w2.bib"
+          and nb.tracking_aux_suffix("wsent1", ".bib") == ".tracking-wsent1.bib"
           and nb.tracking_aux_suffix("winner3", ".docx") == ".tracking-winner3.docx"
           and nb.tracking_aux_suffix("a1", ".pdf") == ".tracking-a1.pdf")
     check("the fallback differs by exactly the `logging` token",
@@ -232,7 +232,7 @@ def test_name_family_and_aux_rule():
           and _raises(nb.tracking_aux_suffix, "a1", ".zip"))
     check("the whole baseline-named family (PDFs included) is registered as an auxiliary",
           all(nb._is_aux_doc("doc" + nb.tracking_aux_suffix(tok, ext))
-              for tok in ("original", "a1", "w1", "a2", "winner1", "winner12")
+              for tok in ("original", "a1", "wstruct1", "a2", "winner1", "winner12")
               for ext in (".docx", ".tex", ".bib", ".pdf"))
           and all(nb._is_aux_doc("doc" + nb.tracking_aux_suffix(tok, ".docx", True))
                   for tok in ("original", "a1", "winner1")))
@@ -284,12 +284,12 @@ def test_auxiliaries_never_change_an_identity():
     tmp = scratch("paper_track_id_")
     source = build_source(tmp)
     ctx = build_root(tmp, source, rounds=1)
-    sb = ctx.root / "runs/r1_w1/rewritten"
+    sb = ctx.root / "runs/r1_wstruct1/rewritten"
     clean = tmp / "clean_copy"
     shutil.copytree(sb, clean)
-    before_manifest = nb.corpus_manifest(ctx, 1, "w1")
-    before_fp = nb.corpus_content_fingerprint(ctx, 1, "w1")
-    before_view = {k for k, _p in nb.corpus_files_for_view(ctx, 1, "w1")}
+    before_manifest = nb.corpus_manifest(ctx, 1, "wstruct1")
+    before_fp = nb.corpus_content_fingerprint(ctx, 1, "wstruct1")
+    before_view = {k for k, _p in nb.corpus_files_for_view(ctx, 1, "wstruct1")}
     before_docs = nb.document_set_check([(ctx.pristine, "", ())], [(sb, "", ())])
     before_token = nb.revision_token_for_dir(sb)
     # now add every auxiliary spelling next to the documents
@@ -297,9 +297,9 @@ def test_auxiliaries_never_change_an_identity():
         base = sb / name.split(".", 1)[0]
         target = base.parent / name
         target.write_bytes(b"aux")
-    after_manifest = nb.corpus_manifest(ctx, 1, "w1")
-    after_fp = nb.corpus_content_fingerprint(ctx, 1, "w1")
-    after_view = {k for k, _p in nb.corpus_files_for_view(ctx, 1, "w1")}
+    after_manifest = nb.corpus_manifest(ctx, 1, "wstruct1")
+    after_fp = nb.corpus_content_fingerprint(ctx, 1, "wstruct1")
+    after_view = {k for k, _p in nb.corpus_files_for_view(ctx, 1, "wstruct1")}
     after_docs = nb.document_set_check([(ctx.pristine, "", ())], [(sb, "", ())])
     after_token = nb.revision_token_for_dir(sb)
     check("the corpus manifest (the recorded digest) is unchanged",
@@ -313,7 +313,7 @@ def test_auxiliaries_never_change_an_identity():
     check("the document-set check does not see them",
           before_docs == after_docs, f"{before_docs} vs {after_docs}")
     published = tmp / "published"
-    nb.build_corpus_dir(ctx, 1, "w1", published)
+    nb.build_corpus_dir(ctx, 1, "wstruct1", published)
     check("build_corpus_dir (the pin/winner rule) leaves them out",
           not any(nb._is_aux_doc(p.name) for p in published.rglob("*"))
           and (published / "manuscript-a.docx").is_file())
@@ -331,11 +331,11 @@ def test_tracking_pass_outputs():
     tmp = scratch("paper_track_run_")
     source = build_source(tmp)
     ctx = build_root(tmp, source, rounds=2)
-    mf1 = nb.run_difference_tracking(ctx, rounds=[1], versions=["a1", "w1", "i1"], quiet=True)
+    mf1 = nb.run_difference_tracking(ctx, rounds=[1], versions=["a1", "wstruct1", "i1"], quiet=True)
     mf2 = nb.run_difference_tracking(ctx, rounds=[2], versions=["a1", "a2"], quiet=True)
     by_version = {(v["round"], v["version"]): v for v in mf1["versions"] + mf2["versions"]}
     check("every requested version is covered, plus both winners",
-          {(1, "a1"), (1, "w1"), (1, "i1"), (1, "round1_winner"),
+          {(1, "a1"), (1, "wstruct1"), (1, "i1"), (1, "round1_winner"),
            (2, "a1"), (2, "a2"), (2, "round2_winner")} <= set(by_version),
           str(sorted(by_version)))
     # a version the round never materialized is reported, never invented
@@ -344,12 +344,12 @@ def test_tracking_pass_outputs():
           any(v["version"] == "i2" and v["status"] == "not materialized"
               for v in mf_all["versions"]),
           str([(v["version"], v["status"]) for v in mf_all["versions"]]))
-    check("w1 tracks the original AND the round base (its previous version)",
-          by_version[(1, "w1")]["previous_baseline"] == "a1"
-          and {c["baseline"] for c in by_version[(1, "w1")]["comparisons"]}
+    check("wstruct1 tracks the original AND the round base (its previous version)",
+          by_version[(1, "wstruct1")]["previous_baseline"] == "a1"
+          and {c["baseline"] for c in by_version[(1, "wstruct1")]["comparisons"]}
           == {"original", "a1"})
-    check("i1's previous version is its own self/ member (w1)",
-          by_version[(1, "i1")]["previous_baseline"] == "w1")
+    check("i1's previous version is its own self/ member (wstruct1)",
+          by_version[(1, "i1")]["previous_baseline"] == "wstruct1")
     check("round1_winner tracks only the original (there is no previous winner)",
           by_version[(1, "round1_winner")]["previous_baseline"] == ""
           and {c["baseline"] for c in by_version[(1, "round1_winner")]["comparisons"]}
@@ -364,16 +364,16 @@ def test_tracking_pass_outputs():
                   for c in by_version[(2, "a2")]["comparisons"]),
           str([c.get("baseline_note") for c in by_version[(2, "a2")]["comparisons"]]))
     # file placement: beside the documents and mirrored under <root>/tracking/
-    w1 = ctx.root / "runs/r1_w1/rewritten"
+    wstruct1 = ctx.root / "runs/r1_wstruct1/rewritten"
     check("the .docx copies sit beside the candidate documents",
-          (w1 / "manuscript-a.tracking-original.docx").is_file()
-          and (w1 / "manuscript-a.tracking-a1.docx").is_file(),
-          str(sorted(p.name for p in w1.iterdir())))
+          (wstruct1 / "manuscript-a.tracking-original.docx").is_file()
+          and (wstruct1 / "manuscript-a.tracking-a1.docx").is_file(),
+          str(sorted(p.name for p in wstruct1.iterdir())))
     if shutil.which("latexdiff"):
         check("the .tex/.bib copies sit beside the candidate documents",
-              (w1 / "main.tracking-original.tex").is_file()
-              and (w1 / "refs.tracking-a1.bib").is_file(),
-              str(sorted(p.name for p in w1.iterdir())))
+              (wstruct1 / "main.tracking-original.tex").is_file()
+              and (wstruct1 / "refs.tracking-a1.bib").is_file(),
+              str(sorted(p.name for p in wstruct1.iterdir())))
     else:
         skip("the .tex/.bib copies sit beside the candidate documents",
              "latexdiff is not on PATH: the pass writes the uniform .logging-* fallbacks")
@@ -407,7 +407,7 @@ def test_tracking_pass_outputs():
     readme = (ctx.root / "tracking/README.md").read_text(encoding="utf-8")
     check("the README documents the token scheme and the no-agent rule",
           all(s in readme for s in (".tracking-original", "tracking-a1",
-                                    "tracking-w<k>", "tracking-winner<r>",
+                                    "tracking-wstruct<k>", "tracking-winner<r>",
                                     "starts no agent session")))
 
 
@@ -431,12 +431,12 @@ def test_redline_reuse_is_digest_gated():
                                     redlines_manifest=red)
     entry = mf["versions"][0]
     check("the integration's previous baseline is its self/ member", 
-          entry["previous_baseline"] == "w1")
+          entry["previous_baseline"] == "wstruct1")
     prev_rec = next(c for c in entry["comparisons"]
-                    if c["baseline"] == "w1" and c["ext"] == ".docx")
+                    if c["baseline"] == "wstruct1" and c["ext"] == ".docx")
     with zipfile.ZipFile(ctx.root / prev_rec["out"]) as z:
         xml = z.read("word/document.xml").decode("utf-8", "replace")
-    check("the w1-baseline copy is the diff against self/ (w1), never the round base",
+    check("the wstruct1-baseline copy is the diff against self/ (wstruct1), never the round base",
           "NEW" in xml and prev_rec["identical"] is False, xml[:200])
     orig_rec = next(c for c in entry["comparisons"]
                     if c["baseline"] == "original" and c["ext"] == ".docx")
@@ -451,7 +451,7 @@ def test_redline_reuse_is_digest_gated():
     # The gate itself, on hand-built pairs: the same relative name with a
     # DIFFERENT base digest must NOT reuse the stored `from-base` redline.
     index = nb.redline_index(red)
-    w1_docx = ctx.root / "runs/r1_w1/rewritten/manuscript-a.docx"
+    w1_docx = ctx.root / "runs/r1_wstruct1/rewritten/manuscript-a.docx"
     i1_docx = ctx.root / "runs/r1_i1/integrated/manuscript-a.docx"
     a1_docx = ctx.root / "runs/r1_a1/base/manuscript-a.docx"
     mismatched = {"cand_rel": "manuscript-a.docx", "cand_path": i1_docx,
@@ -473,8 +473,8 @@ def test_latexdiff_and_fallbacks():
     if not shutil.which("latexdiff"):
         skip("latexdiff tracking", "latexdiff is not on PATH on this machine")
     else:
-        mf = nb.run_difference_tracking(ctx, rounds=[1], versions=["w1", "i1"], quiet=True)
-        entry = next(v for v in mf["versions"] if v["version"] == "w1")
+        mf = nb.run_difference_tracking(ctx, rounds=[1], versions=["wstruct1", "i1"], quiet=True)
+        entry = next(v for v in mf["versions"] if v["version"] == "wstruct1")
         tex_rec = next(c for c in entry["comparisons"]
                        if c["revised_rel"] == "main.tex" and c["baseline"] == "original")
         out = ctx.root / tex_rec["out"]
@@ -482,15 +482,15 @@ def test_latexdiff_and_fallbacks():
         check("the .tex tracking copy is a latexdiff (marked additions/deletions)",
               tex_rec["tool"] == "latexdiff" and "\\DIFadd" in text and "\\DIFdel" in text,
               text[:160])
-        # i1 is w1's package with an edited .docx: its .tex/.bib are byte-identical
-        # to w1's, so the previous-version copies must be plain identical copies
+        # i1 is wstruct1's package with an edited .docx: its .tex/.bib are byte-identical
+        # to wstruct1's, so the previous-version copies must be plain identical copies
         # (no fake diff, and no failure).
         i1 = next(v for v in mf["versions"] if v["version"] == "i1")
         bib_rec = next(c for c in i1["comparisons"]
-                       if c["revised_rel"] == "refs.bib" and c["baseline"] == "w1")
+                       if c["revised_rel"] == "refs.bib" and c["baseline"] == "wstruct1")
         check("a byte-identical pair yields an identical copy, not a failure",
               (ctx.root / bib_rec["out"]).read_text(encoding="utf-8")
-              == (ctx.root / "runs/r1_w1/rewritten/refs.bib").read_text(encoding="utf-8")
+              == (ctx.root / "runs/r1_wstruct1/rewritten/refs.bib").read_text(encoding="utf-8")
               and bib_rec["tool"] == "identical-copy" and bib_rec["identical"] is True,
               str(bib_rec)[:200])
     # latexdiff missing -> the logging fallback (never a fabricated diff)
@@ -501,10 +501,10 @@ def test_latexdiff_and_fallbacks():
         nb.LATEXDIFF_CMD = "latexdiff-not-installed"
         out_tex = tmp / "main.logging-original.tex"
         res = nb.latexdiff_one_pair(ctx.pristine / "main.tex",
-                                    ctx.root / "runs/r1_w1/rewritten/main.tex", out_tex)
+                                    ctx.root / "runs/r1_wstruct1/rewritten/main.tex", out_tex)
         check("a missing latexdiff is a failure (not a silent success)", not res["ok"])
         fb = nb.write_text_logging_fallback(ctx.pristine / "main.tex",
-                                            ctx.root / "runs/r1_w1/rewritten/main.tex",
+                                            ctx.root / "runs/r1_wstruct1/rewritten/main.tex",
                                             out_tex, "original", "latexdiff is not on PATH")
         fb_text = out_tex.read_text(encoding="utf-8")
         check("the logging fallback is inert (every line commented) and readable",
@@ -551,7 +551,7 @@ def test_fallback_names_are_uniformly_logging():
         "attempts": [{"backend": "latexdiff", "cmd": [], "rc": 1, "ok": False,
                       "detail": "forced failure (test)"}]}
     try:
-        mf = nb.run_difference_tracking(ctx, rounds=[1], versions=["w1"], quiet=True)
+        mf = nb.run_difference_tracking(ctx, rounds=[1], versions=["wstruct1"], quiet=True)
     finally:
         nb.latexdiff_one_pair = saved
     entry = mf["versions"][0]
@@ -563,8 +563,8 @@ def test_fallback_names_are_uniformly_logging():
     check("the fallback files carry the `logging-*` family with the baseline token",
           sorted(names) == ["main.logging-a1.tex", "main.logging-original.tex"], str(names))
     check("the fallback sits under the baseline-token directory",
-          (ctx.root / "tracking/r1_w1/original/main.logging-original.tex").is_file()
-          and (ctx.root / "tracking/r1_w1/a1/main.logging-a1.tex").is_file())
+          (ctx.root / "tracking/r1_wstruct1/original/main.logging-original.tex").is_file()
+          and (ctx.root / "tracking/r1_wstruct1/a1/main.logging-a1.tex").is_file())
 
 
 def test_identical_baselines_are_tracked_once():
@@ -590,7 +590,7 @@ def test_identical_baselines_are_tracked_once():
 
     nb.latexdiff_one_pair = counting
     try:
-        mf = nb.run_difference_tracking(ctx, rounds=[1], versions=["w1"], quiet=True)
+        mf = nb.run_difference_tracking(ctx, rounds=[1], versions=["wstruct1"], quiet=True)
     finally:
         nb.latexdiff_one_pair = saved
     entry = mf["versions"][0]
@@ -600,8 +600,8 @@ def test_identical_baselines_are_tracked_once():
           == ["main.tracking-a1.tex", "main.tracking-original.tex"],
           str([c["out"] for c in tex_rows]))
     check("the difference tool ran once per pair, not once per baseline token",
-          len([r for r in runs if r.endswith("/r1_w1/original/main.tracking-original.tex")]) == 1
-          and len([r for r in runs if "/r1_w1/" in r]) == 2,   # main.tex + refs.bib
+          len([r for r in runs if r.endswith("/r1_wstruct1/original/main.tracking-original.tex")]) == 1
+          and len([r for r in runs if "/r1_wstruct1/" in r]) == 2,   # main.tex + refs.bib
           str(runs))
     memo_row = next(c for c in tex_rows if c.get("reused_from"))
     check("the second copy records where it came from",
@@ -619,13 +619,13 @@ def test_tool_none_writes_no_copy():
     tmp = scratch("paper_track_none_")
     source = build_source(tmp)
     ctx = build_root(tmp, source, rounds=1)
-    mf = nb.run_difference_tracking(ctx, rounds=[1], versions=["w1"], tool="none", quiet=True)
+    mf = nb.run_difference_tracking(ctx, rounds=[1], versions=["wstruct1"], tool="none", quiet=True)
     comparisons = [c for v in mf["versions"] for c in v["comparisons"]]
     check("every pair is reported as skipped",
           comparisons and all(c.get("skipped") and not c.get("ok") for c in comparisons),
           str(comparisons[:2]))
     check("no tracking copy is written (and no logging fallback either)",
-          not (ctx.root / "tracking" / "r1_w1").exists())
+          not (ctx.root / "tracking" / "r1_wstruct1").exists())
     check("the entry status says skipped",
           "skipped (tool=none)" in str(mf["versions"][0]["status"]),
           str(mf["versions"][0]["status"]))
@@ -636,7 +636,7 @@ def test_tool_none_writes_no_copy():
 # =====================================================================
 
 def build_bib_root(root: Path) -> "nb.Ctx":
-    """A root whose w1 edits the master, an \\input-ed section and the .bib.
+    """A root whose wstruct1 edits the master, an \\input-ed section and the .bib.
 
     The master loads both a fragment (`\\input{sections/intro}`) and a
     bibliography (`\\bibliography{refs}`): exactly the references the tracked
@@ -660,15 +660,15 @@ def build_bib_root(root: Path) -> "nb.Ctx":
     shutil.copytree(pristine, a1)
     ctx.state["runs"]["r1_a1"] = {"id": "r1_a1", "kind": "a1", "round": 1, "status": "done",
                                   "sandbox": "runs/r1_a1", "corpus_digest": "d", "attempts": 1}
-    w1 = root / "runs/r1_w1/rewritten"
-    shutil.copytree(pristine, w1)
-    make_docx(w1 / "manuscript-a.docx", ["Title", "The NEW abstract.", "Methods."])
-    write(w1 / "main.tex", tex.replace("Hello world", "Hello brave new world"))
-    write(w1 / "sections" / "intro.tex", "Some CHANGED introduction text.\n")
-    write(w1 / "refs.bib", BIB.replace("One", "Two").replace("2020", "2021"))
-    ctx.state["runs"]["r1_w1"] = {"id": "r1_w1", "kind": "rewrite", "round": 1,
-                                  "status": "done", "sandbox": "runs/r1_w1",
-                                  "corpus_digest": "d", "attempts": 1, "produces": "w1"}
+    wstruct1 = root / "runs/r1_wstruct1/rewritten"
+    shutil.copytree(pristine, wstruct1)
+    make_docx(wstruct1 / "manuscript-a.docx", ["Title", "The NEW abstract.", "Methods."])
+    write(wstruct1 / "main.tex", tex.replace("Hello world", "Hello brave new world"))
+    write(wstruct1 / "sections" / "intro.tex", "Some CHANGED introduction text.\n")
+    write(wstruct1 / "refs.bib", BIB.replace("One", "Two").replace("2020", "2021"))
+    ctx.state["runs"]["r1_wstruct1"] = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
+                                  "status": "done", "sandbox": "runs/r1_wstruct1",
+                                  "corpus_digest": "d", "attempts": 1, "produces": "wstruct1"}
     return ctx
 
 
@@ -678,21 +678,21 @@ def test_stage_hook_tracks_beside_the_version():
     print("== the stage-time hook: siblings beside the version's documents ==")
     tmp = scratch("paper_track_stage_")
     ctx = build_bib_root(tmp)
-    rec = ctx.state["runs"]["r1_w1"]
+    rec = ctx.state["runs"]["r1_wstruct1"]
     check("the hook reports no warning", nb.track_after_stage(ctx, rec) == "")
-    w1 = ctx.root / "runs/r1_w1/rewritten"
+    wstruct1 = ctx.root / "runs/r1_wstruct1/rewritten"
     check("the .docx copies sit beside the documents",
-          (w1 / "manuscript-a.tracking-original.docx").is_file()
-          and (w1 / "manuscript-a.tracking-a1.docx").is_file(),
-          str(sorted(p.name for p in w1.iterdir())))
+          (wstruct1 / "manuscript-a.tracking-original.docx").is_file()
+          and (wstruct1 / "manuscript-a.tracking-a1.docx").is_file(),
+          str(sorted(p.name for p in wstruct1.iterdir())))
     check("the copies are mirrored under tracking/",
-          (ctx.root / "tracking/r1_w1/original/manuscript-a.tracking-original.docx").is_file()
+          (ctx.root / "tracking/r1_wstruct1/original/manuscript-a.tracking-original.docx").is_file()
           and (ctx.root / "tracking/manifest.json").is_file())
     if not shutil.which("latexdiff"):
         skip("the .tex rewiring and the compiled tracking PDFs",
              "latexdiff is not on PATH on this machine")
         return
-    master = (w1 / "main.tracking-original.tex").read_text(encoding="utf-8")
+    master = (wstruct1 / "main.tracking-original.tex").read_text(encoding="utf-8")
     check("the diffed master loads the TRACKED section copy",
           "sections/intro.tracking-original" in master, master[:300])
     check("the diffed master loads the TRACKED bibliography",
@@ -711,11 +711,11 @@ def test_stage_hook_tracks_beside_the_version():
     if not shutil.which("latexmk"):
         skip("the marked-up PDF compile", "latexmk is not on PATH on this machine")
         return
-    pdf = w1 / "main.tracking-original.pdf"
+    pdf = wstruct1 / "main.tracking-original.pdf"
     check("the marked-up PDF is BESIDE the tracking .tex",
           pdf.is_file() and pdf.stat().st_size > 0, str(row.get("pdf_error")))
     check("the marked-up PDF is mirrored under tracking/",
-          (ctx.root / "tracking/r1_w1/original/main.tracking-original.pdf").is_file()
+          (ctx.root / "tracking/r1_wstruct1/original/main.tracking-original.pdf").is_file()
           and row.get("pdf_ok") and row.get("pdf"), str(row)[:200])
     check("a LaTeX fragment is not compiled on its own (its master carries it)",
           any(c.get("pdf_skipped") for c in (nb.read_json(
@@ -729,7 +729,7 @@ def test_round_close_skips_fresh_stage_copies():
     print("== round close keeps a fresh stage-time entry ==")
     tmp = scratch("paper_track_skip_")
     ctx = build_bib_root(tmp)
-    nb.track_after_stage(ctx, ctx.state["runs"]["r1_w1"])
+    nb.track_after_stage(ctx, ctx.state["runs"]["r1_wstruct1"])
     saved = nb.latexdiff_one_pair
     calls = []
 
@@ -739,21 +739,21 @@ def test_round_close_skips_fresh_stage_copies():
 
     nb.latexdiff_one_pair = counting
     try:
-        mf = nb.run_difference_tracking(ctx, rounds=[1], versions=["w1"], skip_fresh=True)
+        mf = nb.run_difference_tracking(ctx, rounds=[1], versions=["wstruct1"], skip_fresh=True)
     finally:
         nb.latexdiff_one_pair = saved
     check("no difference tool runs again for a fresh version", calls == [], str(calls))
     check("the fresh entry is still in the manifest",
-          any(v["version"] == "w1" for v in mf["versions"]),
+          any(v["version"] == "wstruct1" for v in mf["versions"]),
           str([v["version"] for v in mf["versions"]]))
     # ...but a document that CHANGED after the hook is tracked again.
-    write(ctx.root / "runs/r1_w1/rewritten/main.tex",
+    write(ctx.root / "runs/r1_wstruct1/rewritten/main.tex",
           (ctx.pristine / "main.tex").read_text(encoding="utf-8")
           .replace("Hello world", "Hello changed again"))
     calls.clear()
     nb.latexdiff_one_pair = counting
     try:
-        nb.run_difference_tracking(ctx, rounds=[1], versions=["w1"], skip_fresh=True)
+        nb.run_difference_tracking(ctx, rounds=[1], versions=["wstruct1"], skip_fresh=True)
     finally:
         nb.latexdiff_one_pair = saved
     check("a changed document invalidates the entry (tools run again)", bool(calls), str(calls))
@@ -762,7 +762,7 @@ def test_round_close_skips_fresh_stage_copies():
     ctx2 = build_bib_root(tmp2)
     ctx2.stage_tracking = False
     check("the hook is a no-op when the invocation disabled tracking",
-          nb.track_after_stage(ctx2, ctx2.state["runs"]["r1_w1"]) == ""
+          nb.track_after_stage(ctx2, ctx2.state["runs"]["r1_wstruct1"]) == ""
           and not (ctx2.root / "tracking").exists())
 
 
@@ -795,17 +795,17 @@ def test_rewire_and_fallback_regressions():
         tmp = scratch("paper_track_memo_")
         ctx = build_bib_root(tmp)
         pristine_master = (tmp / "non-revised" / "main.tex").read_text(encoding="utf-8")
-        write(ctx.root / "runs/r1_w1/rewritten/main.tex", pristine_master)
-        w2 = ctx.root / "runs/r1_w2/rewritten"
-        shutil.copytree(tmp / "non-revised", w2)
-        write(w2 / "sections/main.tex", pristine_master)
-        (w2 / "main.tex").unlink()
-        write(w2 / "sections/intro.tex", "Some INTRODUCTORY text.\n")
-        ctx.state["runs"]["r1_w2"] = {"id": "r1_w2", "kind": "rewrite", "round": 1,
-                                      "status": "done", "sandbox": "runs/r1_w2",
-                                      "corpus_digest": "d", "attempts": 1, "produces": "w2"}
-        nb.run_difference_tracking(ctx, rounds=[1], versions=["w1", "w2"], quiet=True)
-        moved = (w2 / "sections/main.tracking-original.tex").read_text(encoding="utf-8")
+        write(ctx.root / "runs/r1_wstruct1/rewritten/main.tex", pristine_master)
+        wsent1 = ctx.root / "runs/r1_wsent1/rewritten"
+        shutil.copytree(tmp / "non-revised", wsent1)
+        write(wsent1 / "sections/main.tex", pristine_master)
+        (wsent1 / "main.tex").unlink()
+        write(wsent1 / "sections/intro.tex", "Some INTRODUCTORY text.\n")
+        ctx.state["runs"]["r1_wsent1"] = {"id": "r1_wsent1", "kind": "rewrite", "round": 1,
+                                      "status": "done", "sandbox": "runs/r1_wsent1",
+                                      "corpus_digest": "d", "attempts": 1, "produces": "wsent1"}
+        nb.run_difference_tracking(ctx, rounds=[1], versions=["wstruct1", "wsent1"], quiet=True)
+        moved = (wsent1 / "sections/main.tracking-original.tex").read_text(encoding="utf-8")
         check("a memo-reused copy's include is relative to ITS OWN directory",
               "\\input{intro.tracking-original}" in moved
               and "\\input{sections/intro" not in moved,
@@ -822,7 +822,7 @@ def test_rewire_and_fallback_regressions():
 
     nb.latexdiff_one_pair = no_latexdiff
     try:
-        warning = nb.track_after_stage(ctx, ctx.state["runs"]["r1_w1"], quiet=True)
+        warning = nb.track_after_stage(ctx, ctx.state["runs"]["r1_wstruct1"], quiet=True)
     finally:
         nb.latexdiff_one_pair = saved_diff
     row = next(c for v in (nb.read_json(ctx.root / "tracking/manifest.json")
@@ -840,7 +840,7 @@ def test_rewire_and_fallback_regressions():
 
     nb.latexdiff_one_pair = counting
     try:
-        nb.run_difference_tracking(ctx, rounds=[1], versions=["w1"], skip_fresh=True)
+        nb.run_difference_tracking(ctx, rounds=[1], versions=["wstruct1"], skip_fresh=True)
     finally:
         nb.latexdiff_one_pair = saved_diff
     check("round close keeps the fallback entry (no tool runs again)", calls == [], str(calls))
@@ -943,7 +943,7 @@ def test_template_stage_tracking_is_sibling_first():
           calls == [], str(calls))
 
 
-AGENT_CHOKE_POINTS = ("_execute_attempt_in", "run_defect_audit_agent",
+AGENT_CHOKE_POINTS = ("_execute_attempt_in", "run_defect_triage_agent",
                       "run_judge_conflict_agent", "resolve_agent_cmd", "agent_argv")
 
 
@@ -996,7 +996,7 @@ def test_pdf_pass_is_persistent_and_nonfatal():
     docs = [d for s in mf["sets"] for d in s["documents"]]
     labels = {s["label"] for s in mf["sets"]}
     check("the pass covers the original and every version of the round",
-          {"original", "r1_a1", "r1_w1", "r1_i1"} <= labels, str(sorted(labels)))
+          {"original", "r1_a1", "r1_wstruct1", "r1_i1"} <= labels, str(sorted(labels)))
     tex_ok = [d for d in docs if d["kind"] == "latex"]
     if shutil.which("latexmk"):
         check("LaTeX roots are compiled with latexmk",
@@ -1265,8 +1265,8 @@ def test_end_to_end_end_results_are_unchanged():
           nb.pinned_integrity(ctx_t) == [], str(nb.pinned_integrity(ctx_t))[:200])
     check("no tracking auxiliary appears in a judged version corpus",
           not any(nb._is_aux_doc(k)
-                  for k, _p in nb.corpus_files_for_view(ctx_t, 1, "w1")),
-          str([k for k, _p in nb.corpus_files_for_view(ctx_t, 1, "w1")]))
+                  for k, _p in nb.corpus_files_for_view(ctx_t, 1, "wstruct1")),
+          str([k for k, _p in nb.corpus_files_for_view(ctx_t, 1, "wstruct1")]))
     check("the treated run really produced the tracking copies",
           any((treated / "runs/r1_a2_revise/revised").glob("*.tracking-*"))
           and any((treated / "runs/r1_i1/integrated").glob("*.tracking-*"))

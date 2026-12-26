@@ -12,8 +12,8 @@ from __future__ import annotations
 def rid_a1(r: int) -> str:
     return f"r{r}_a1"
 
-def rid_rewrite(r: int, k: int) -> str:
-    return f"r{r}_{rewrite_vid(k)}"
+def rid_rewrite(r: int, vid: str) -> str:
+    return f"r{r}_{vid}"
 
 def rid_guided_review(r: int) -> str:
     """The round's SINGLE review run (its findings feed every revise session)."""
@@ -304,11 +304,17 @@ def pin_id_for(r: int, champ_id: str) -> str:
 
 
 def rid_for_fresh(r: int, vid: str) -> str:
-    """The run that produces round-local version `vid` ("a1"/"w*"/"a>=2"/"i*")."""
+    """The run that produces round-local version `vid`.
+
+    Covers a1, the level-named rewrite ids, a>=2/a>=2r, i*, cr, and the
+    pre-repair snapshot version ids used by the separate audit pair panels.
+    """
     if vid == A1_ID:
         return rid_a1(r)
     if vid == CHAMPION_REPAIRED_ID:
         return rid_champion_repair(r)
+    if is_audit_prerepair_vid(vid):
+        return f"r{r}_{vid}"
     _rep = REPAIRED_VID_RE.match(str(vid))
     if _rep:
         return rid_revision_repair(r, int(_rep.group(1)) - 1)
@@ -316,7 +322,7 @@ def rid_for_fresh(r: int, vid: str) -> str:
     if not m:
         raise KeyError(f"{vid!r} is not a round-local version id")
     if m.group(1):
-        return rid_rewrite(r, m.group(1))
+        return rid_rewrite(r, vid)
     if m.group(2):
         return rid_revise(r, vid)
     return rid_integrate(r, m.group(3))
@@ -1697,7 +1703,7 @@ def pinned_integrity(ctx: Ctx) -> list:
 # documents at the top level of the directory handed to a judge as target/.
 #   original          -> the pristine tree itself
 #   a1 (round base)   -> runs/r<R>_a1/base/
-#   w1..wM            -> the rewrite run's rewritten/ contents, code/ folded in
+#   wstruct1..wstructM/wsent1..wsentM            -> the rewrite run's rewritten/ contents, code/ folded in
 #   a2..a{1+N}        -> the revise run's revised/ contents, code/ folded in
 #   i1..iK            -> the integration run's integrated/ contents, code/ in
 #   pinned champion   -> pinned/<r>_<id>/documents/
@@ -1762,6 +1768,8 @@ def corpus_sources(ctx: Ctx, r: int, vid: str) -> list:
 
 def output_dir_for_vid(vid: str) -> str:
     """The sandbox directory a fresh arm writes its candidate package into."""
+    if is_audit_prerepair_vid(vid):
+        return PREREPAIR_DIR
     if vid == CHAMPION_REPAIRED_ID:
         return CHAMPION_POST_DIR
     if is_repaired_vid(vid):
@@ -1776,6 +1784,8 @@ def output_dir_for_kind(kind: str) -> str:
     """The sandbox directory a run KIND writes its candidate package into."""
     if kind == "repair_verify":
         return REPAIR_POST_DIR
+    if kind == AUDIT_PREREPAIR_KIND:
+        return PREREPAIR_DIR
     return {"rewrite": REWRITTEN_DIR, "integrate": INTEGRATED_DIR}.get(kind, REVISED_DIR)
 
 
@@ -1787,6 +1797,74 @@ def output_dir_of(rec: dict) -> str:
             and rec.get("repair_package")):
         return REPAIR_POST_DIR
     return output_dir_for_kind(rec.get("kind"))
+
+
+def publish_audit_prerepair(ctx: Ctx, writer_rec: dict, snapshot_dir: Path,
+                            *, snapshot_digest: str = None) -> dict:
+    """Publish a writer's pre-repair bytes as a judgeable derived version.
+
+    The accepted repaired candidate stays the writer's own version. The pre-
+    repair snapshot is a separate `audit_prerepair` run, used only by the
+    report-only pre/post pair panel. Rewrite/integrate pre snapshots carry the
+    writer's `code/` too; the conform snapshot is the package itself.
+    """
+    kind = str(writer_rec.get("kind") or "")
+    if kind == "template-rewrite":
+        r = 1
+        post_vid = A1_ID
+    elif kind in ("rewrite", "integrate"):
+        r = int(writer_rec.get("round") or 0)
+        post_vid = str(writer_rec.get("produces") or "")
+    else:
+        raise ValueError(f"audit pair snapshots do not apply to kind {kind!r}")
+    if not post_vid and kind != "template-rewrite":
+        raise ValueError(f"writer run {writer_rec.get('id')!r} records no produced version id")
+    pre_vid = audit_prerepair_vid(post_vid)
+    rid = rid_for_fresh(r, pre_vid)
+    sb = ctx.runs_dir / rid
+    if sb.is_symlink() or (sb.exists() and not sb.is_dir()):
+        raise ValueError(f"pre-repair derived-run path {sb} is not a regular directory")
+    sb.mkdir(parents=True, exist_ok=True)
+    # Refresh only the derived run's OWN two payload areas. The run sandbox
+    # itself is never deleted here (only `prune` and `conform --force` may
+    # remove a whole sandbox); a re-audit replaces these payload areas.
+    for _payload in (PREREPAIR_DIR, CODE_DIR):
+        _old = sb / _payload
+        if _old.exists() or _old.is_symlink():
+            rmtree_force(_old, ignore_errors=True)
+    if not snapshot_dir.is_dir():
+        raise ValueError(f"pre-repair snapshot {snapshot_dir} is not a directory")
+    shutil.copytree(snapshot_dir, sb / PREREPAIR_DIR)
+    if kind in ("rewrite", "integrate"):
+        _code = ctx.sandbox_of(writer_rec) / CODE_DIR
+        if _code.is_dir() and not _code.is_symlink():
+            shutil.copytree(_code, sb / CODE_DIR)
+    sources = []
+    if (sb / CODE_DIR).is_dir():
+        sources.append((sb / CODE_DIR, "code/", ()))
+    sources.append((sb / PREREPAIR_DIR, "", CORPUS_EXCLUDE_TOP))
+    digest = manifest_digest(manifest_for_sources(sources, owner_root=ctx.root))
+    fingerprint = corpus_content_set_fingerprint(sources, owner_root=ctx.root)
+    rec = ctx.register(rid, AUDIT_PREREPAIR_KIND, r, f"runs/{rid}",
+                       produces=pre_vid, source_id=post_vid,
+                       upstream_run_id=str(writer_rec.get("id") or "") or None)
+    _now = utcnow()
+    rec.update(status="done", started=rec.get("started") or _now, finished=_now,
+               last_error=None, last_duration=0.0,
+               corpus_digest=digest, content_fingerprint=fingerprint,
+               corpus_rule_version=BOOKKEEPING_RULE_VERSION,
+               source_id=post_vid)
+    rec["postcheck"] = {"ok": True, "errors": [], "warnings": [],
+                        "checked_at": _now}
+    rec["audit_prerepair"] = {
+        "writer_run": str(writer_rec.get("id") or ""),
+        "post_vid": post_vid,
+        "pre_vid": pre_vid,
+        "snapshot": f"runs/{rid}/{PREREPAIR_DIR}",
+        "snapshot_digest": snapshot_digest,
+        "written_at": _now,
+    }
+    return rec
 
 
 def manifest_for_sources(sources: list, owner_root: Path = None,
@@ -6197,7 +6275,7 @@ def materialize_rewrite(ctx: Ctx, r: int, k: int) -> dict:
     guided-review/revise arm, and retrying the review never invalidates a rewrite (see
     revalidate_round_inputs).
     """
-    vid = rewrite_vid(k)
+    vid = round_rewrite_vid(ctx, r, k)
     rid = rid_for_fresh(r, vid)
     m, _n = round_counts(ctx, r)
     sb = ctx.runs_dir / rid
@@ -7943,13 +8021,13 @@ def materialize_integrate(ctx: Ctx, r: int, k: int) -> dict:
     This replaces the old pairwise "cross-pollination" arms. There is exactly
     ONE integration run per pool member (K = 1 + M + N per round), and each of
     them sees the whole pool at once: with M=2, N=1 the four runs are
-    a1 <- (w1, w2, a2), w1 <- (a1, w2, a2), w2 <- (a1, w1, a2) and
-    a2 <- (a1, w1, w2). Every donor is a read-only package of its own; the
+    a1 <- (wstruct1, wsent1, a2), wstruct1 <- (a1, wsent1, a2), wsent1 <- (a1, wstruct1, a2) and
+    a2 <- (a1, wstruct1, wsent1). Every donor is a read-only package of its own; the
     result keeps its own member as the base and incorporates what the others
     demonstrably do better.
     """
     m, n = round_counts(ctx, r)
-    pool = round_pool_ids(m, n)
+    pool = round_pool_ids_for(ctx, r)
     vid = integrate_vid(k)
     if not (1 <= int(k) <= len(pool)):
         raise RuntimeError(f"round {r} has {len(pool)} pool member(s); integration "
@@ -8134,7 +8212,7 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
         view_stamp = time.time()
         for j in range(1, judges + 1):
             if not judge_enabled(ctx, r, vid, j):
-                # `run --only r1_judge_w2_j1` selected other sessions: this one is not
+                # `run --only r1_judge_wsent1_j1` selected other sessions: this one is not
                 # planned at all (no sandbox, no session, no sheet), and the
                 # aggregation's per-version expectation is adjusted to match.
                 continue
@@ -8724,7 +8802,8 @@ REBUILD_HANDLERS = {
     # The CONFORM stage is a registered run (rule 13's retry contract); without a
     # rebuilder `retry --run template_rewrite` raised "PIPELINE BUG".
     "template-rewrite": _rebuild_template_stage,
-    "rewrite": lambda ctx, rec: materialize_rewrite(ctx, int(rec["round"]), _vid_index(rec)),
+    "rewrite": lambda ctx, rec: materialize_rewrite(
+        ctx, int(rec["round"]), _rewrite_arm_index(ctx, rec)),
     "guided_review": _rebuild_review,
     "cold_start_review": lambda ctx, rec: materialize_cold_start_review(ctx, int(rec["round"])),
     "audit": lambda ctx, rec: materialize_audit(ctx, int(rec["round"]),
@@ -8819,12 +8898,22 @@ def _rec_vid(rec: dict) -> str:
 
 
 def _vid_index(rec: dict) -> int:
-    """The 1-based arm index encoded in a run's produced version id (w<k>/i<k>)."""
+    """The 1-based arm index encoded in a produced version id (i<k>/a<k>)."""
     vid = _rec_vid(rec)
     m = FRESH_VID_RE.match(vid)
-    if not m or not (m.group(1) or m.group(3)):
+    if not m or not (m.group(1) or m.group(2) or m.group(3)):
         raise RuntimeError(f"run {rec.get('id')!r} produces {vid!r}, which carries no arm index")
-    return int(m.group(1) or m.group(3))
+    return int(m.group(3) or m.group(2) or m.group(1))
+
+
+def _rewrite_arm_index(ctx, rec: dict) -> int:
+    """The 1-based PLAN position of a rewrite run's level-named version id."""
+    vid = _rec_vid(rec)
+    ids = round_rewrite_vids(ctx, int(rec.get("round") or 0))
+    if vid not in ids:
+        raise RuntimeError(f"run {rec.get('id')!r} produces {vid!r}, which is not a rewrite "
+                           f"arm of round {rec.get('round')}")
+    return ids.index(vid) + 1
 
 
 def reset_run_record(rec: dict) -> None:
@@ -9357,7 +9446,18 @@ def _input_freshness_problems(ctx: Ctx, rec: dict) -> list:
         # AFTER the view transform (rewritten references, sanitized metadata).
         # A tampered view still differs here (and the path-keyed
         # inputs_manifest snapshot catches any later edit as well).
-        _seed = judge_view_seed_for(ctx, r, rec.get("target_id"), rec.get("judge_index"))
+        _judge_tok = str(rec.get("judge_target_token") or "")
+        if _judge_tok:
+            _seed = (f"{judge_salt_of(ctx)}|{_judge_tok}|"
+                     f"{int(rec.get('judge_index'))}")
+        elif str(rec.get("kind") or "") == "post_repair_judge":
+            _judge_tok = judge_token_for(
+                ctx, r, f"post_repair|{rec.get('target_id')}")
+            _seed = (f"{judge_salt_of(ctx)}|{_judge_tok}|"
+                     f"{int(rec.get('judge_index'))}")
+        else:
+            _seed = judge_view_seed_for(ctx, r, rec.get("target_id"),
+                                        rec.get("judge_index"))
 
         def view_mismatch(area: str, vid: str):
             p = sb / area
@@ -9386,7 +9486,7 @@ def revalidate_round_inputs(ctx: Ctx, r: int) -> list:
     runs are left to the retry policy.
     """
     m, n = round_counts(ctx, r)
-    pool = round_pool_ids(m, n)
+    pool = round_pool_ids_for(ctx, r)
     rewrite_ids = [rid_for_fresh(r, v) for v in pool if arm_of_vid(v) == "rewrite"]
     revise_ids = [rid_for_fresh(r, v) for v in pool if arm_of_vid(v) == "revise"]
     integrate_ids = [rid_for_fresh(r, v) for v in round_integrated_run_ids(ctx, r, m, n)]

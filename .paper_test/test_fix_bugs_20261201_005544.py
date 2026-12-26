@@ -224,9 +224,9 @@ def test_json_readers_and_cells():
     (d / "DIFF_LEDGER.md").write_text(
         "| donor | size | artifact | finding effect | revalidated | verdict |\n"
         "|---|---|---|---|---|---|\n"
-        "| w2 | small (from w2) | a | none | confirmed | keep-self |\n"
-        "| w3 | large (outline) | b | none | confirmed | keep-self |\n")
-    rep = pp.integration_ledger_report(d, ["w2", "w3"], True)
+        "| wsent1 | small (from wsent1) | a | none | confirmed | keep-self |\n"
+        "| wstruct2 | large (outline) | b | none | confirmed | keep-self |\n")
+    rep = pp.integration_ledger_report(d, ["wsent1", "wstruct2"], True)
     check("F15 prefixed size cells still prove both levels",
           rep["both_levels"] is True and rep["sizes"] == {"small": 1, "large": 1},
           str(rep["sizes"]))
@@ -368,13 +368,13 @@ def test_pdf_and_tracking():
     c = Ctx(scratch("fb_f36_"))
     orig = pp.tracking_previous_baseline
     pp.tracking_previous_baseline = lambda ctx, r, vid: (
-        "w1", [(c.root / "missing_base", "", ())], "derived")
+        "wstruct1", [(c.root / "missing_base", "", ())], "derived")
     try:
         bl = pp.tracking_baselines(c, 1, "a2")
     finally:
         pp.tracking_previous_baseline = orig
     check("F36 a missing derived-from corpus is an explicit baseline, not dropped",
-          [t for t, _s, _n in bl] == ["original", "w1"], str([t for t, _s, _n in bl]))
+          [t for t, _s, _n in bl] == ["original", "wstruct1"], str([t for t, _s, _n in bl]))
 
     p13 = (WS / "paper_pipeline_parts/p13_redlines.py").read_text()
     check("F37 the redline counters are limited to the selected rounds",
@@ -382,7 +382,7 @@ def test_pdf_and_tracking():
 
     try:
         pp.tracking_readme({"generated": "x", "tool": "auto", "notes": [],
-                            "versions": [{"round": 1, "version": "w1",
+                            "versions": [{"round": 1, "version": "wstruct1",
                                           "comparisons": [],
                                           "skipped": [{"baseline": "original"}]}]})
         check("F38 tracking_readme tolerates a stored row missing `reason`", True)
@@ -391,7 +391,7 @@ def test_pdf_and_tracking():
               False, type(exc).__name__)
     try:
         pp.redline_readme({"generated": "x", "tool": "auto", "notes": [],
-                           "versions": [{"round": 1, "version": "w1",
+                           "versions": [{"round": 1, "version": "wstruct1",
                                          "comparisons": [{"ok": True, "source": "x"}],
                                          "skipped": [{"reason": "r"}]}]})
         check("F38 redline_readme tolerates a stored row missing fields", True)

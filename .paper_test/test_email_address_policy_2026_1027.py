@@ -131,9 +131,9 @@ def test_policy_text():
     prompts = {
         "review": pp.review_prompt(P, "r1_guided_review", 1),
         "audit": pp.audit_prompt(P, "r1_audit", 1),
-        "rewrite": pp.rewrite_prompt(P, "r1_w1", 1, index=1, total=2),
+        "rewrite": pp.rewrite_prompt(P, "r1_wstruct1", 1, index=1, total=2),
         "revise": pp.revise_prompt(P, "r1_a2_revise", 1),
-        "integrate": pp.integrate_prompt(P, "r1_i1", 1, self_id="a1", other_ids=["w1"]),
+        "integrate": pp.integrate_prompt(P, "r1_i1", 1, self_id="a1", other_ids=["wstruct1"]),
         "judge": pp.judge_prompt(P, "judge_tok_j1", 1, "tok", 1, 1, ["v1"]),
     }
     for role, text in prompts.items():

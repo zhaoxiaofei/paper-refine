@@ -240,8 +240,8 @@ def test_f11_selfcheck_parity():
         "r1_i1": {"id": "r1_i1", "kind": "integrate", "round": 1,
                   "status": "pending", "sandbox": "runs/r1_i1",
                   "other_ids": ["d1"]},
-        "r1_w1": {"id": "r1_w1", "kind": "rewrite", "round": 1,
-                  "status": "pending", "sandbox": "runs/r1_w1"},
+        "r1_wstruct1": {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
+                  "status": "pending", "sandbox": "runs/r1_wstruct1"},
     }
     write(root / "state.json", {"version": 3, "runs": runs_state, "rounds": {},
                                 "pinned": [], "log": [], "config": {}})
@@ -258,7 +258,7 @@ def test_f11_selfcheck_parity():
     write(pkg / "DIFF_LEDGER.md",
           "| donor | artifact | size | finding effect | verdict | revalidated |\n"
           "|---|---|---|---|---|---|\n"
-          "| w2 | before/after | small |  | keep-self | confirmed |\n")
+          "| wsent1 | before/after | small |  | keep-self | confirmed |\n")
     write(sb / "_pipeline_done.json",
           {"stage": "integrate", "run_id": "r1_i1", "round": 1, "status": "complete"})
     ok, errs, _w = pp.sandbox_selfcheck(sb, "integrate", "r1_i1", 1)
@@ -271,15 +271,15 @@ def test_f11_selfcheck_parity():
     check("F11 integrate selfcheck reports missing finding-effect cells",
           any("finding effect" in e for e in errs), str(errs)[:500])
     # rewrite sandbox with an undisposed M30 ledger
-    sbw = runs / "r1_w1"
+    sbw = runs / "r1_wstruct1"
     write(sbw / "rewritten" / "manuscript.md", "# main\n")
     write(sbw / "rewritten" / "REWRITE_REPORT.md", "Level: sentence\n\nReport.\n")
     write(sbw / "rewritten" / "work" / "R6_language.md", lang)
     write(sbw / "work" / "M30_hierarchy_reconciliation.md",
           "# M30\n\n" + M30_HEADER + _m30_row(1))
     write(sbw / "_pipeline_done.json",
-          {"stage": "rewrite", "run_id": "r1_w1", "round": 1, "status": "complete"})
-    _okw, errsw, _ww = pp.sandbox_selfcheck(sbw, "rewrite", "r1_w1", 1)
+          {"stage": "rewrite", "run_id": "r1_wstruct1", "round": 1, "status": "complete"})
+    _okw, errsw, _ww = pp.sandbox_selfcheck(sbw, "rewrite", "r1_wstruct1", 1)
     check("F11 rewrite selfcheck runs the M30 ledger gate",
           any("M30_hierarchy_reconciliation.md" in e for e in errsw),
           str(errsw)[:400])
@@ -420,14 +420,14 @@ def test_f20_style_only_route():
 def test_f21_premarker_selfcheck():
     print("\n== F21: pre-marker selfcheck can report OK before the marker exists ==")
     root = scratch("fb_f21_")
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     lang = ("# language pass\n\n| step | rows changed | note |\n|---|---|---|\n"
             + "".join(f"| L{i} | 0 | none |\n" for i in range(1, 12)))
     write(sb / "rewritten" / "manuscript.md", "# main\n")
     write(sb / "rewritten" / "REWRITE_REPORT.md", "Level: sentence\n\nReport.\n")
     write(sb / "rewritten" / "work" / "R6_language.md", lang)
     write(sb / "PROMPT.md", "=== THIS ARM'S LEVEL: SENTENCE (sentence-level) ===\n")
-    ok, errs, warns = pp.sandbox_selfcheck(sb, "rewrite", "r1_w1", 1)
+    ok, errs, warns = pp.sandbox_selfcheck(sb, "rewrite", "r1_wstruct1", 1)
     check("F21 a complete pre-marker sandbox has no missing-marker ERROR",
           not any("completion marker" in e for e in errs), str(errs)[:300])
     check("F21 the pre-marker selfcheck passes before the marker is written",
@@ -438,12 +438,12 @@ def test_f21_premarker_selfcheck():
     # R03: a present marker that is not a JSON object must stay an error, not
     # be downgraded to "not written yet".
     write(sb / "_pipeline_done.json", [])
-    ok2, errs2, warns2 = pp.sandbox_selfcheck(sb, "rewrite", "r1_w1", 1)
+    ok2, errs2, warns2 = pp.sandbox_selfcheck(sb, "rewrite", "r1_wstruct1", 1)
     check("R03 a present non-object completion marker stays an error",
           not ok2 and any("completion marker" in e for e in errs2),
           f"ok={ok2} errs={errs2[:3]} warns={warns2[:2]}")
     (sb / "_pipeline_done.json").write_text("{bad", encoding="utf-8")
-    ok3, errs3, warns3 = pp.sandbox_selfcheck(sb, "rewrite", "r1_w1", 1)
+    ok3, errs3, warns3 = pp.sandbox_selfcheck(sb, "rewrite", "r1_wstruct1", 1)
     check("R03 a malformed completion marker is not downgraded to not-written-yet",
           not ok3 and not any("not written yet" in w for w in warns3),
           f"ok={ok3} errs={errs3[:3]} warns={warns3[:2]}")
@@ -453,7 +453,7 @@ def test_f21_premarker_selfcheck():
 def test_f22_reverify_timing():
     print("\n== F22: a re-verify attempt has its own start time and duration ==")
     old_start = "2026-12-16T20:26:49+00:00"
-    rec = {"id": "r1_w1", "kind": "revise", "status": "failed",
+    rec = {"id": "r1_wstruct1", "kind": "revise", "status": "failed",
            "attempts": 1, "attempts_done": 1,
            "started": old_start, "last_attempt_started": old_start,
            "last_duration": 619.7, "attempts_log": []}

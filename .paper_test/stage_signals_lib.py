@@ -556,8 +556,8 @@ def test_prompts_state_the_marker_location():
     prompts = {
         "guided_review": nb.review_prompt(sb, "r1_guided_review", 1),
         "revise": nb.revise_prompt(sb, "r1_a2_revise", 1, 1, 1),
-        "rewrite": nb.rewrite_prompt(sb, "r1_w1", 1, 1, 1),
-        "integrate": nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1", "a2"]),
+        "rewrite": nb.rewrite_prompt(sb, "r1_wstruct1", 1, 1, 1),
+        "integrate": nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1", "a2"]),
         "audit": nb.audit_prompt(sb, "r1_review_finding_filtering", 1),
     }
     for kind, text in prompts.items():
@@ -620,7 +620,7 @@ def test_misplaced_deliverable_is_rescued():
     ctx = nb.Ctx(root)
     ctx.load()
     cases = (("r1_a2_revise", "revise", "revision_report.json", "revised/revision_report.json"),
-             ("r1_w1", "rewrite", "REWRITE_REPORT.md", "rewritten/REWRITE_REPORT.md"),
+             ("r1_wstruct1", "rewrite", "REWRITE_REPORT.md", "rewritten/REWRITE_REPORT.md"),
              ("r1_guided_review", "guided_review", "findings.json", "guided_review/findings.json"),
              ("r1_review_finding_filtering", "review_finding_filtering", "audit.json", "audit/audit.json"))
     for rid, kind, name, rel in cases:
@@ -709,10 +709,10 @@ def test_selfcheck_covers_the_other_stages():
     errs = nb.sandbox_selfcheck(sb_i, "integrate", "r1_i1", 1)[1]
     check("integrate: a missing L1-L11 language pass is caught",
           any("R6_language.md" in e for e in errs), str(errs)[:160])
-    sb_w, _pkg = package_sandbox(tmp / "c", "r1_w1", "rewrite")
+    sb_w, _pkg = package_sandbox(tmp / "c", "r1_wstruct1", "rewrite")
     write(sb_w / "PROMPT.md", "=== THIS ARM'S LEVEL: STRUCTURAL (organization-level) ===\n")
     write(sb_w / "rewritten" / "REWRITE_REPORT.md", "# report\n\nLevel: sentence\n")
-    errs = nb.sandbox_selfcheck(sb_w, "rewrite", "r1_w1", 1)[1]
+    errs = nb.sandbox_selfcheck(sb_w, "rewrite", "r1_wstruct1", 1)[1]
     check("rewrite: a report that declares the wrong level is caught before the marker",
           any("declares level" in e for e in errs), str(errs)[:200])
 
@@ -720,7 +720,7 @@ def test_selfcheck_covers_the_other_stages():
     sb_i2, pkg_i2 = package_sandbox(tmp / "d", "r1_i2", "integrate")
     write(pkg_i2 / "DIFF_LEDGER.md",
           "# ledger\n\n| donor | artifact | size | finding effect | verdict |\n"
-          "|---|---|---|---|---|\n| w1 |  | small | preserves F-001 | ported |\n")
+          "|---|---|---|---|---|\n| wstruct1 |  | small | preserves F-001 | ported |\n")
     errs = nb.sandbox_selfcheck(sb_i2, "integrate", "r1_i2", 1)[1]
     check("integrate: a ledger row with no `artifact` cell is caught before the marker",
           any("carry no `artifact`" in e for e in errs), str(errs)[:200])
@@ -818,8 +818,8 @@ def test_misplaced_revision_ledger_is_adopted_end_to_end():
 
 
 def judge_rec(rid="judge_tok9_j1"):
-    return {"id": rid, "kind": "judge", "round": 1, "label_map": {"v1": "w1"},
-            "judge_target_token": "tok9", "target_id": "w1", "judge_index": 1,
+    return {"id": rid, "kind": "judge", "round": 1, "label_map": {"v1": "wstruct1"},
+            "judge_target_token": "tok9", "target_id": "wstruct1", "judge_index": 1,
             "contract": nb.JUDGE_CONTRACT_VERSION}
 
 
@@ -893,7 +893,7 @@ def test_judge_prompt_gets_a_blinding_safe_preflight():
         r"\brewrite\b": "the word 'rewrite'", r"\brevised\b": "the word 'revised'",
         r"\brevision\b": "the word 'revision'", r"\bintegration\b": "the word 'integration'",
         r"\bmerge\b": "the word 'merge'", r"\bchampion\b": "the word 'champion'",
-        r"\b(?:a1|a2|w1|i1)\b": "an arm id", r"\br\d+_judge": "a round-prefixed run id",
+        r"\b(?:a1|a2|wstruct1|i1)\b": "an arm id", r"\br\d+_judge": "a round-prefixed run id",
         r"CHANGELOG": "a bookkeeping name", r"MANUAL_STEPS": "a bookkeeping name",
         r"REVISION_REPORT": "a bookkeeping name", r"DIFF_LEDGER": "a bookkeeping name",
         r"AUTHOR TO COMPLETE": "the pipeline's own marker token",

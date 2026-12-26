@@ -71,13 +71,13 @@ def table(rows):
 def test_f02_compaction_is_copy_and_verifies():
     print("\n== F02: compaction keeps files verifiable by the pipeline guards ==")
     root = scratch("fb1219_f02_") / "root"
-    for name in ("r1_w1", "r1_w2"):
+    for name in ("r1_wstruct1", "r1_wsent1"):
         d = root / "runs" / name / "base"
         d.mkdir(parents=True)
         (d / "a.md").write_text("identical payload\n", encoding="utf-8")
     rep = pp.compact_runs(root, mode="hardlink")
-    a = root / "runs" / "r1_w1" / "base" / "a.md"
-    b = root / "runs" / "r1_w2" / "base" / "a.md"
+    a = root / "runs" / "r1_wstruct1" / "base" / "a.md"
+    b = root / "runs" / "r1_wsent1" / "base" / "a.md"
     check("F02 compaction relinked the duplicate tree",
           rep.get("relinked") == 1 and rep.get("errors") == [], rep)
     check("F02 compacted files have independent inodes",
@@ -85,7 +85,7 @@ def test_f02_compaction_is_copy_and_verifies():
           (a.stat().st_ino, b.stat().st_ino, a.stat().st_nlink))
     try:
         digest = pp.sha256_file(a)
-        manifest = pp.hash_manifest(root / "runs" / "r1_w1" / "base")
+        manifest = pp.hash_manifest(root / "runs" / "r1_wstruct1" / "base")
         ok = bool(digest) and bool(manifest)
         err = ""
     except Exception as e:  # noqa: BLE001
@@ -257,7 +257,7 @@ def test_f03_fatal_materialize_does_not_wait_for_siblings():
 def test_f04_second_archive_does_not_overwrite_full_archive():
     print("\n== F04: empty sandbox rebuild cannot replace the full failed archive ==")
     root = scratch("fb1219_f04_")
-    sb = root / "runs" / "r2_w1"
+    sb = root / "runs" / "r2_wstruct1"
     (sb / "base").mkdir(parents=True)
     (sb / "base" / "a.md").write_text("x", encoding="utf-8")
 
@@ -278,15 +278,15 @@ def test_f04_second_archive_does_not_overwrite_full_archive():
         def save_state(self):
             pass
     ctx = Ctx()
-    rec = {"id": "r2_w1", "kind": "rewrite", "round": 2, "status": "failed",
-           "attempts_done": 1, "attempts_log": [], "sandbox": "runs/r2_w1"}
-    ctx.state["runs"] = {"r2_w1": rec}
+    rec = {"id": "r2_wstruct1", "kind": "rewrite", "round": 2, "status": "failed",
+           "attempts_done": 1, "attempts_log": [], "sandbox": "runs/r2_wstruct1"}
+    ctx.state["runs"] = {"r2_wstruct1": rec}
     pp.record_attempt(ctx, rec, False, ["err"], [], source="postcheck")
     first = pp.move_failed_sandbox(ctx, rec)
     ptrs = dict(rec["attempts_log"][0])
     sb.mkdir(parents=True)  # failed rebuild left an empty directory
     second = pp.move_failed_sandbox(ctx, rec)
-    try2 = root / "runs" / "r2_w1_try2_failed"
+    try2 = root / "runs" / "r2_wstruct1_try2_failed"
     check("F04 second move keeps the full try1 archive",
           second == first and (first / "base" / "a.md").is_file(),
           f"first={first.name} second={second.name}")
@@ -327,7 +327,7 @@ def test_f05_both_reviews_off_has_no_cold_start_label():
 def test_f06_retokenization_remaps_record_and_artifact_paths():
     print("\n== F06: retokenization remaps recorded paths to the new filenames ==")
     root = scratch("fb1219_f06_")
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     pkg = sb / "rewritten"
     pkg.mkdir(parents=True)
     doc = pkg / "submit-ms.md"
@@ -337,7 +337,7 @@ def test_f06_retokenization_remaps_record_and_artifact_paths():
     doc.rename(pkg / old_name)
     (pkg / old_name).write_text("Edited after format normalization.\n", encoding="utf-8")
     old_abs = str(pkg / old_name)
-    rec = {"id": "r1_w1", "kind": "rewrite",
+    rec = {"id": "r1_wstruct1", "kind": "rewrite",
            "format_fix": {"changes": 1, "documents": [{"file": old_name}],
                           "scan_before": {"files": [old_abs],
                                           "documents": {old_name: {"rows": []}}},
@@ -345,7 +345,7 @@ def test_f06_retokenization_remaps_record_and_artifact_paths():
            "zotero_fields": {"checked": 1,
                              "documents": [{"file": old_name, "baseline": "submit-ms.docx"}],
                              "plain_text": [old_name]}}
-    art = sb / "FORMAT_FIX_r1_w1.json"
+    art = sb / "FORMAT_FIX_r1_wstruct1.json"
     art.write_text(json.dumps(rec["format_fix"]), encoding="utf-8")
     warns, errs = [], []
     pp._retokenize_after_format_fix(rec, pkg, warns, errs)
@@ -446,8 +446,8 @@ def test_f09_f10_row_merges_never_drop_distinct_items():
             "| T-001 | minor | MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections | Base item |\n"),
         encoding="utf-8")
     donors = {}
-    for vid, desc in (("w1", "Table 1 layout confirmation"),
-                      ("w2", "Printed word count correction")):
+    for vid, desc in (("wstruct1", "Table 1 layout confirmation"),
+                      ("wsent1", "Printed word count correction")):
         d = pkg.parent / vid
         d.mkdir()
         (d / pp.AUTHOR_TO_COMPLETE_README).write_text(
@@ -712,10 +712,10 @@ def test_f33_adopted_m37_documented():
 def test_f34_prompt_manual_items_matches_readme_policy():
     print("\n== F34: rewrite/integrate prompt manual_items definition follows policy ==")
     sb = Path("/tmp/fb1219_f34_sb")
-    rw_readme = pp.rewrite_prompt(sb, "r1_w1", 1, author_to_complete="readme")
+    rw_readme = pp.rewrite_prompt(sb, "r1_wstruct1", 1, author_to_complete="readme")
     ig_readme = pp.integrate_prompt(sb, "r1_i1", 1, "a1", ["a2"],
                                     author_to_complete="readme")
-    rw_doc = pp.rewrite_prompt(sb, "r1_w1", 1, author_to_complete="document")
+    rw_doc = pp.rewrite_prompt(sb, "r1_wstruct1", 1, author_to_complete="document")
     ig_doc = pp.integrate_prompt(sb, "r1_i1", 1, "a1", ["a2"],
                                  author_to_complete="document")
     check("F34 rewrite readme prompt defines manual_items from the README table",

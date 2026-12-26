@@ -43,9 +43,9 @@ def run() -> None:
         review = P.review_prompt(sb, "r1_guided_review", 1)
         audit = P.audit_prompt(sb, "r1_audit", 1)
         cold = P.cold_start_review_prompt(sb, "r1_cold_start_review", 1)
-        integrate = P.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1"])
+        integrate = P.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1"])
         judge = P.judge_prompt(sb, "r1_judge_t1_j1", 1, "t1", 1, 2, ["v1"])
-        rewrite = P.rewrite_prompt(sb, "r1_w1", 1)
+        rewrite = P.rewrite_prompt(sb, "r1_wstruct1", 1)
 
         # F76: the identification-only prompts must not carry the editable
         # hand-off bullets unqualified.
@@ -100,9 +100,9 @@ def run() -> None:
         token_dir.mkdir()
         for name, text in (
             ("audit", P.audit_prompt(token_dir, "r1_audit", 1, prior_failure=diag)),
-            ("integrate", P.integrate_prompt(token_dir, "r1_i1", 1, "a1", ["w1"],
+            ("integrate", P.integrate_prompt(token_dir, "r1_i1", 1, "a1", ["wstruct1"],
                                              prior_failure=diag)),
-            ("rewrite", P.rewrite_prompt(token_dir, "r1_w1", 1, prior_failure=diag)),
+            ("rewrite", P.rewrite_prompt(token_dir, "r1_wstruct1", 1, prior_failure=diag)),
         ):
             check(f"F80 {name}: prior_failure text is verbatim data", diag in text)
             check(f"F80 {name}: the sandbox path is not rewritten",

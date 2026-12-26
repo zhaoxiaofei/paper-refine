@@ -195,7 +195,7 @@ def test_judge_view():
     forbidden = {r"\bround\b": "round", r"\barm\b": "arm", r"\brewrite\b": "rewrite",
                  r"\brevised\b": "revised", r"\brevision\b": "revision",
                  r"\bintegration\b": "integration", r"\bmerge\b": "merge",
-                 r"\bchampion\b": "champion", r"\b(?:a1|a2|w1|i1)\b": "arm id",
+                 r"\bchampion\b": "champion", r"\b(?:a1|a2|wstruct1|i1)\b": "arm id",
                  r"\br\d+_judge": "round-prefixed run id", r"CHANGELOG": "CHANGELOG",
                  r"MANUAL_STEPS": "MANUAL_STEPS", r"REVISION_REPORT": "REVISION_REPORT",
                  r"DIFF_LEDGER": "DIFF_LEDGER", r"AUTHOR TO COMPLETE": "marker"}
@@ -260,8 +260,8 @@ def test_feedback_staging():
                                         "summary": "x", "action": "text",
                                         "manuscript_location": "manuscript.txt",
                                         "disposition": "to-fix", "evidence_needed": ""}]})
-    errs2, _w2 = [], []
-    nb.journal_ledger_problems(ctx, sb, errs2, _w2)
+    errs2, _wsent1 = [], []
+    nb.journal_ledger_problems(ctx, sb, errs2, _wsent1)
     check("LL4 a paraphrase still fails",
           any("not verbatim" in e for e in errs2), str(errs2)[:200])
     # An LLM-only corpus: the stage must not demand a human letter.

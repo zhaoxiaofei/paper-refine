@@ -126,12 +126,12 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="paper_f1_"))
     try:
         ctx = build_root(tmp)
-        # a2 is produced by revise; w1 by the rewrite stage; i1/i2 are integrated
+        # a2 is produced by revise; wstruct1 by the rewrite stage; i1/i2 are integrated
         now = time.time()
-        ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
+        ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, wstruct1, a2
         rev = make_version(tmp, "a2", now - 4000, "first revision")
-        make_version(tmp, "w1", now - 2000, "rewrite of the base")
-        make_version(tmp, "i1", now - 500, "integration of a1 with w1 and a2")
+        make_version(tmp, "wstruct1", now - 2000, "rewrite of the base")
+        make_version(tmp, "i1", now - 500, "integration of a1 with wstruct1 and a2")
 
         # the pipeline copies a version corpus into a judge sandbox with
         # copy_into(), which preserves mtimes (shutil.copy2)
@@ -144,7 +144,7 @@ def main() -> int:
 
         # and the spread is large enough to order the versions
         times = [rev.stat().st_mtime,
-                 (tmp / "runs/r1_w1/rewritten").stat().st_mtime,
+                 (tmp / "runs/r1_wstruct1/rewritten").stat().st_mtime,
                  (tmp / "runs/r1_i1/integrated").stat().st_mtime]
         spread = max(times) - min(times)
         # the SOURCE sandboxes still differ (they are the run's own record); what
@@ -181,9 +181,9 @@ def main() -> int:
         a1rec["status"] = "done"
         a1rec["corpus_digest"] = nb.recompute_corpus_digest(ctx1, 1, "a1")
         a1rec["content_fingerprint"] = nb.corpus_content_fingerprint(ctx1, 1, "a1")
-        ctx1.cfg["rewrites"], ctx1.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
+        ctx1.cfg["rewrites"], ctx1.cfg["revises"] = [1], [1]   # pool: a1, wstruct1, a2
         stamps = {}
-        for vid, sandbox, delta in (("w1", "r1_w1", -7000), ("a2", "r1_a2_revise", -6000),
+        for vid, sandbox, delta in (("wstruct1", "r1_wstruct1", -7000), ("a2", "r1_a2_revise", -6000),
                                     ("i1", "r1_i1", -4000), ("i2", "r1_i2", -3000),
                                     ("i3", "r1_i3", -2000)):
             d = ctx1.root / "runs" / sandbox / nb.output_dir_for_vid(vid)
@@ -192,7 +192,7 @@ def main() -> int:
             when = time.time() + delta
             for q in (d, d / "manuscript-p.docx"):
                 os.utime(q, (when, when))
-            r = ctx1.register(sandbox, {"a2": "revise", "w1": "rewrite"}.get(vid, "integrate"), 1,
+            r = ctx1.register(sandbox, {"a2": "revise", "wstruct1": "rewrite"}.get(vid, "integrate"), 1,
                               f"runs/{sandbox}", source_id="a1", produces=vid)
             r["status"] = "done"
             audit_fixture(nb, ctx1, r)
@@ -200,7 +200,7 @@ def main() -> int:
             r["content_fingerprint"] = nb.corpus_content_fingerprint(ctx1, 1, vid)
             stamps[vid] = when
         field = [{"id": v, "digest": ctx1.run(nb.rid_for_fresh(1, v))["corpus_digest"],
-                  "kind": "fresh"} for v in ("w1", "a2", "i1", "i2", "i3")]
+                  "kind": "fresh"} for v in ("wstruct1", "a2", "i1", "i2", "i3")]
         nb.materialize_judges(ctx1, 1, field)
         # A judge run id is an OPAQUE token (no round/arm prefix), so the run is
         # found by kind, not by a glob on its name.
@@ -334,7 +334,7 @@ def main() -> int:
         check("F4d no placeholder is left in any directive template",
               "@@PRIOR_FAILURE@@" not in p2)
         # cross and review prompts get the same block
-        p_cross = nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1", "a2"], prior_failure=note)
+        p_cross = nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1", "a2"], prior_failure=note)
         check("F4e the cross prompt carries it too",
               failure in p_cross and "@@PRIOR_FAILURE@@" not in p_cross)
     finally:

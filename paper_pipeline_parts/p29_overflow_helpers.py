@@ -2811,11 +2811,11 @@ def print_journal_pkg2_remaining(rows) -> None:
 def _integration_donor_tokens(cell) -> set:
     """Individual donor ids named in one `donor` cell.
 
-    A ledger row may list several donors in one cell (`a1, a2, a2r, w1`) and
+    A ledger row may list several donors in one cell (`a1, a2, a2r, wstruct1`) and
     may annotate one (`a2r (rejected claim)`). Storing the raw cell string and
     testing exact set membership reported every multi-donor id as absent. Strip
     parenthetical annotations and split on commas/semicolons/slashes/whitespace;
-    whole-token comparison keeps `w1` distinct from `w10`.
+    whole-token comparison keeps `wstruct1` distinct from `wstruct10`.
     """
     text = re.sub(r"\([^)]*\)", " ", str(cell or ""))
     return {tok for tok in re.split(r"[,;/\s]+", text) if tok}
@@ -2933,8 +2933,10 @@ def _current_judge_view_keys(ctx: Ctx) -> set:
             continue
         try:
             if rec.get("kind") == "post_repair_judge":
-                seed = (f"{judge_salt_of(ctx)}|"
-                        f"{judge_token_for(ctx, r, f'post_repair|{tid}')}|{int(j)}")
+                _tok = str(rec.get("judge_target_token") or "")
+                if not _tok:
+                    _tok = judge_token_for(ctx, r, f"post_repair|{tid}")
+                seed = f"{judge_salt_of(ctx)}|{_tok}|{int(j)}"
             else:
                 seed = judge_view_seed_for(ctx, r, tid, j)
         except Exception:                                          # noqa: BLE001

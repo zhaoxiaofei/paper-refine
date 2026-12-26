@@ -95,7 +95,7 @@ USAGE_EXAMPLES = """usage:
           --integrators is a per-round 32-BIT MASK (decimal or 0x…; --integrators
           0xF,0x5) selecting which agents of the round run that integration:
           bit (k-1) belongs to the k-th member of the round's pool
-          [a1, w1..wM, a2..a{1+N}], a set bit runs that member's integration arm
+          [a1, wstruct1..wstructM/wsent1..wsentM, a2..a{1+N}], a set bit runs that member's integration arm
           i<k>, a clear bit skips it (no session, no judge panel row, no chance
           to win). The default is 0xFFFFFFFF,0xFFFFFFFF,0x0: rounds 1-2 select
           every applicable agent and round 3 stages no integration at all (0x0
@@ -193,11 +193,12 @@ USAGE_EXAMPLES = """usage:
           review STEP and selects both discovery passes), or ROUND:STAGE (--only 2:merge,3:judge
           = round 2's integration and round 3's judge; 'all' stands for every
           stage), or ONE AGENT SESSION instead of its whole stage: --only
-          rewriter2 (only w2), --only integrator1 (only i1), --only reviser1
-          (only a2, the first revise arm), --only r1_w2 / 2:rewriter2 (that
-          round), --only w2 (every round that has it), --only r1_a2_revise (the
-          exact run id `agents` prints); one judge session is --only
-          r1_judge_w2_j1, --only w2_j1, --only judge1 or the printed run id
+          wstruct1 (the structural rewrite), --only wsent1 (the sentence
+          rewrite), --only integrator1 (only i1), --only reviser1 (only a2, the
+          first revise arm), --only r1_wstruct1 (that round's arm), --only
+          wstruct1 (every round that has it), --only r1_a2_revise (the exact run
+          id `agents` prints); one judge session is --only
+          r1_judge_wstruct1_j1, --only wstruct1_j1, --only judge1 or the printed run id
           --only judge_t497f106d_j1. A session item runs ONLY that step: a judge
           SESSION therefore leaves the round UNDECIDED (no winner, no pin, the
           next round is not entered) -- the judge STEP (`--only judge`, a bare
@@ -255,7 +256,7 @@ USAGE_EXAMPLES = """usage:
           arm the round's --integrators mask selected, then every judge session
           the round plans (id `judge_<token>_j<k>`, the salted per-version
           token). `--only` prints exactly the sessions the equivalent `run
-          --only` invocation would drive, so `agents --only r1_w2` and `agents
+          --only` invocation would drive, so `agents --only r1_wsent1` and `agents
           --only integrator2` double as a dry-run of a filtered run. Producing
           session names are exact, and every id it prints can be fed back to
           `run --only` as printed (`--only r1_a2_revise`, `--only
@@ -303,7 +304,7 @@ USAGE_EXAMPLES = """usage:
           --runs takes the SAME selection grammar as `run --only`, resolved to
           the runs it names: --runs 1:review,1:feedback resets round 1's review
           and feedback sessions, --runs 1:judge,2:feedback,2:review round 1's
-          judge wave plus round 2's feedback and review, --runs r1_w2 one
+          judge wave plus round 2's feedback and review, --runs r1_wsent1 one
           session, --runs 1 the whole round (its base, every planned session and
           its judge wave). Targets are reset in the plan's dependency order, a
           stage/session the root's plan has no runs for says so instead of
@@ -315,7 +316,7 @@ USAGE_EXAMPLES = """usage:
           10 GB). Pins, published winners, reports and state.json are never
           touched, and `decide` still works because the judge sheets live in
           state.json. Dry-run unless --yes is given.
-  redline --root <dir> [--round R] [--version w1,a2,i1|all] [--tool TOOL]
+  redline --root <dir> [--round R] [--version wstruct1,a2,i1|all] [--tool TOOL]
           write tracked-changes .docx files for every candidate version, once per
           source: non-revised/<doc>.docx -> revised/<doc>.docx AND the setup
           --source copy -> revised/<doc>.docx. TOOL is auto (default) and tries
@@ -328,7 +329,7 @@ USAGE_EXAMPLES = """usage:
           report). The docxodus bridge is the companion file
           paper_redlines_adapter.py: keep it next to this script to use that
           backend (the built-in writer needs nothing).
-  track   --root <dir> [--round R] [--version w1,a2,i1|all] [--tool TOOL] [--no-pdf]
+  track   --root <dir> [--round R] [--version wstruct1,a2,i1|all] [--tool TOOL] [--no-pdf]
           write the per-version DIFFERENCE-TRACKING copies -- beside each
           document and mirrored under <root>/tracking/ -- for .docx (the
           docx-compare MCP tool first, then the redline chain), .tex/.bib
@@ -340,7 +341,7 @@ USAGE_EXAMPLES = """usage:
           against the original and the previous round's winner. The copy's file
           name NAMES THE
           BASELINE it was compared against: <name>.tracking-<token>.<ext> with
-          <token> = original / a1 / w<k> / a<k> / winner<r> (the manifest's
+          <token> = original / a1 / wstruct<k> / wsent<k> / a<k> / winner<r> (the manifest's
           baseline_note spells out what the token means for that row). A failed
           compare writes the readable <name>.logging-<token>.<ext> fallback
           instead, never a fake tracked copy. The same run compiles/converts the
@@ -366,11 +367,11 @@ review-audit-revise-and-judge round 3 (full review, no rewrite, no integration)
   # 1. run ALL THREE rounds end to end. Each round is the same dependency graph; the
   #    arrows below are DEPENDENCIES, not a schedule, so independent runs
   #    overlap (up to --jobs sessions at once):
-  #    M rewrites (round 1: w1, w2) and ONE review start TOGETHER ->
+  #    M rewrites (round 1: wstruct1, wsent1) and ONE review start TOGETHER ->
   #    N revises (a2) start when the review is done ->
   #    ONE INTEGRATION RUN PER POOL MEMBER, each seeing the WHOLE pool:
-  #      i1 = a1 <- (w1, w2, a2)   i3 = w2 <- (a1, w1, a2)
-  #      i2 = w1 <- (a1, w2, a2)   i4 = a2 <- (a1, w1, w2)
+  #      i1 = a1 <- (wstruct1, wsent1, a2)   i3 = wsent1 <- (a1, wstruct1, a2)
+  #      i2 = wstruct1 <- (a1, wsent1, a2)   i4 = a2 <- (a1, wstruct1, wsent1)
   #    -> judge panel -> deterministic selection (every arm competes on the same
   #    ranking key and may win) -> content-addressed pin + published
   #    round<R>_winner/.
@@ -920,9 +921,9 @@ def build_parser() -> argparse.ArgumentParser:
                          f"0xF,0x5; decimal, 0x…/0o…/0b… all accepted; default: "
                          f"0x{INTEGRATOR_ALL:X},0x{INTEGRATOR_ALL:X},0x0 -- rounds 1-2 integrate "
                          f"every applicable agent, round 3 stages no integration). Bit (k-1) belongs "
-                         f"to the k-th member of the round's pool [a1, w1..wM, a2..a{{1+N}}]: "
+                         f"to the k-th member of the round's pool [a1, wstruct1..wstructM/wsent1..wsentM, a2..a{{1+N}}]: "
                          f"set = that member's integration arm i<k> runs (the base arm i1 with "
-                         f"bit 0, w1 with bit 1, …); clear = the arm is not planned, never "
+                         f"bit 0, wstruct1 with bit 1, …); clear = the arm is not planned, never "
                          f"judged and can never win. Bits beyond the pool size are ignored, so "
                          f"0x{INTEGRATOR_ALL:X} always selects the whole pool; 0x0 runs no "
                          f"integration at all. A shorter list is extended by repeating its last "
@@ -1357,7 +1358,7 @@ def build_parser() -> argparse.ArgumentParser:
                                   "author unlinks fields manually.")
     # Shared by run / run-decide / decide: the optional LLM cross-judge conflict
     # audit (the deterministic pass and the manual TODO files always run).  The
-    # LLM pass itself is OFF by default -- the LLM defect audit covers the same
+    # LLM pass itself is OFF by default -- the LLM defect triage covers the same
     # ground -- and runs only when asked for here or via PAPER_CONFLICT_AGENT_CMD.
     conflict_opts = argparse.ArgumentParser(add_help=False)
     conflict_opts.add_argument("--conflict-agent", choices=list(CONFLICT_AGENT_CHOICES),
@@ -1372,21 +1373,21 @@ def build_parser() -> argparse.ArgumentParser:
     conflict_opts.add_argument("--no-conflict-agent", action="store_true",
                                help="skip the LLM cross-judge conflict audit; the deterministic "
                                     "conflict check and the manual TODO files are still written")
-    # Shared by run / run-decide / decide: the LLM defect audit (diagnostic).
-    # OFF by default; explicit --defect-audit[-cmd] / PAPER_DEFECT_AUDIT_CMD
+    # Shared by run / run-decide / decide: the LLM defect triage (diagnostic).
+    # OFF by default; explicit --defect-triage[-cmd] / PAPER_DEFECT_TRIAGE_CMD
     # enables it. It labels every round<N>_defects.csv row TP/FP and writes the
-    # auditedTP_* report family. It never feeds the champion selection.
-    defect_audit_opts = argparse.ArgumentParser(add_help=False)
-    defect_audit_opts.add_argument("--defect-audit", choices=list(CONFLICT_AGENT_CHOICES),
+    # triageTP_* report family. It never feeds the champion selection.
+    defect_triage_opts = argparse.ArgumentParser(add_help=False)
+    defect_triage_opts.add_argument("--defect-triage", choices=list(CONFLICT_AGENT_CHOICES),
                                    default=None,
-                                   help="backend for the diagnostic LLM defect audit (OFF by "
+                                   help="backend for the diagnostic LLM defect triage (OFF by "
                                         "default; 'manual' skips it)")
-    defect_audit_opts.add_argument("--defect-audit-cmd", default=None,
-                                   help="JSON argv list for the defect audit only (wins over "
-                                        "--defect-audit)")
-    defect_audit_opts.add_argument("--no-defect-audit", action="store_true",
-                                   help="skip the LLM defect audit (no auditedTP_* files are "
-                                        "written; the non-audited reports are unchanged)")
+    defect_triage_opts.add_argument("--defect-triage-cmd", default=None,
+                                   help="JSON argv list for the defect triage only (wins over "
+                                        "--defect-triage)")
+    defect_triage_opts.add_argument("--no-defect-triage", action="store_true",
+                                   help="skip the LLM defect triage (no triageTP_* files are "
+                                        "written; the non-triaged reports are unchanged)")
     run_opts = argparse.ArgumentParser(add_help=False)   # shared by run / run-decide
     add_content_edit_policy_opts(run_opts, default=True)   # config unless explicitly passed
     run_opts.add_argument("--champion-select", choices=list(CHAMPION_SELECT_MODES),
@@ -1535,13 +1536,14 @@ def build_parser() -> argparse.ArgumentParser:
                          "cr, rd, resp, ra, rr), "
                          "ROUND:STAGE (--only 2:merge,3:judge = round 2's integration and round "
                          "3's judge; '.' and '/' also separate, 'all' stands for every stage), or "
-                         "ONE AGENT SESSION instead of its whole stage: --only rewriter2 runs only "
-                         "w2, --only integrator1 only i1, --only reviser1 only a2 (the first "
-                         "revise arm), --only r1_w2 only round 1's w2, --only w2 that session in "
-                         "every round that has it, --only guided_review / --only audit the review / "
-                         "audit session. One JUDGE session is --only r1_judge_w2_j1 (round 1's w2, "
-                         "judge 1), --only w2_j1 (no round) or --only judge1 (judge 1 of every "
-                         "version). "
+                         "ONE AGENT SESSION instead of its whole stage: --only wstruct1 runs only "
+                         "the structural rewrite, --only wsent1 the sentence rewrite, --only "
+                         "integrator1 only i1, --only reviser1 only a2 (the first revise arm), "
+                         "--only r1_wstruct1 only round 1's structural rewrite, --only wstruct1 "
+                         "that session in every round that has it, --only guided_review / --only "
+                         "audit the review / audit session. One JUDGE session is --only "
+                         "r1_judge_wstruct1_j1 (round 1's structural rewrite, judge 1), --only "
+                         "wstruct1_j1 (no round) or --only judge1 (judge 1 of every version). "
                          "A session item runs ONLY that step and then stops: it never continues into "
                          "a step it did not select, so a judge SESSION runs its sessions and leaves "
                          "the round UNDECIDED (no winner, no pin, the next round is not entered) -- "
@@ -1553,7 +1555,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "another `--only`). Use `retry --run <ID>` first when you want a "
                          "completed stage to run again. Examples: --only 1,2  |  --only review  |  "
                          "--only review,revise  |  --only 2:merge  |  --only merge  |  "
-                         "--only judge  |  --only rewriter1  |  --only integrator2. "
+                         "--only judge  |  --only wstruct1  |  --only integrator2. "
                          "`agents --root <dir> --only <selection>` prints the session names a "
                          "selection would run without starting anything")
     run_opts.add_argument("--no-redline", action="store_true",
@@ -1577,12 +1579,12 @@ def build_parser() -> argparse.ArgumentParser:
     run_opts.add_argument("--no-wait", action="store_true",
                     help="manual mode: print the prompts for runs whose dependencies are "
                          "satisfied and exit without waiting")
-    pr = sub.add_parser("run", parents=[common, run_opts, conflict_opts, defect_audit_opts],
+    pr = sub.add_parser("run", parents=[common, run_opts, conflict_opts, defect_triage_opts],
                         help="execute pending rounds")
     pr.set_defaults(func=cmd_run)
 
     prd = sub.add_parser("run-decide",
-                         parents=[common, run_opts, decide_opts, conflict_opts, defect_audit_opts],
+                         parents=[common, run_opts, decide_opts, conflict_opts, defect_triage_opts],
                          help="run the pending rounds, then decide in series")
     # The only storage-compaction trigger: the END of a run-decide. Linking
     # while stages are still writing would make one chmod/write corrupt every
@@ -1605,7 +1607,7 @@ def build_parser() -> argparse.ArgumentParser:
                               "setup --source -> revised) for every candidate")
     prl.add_argument("--round", type=int, default=None, help="only this round (default: all)")
     prl.add_argument("--version", default="all",
-                     help="one candidate version id (a1/w1/w2/a2/i1/...), a comma-separated list "
+                     help="one candidate version id (a1/wstruct1/wsent1/a2/i1/...), a comma-separated list "
                           "of them, or all (default: every candidate of each requested round, "
                           "i.e. the round's rewrites, revisions and integrated candidates)")
     prl.add_argument("--tool", choices=list(REDLINE_TOOLS), default="auto",
@@ -1628,7 +1630,7 @@ def build_parser() -> argparse.ArgumentParser:
                                "PDF renders")
     ptrk.add_argument("--round", type=int, default=None, help="only this round (default: all)")
     ptrk.add_argument("--version", default="all",
-                      help="one version id (a1/w1/a2/i1/...), a comma-separated list of them, "
+                      help="one version id (a1/wstruct1/wsent1/a2/i1/...), a comma-separated list of them, "
                            "or all (default: every version of each requested round, plus that "
                            "round's published winner)")
     ptrk.add_argument("--tool", choices=list(REDLINE_TOOLS), default="auto",
@@ -1713,7 +1715,7 @@ def build_parser() -> argparse.ArgumentParser:
     pag.add_argument("--only", metavar="SELECTION",
                      help="preview the sessions an equivalent `run --only SELECTION` invocation "
                           "would drive (the same grammar, including single agents such as "
-                          "`rewriter1`, `r1_w2` or `r1_judge_w2_j1`)")
+                          "`wstruct1`, `r1_wstruct1` or `r1_judge_wstruct1_j1`)")
     pag.add_argument("--pending", action="store_true",
                      help="hide the sessions that already finished (only what may still run)")
     pag.add_argument("--json", action="store_true",
@@ -1745,7 +1747,7 @@ def build_parser() -> argparse.ArgumentParser:
     pcf.set_defaults(func=cmd_conflicts)
 
     pd = sub.add_parser("decide",
-                        parents=[common, decide_opts, conflict_opts, defect_audit_opts],
+                        parents=[common, decide_opts, conflict_opts, defect_triage_opts],
                         help="recompute rounds, verify pins, write the decision report and "
                              "publish <root>/corpus_<root name>/")
     # `--champion-select` was accepted here but cmd_decide never read it: a
@@ -2767,6 +2769,28 @@ def agent_session_plan(ctx: Ctx, only=None) -> list:
                             "status": _pr.get("status") or "planned",
                             "deps": [],
                         })
+        if csel == "judge" and not journal_is_scoped(ctx):
+            _pjudges = int(round_judges(ctx, r))
+            for _spec in audit_pair_specs(ctx, r):
+                for _side_vid in (_spec["pre_vid"], _spec["post_vid"]):
+                    _tok = judge_token_for(
+                        ctx, r, f"audit_pair|{_spec['key']}|{_side_vid}")
+                    for _j in range(1, _pjudges + 1):
+                        _pjid = rid_post_repair_judge(r, _tok, _j)
+                        if only is not None and not only.entry_selected(
+                                r, {"id": _pjid, "stage": "post_repair_judge"}):
+                            continue
+                        _pr = ctx.run(_pjid) or {}
+                        producing.append({
+                            "id": _pjid,
+                            "session": f"audit_pair_judge_{_spec['key']}_{_side_vid}_{_j}",
+                            "stage": "post_repair_judge",
+                            "label": (f"audit pair judge {_j}/{_pjudges} "
+                                      f"({_side_vid}, {_spec['key']})"),
+                            "agent": True,
+                            "status": _pr.get("status") or "planned",
+                            "deps": [],
+                        })
         judge_selected = (only is None or only.stage_selected(r, "judge")) \
             and csel == "judge"
         # WHICH judge sessions of the round run: the selector the `--only` items
@@ -2946,7 +2970,7 @@ def cmd_agents(args) -> None:
         print("[agents] every id above is exact: the rounds' fields are already deduplicated, so "
               "no session here is a candidate whose membership can still change.")
     print("[agents] every id above can be fed back to `run --only` as printed: the producing ids "
-          "(`--only r1_a2_revise`, `--only r1_w1`) and the judge ids (`--only "
+          "(`--only r1_a2_revise`, `--only r1_wstruct1`) and the judge ids (`--only "
           "judge_t497f106d_j1`, or `--only judge_1` for judge 1 of every version). The base copy's "
           "`a1` line is the only exception: it is not an agent session.")
 

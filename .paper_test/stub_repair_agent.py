@@ -72,7 +72,7 @@ def stage_of(name: str) -> str:
         return "guided_review"
     if name.endswith("_audit") or name.endswith("_review_finding_filtering"):
         return "audit"
-    if re.search(r"_w\d+$", name):
+    if re.search(r"_(?:wstruct|wsent)\d+$", name):
         return "rewrite"
     if re.search(r"_a\d+_revise$", name):
         return "revise"
@@ -366,7 +366,7 @@ def repair_rewrite(sb: Path, name: str) -> str:
     """Write the missing REWRITE_REPORT.md from what the package shows."""
     pkg = package_dir(sb, "rewrite")
     docs = sorted(d.name for d in pkg.glob("*") if d.is_file()) if pkg.is_dir() else []
-    level = "structural" if re.search(r"_w1$", name) else "sentence"
+    level = "structural" if re.search(r"_wstruct1$", name) else "sentence"
     (pkg / "REWRITE_REPORT.md").write_text(
         "# rewrite report (repaired by the scoped session)\n\n"
         f"Level: {level}\n\n"

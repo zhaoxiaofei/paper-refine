@@ -229,7 +229,7 @@ for kind, files, expect_fail in (("revise", ["revision_report.json"], False),
     (sb / "non-revised").mkdir()
     ledger = ("| id | donor | location | size | verdict | revalidated | artifact | "
               "finding effect |\n|---|---|---|---|---|---|---|---|\n"
-              "| D1 | w1 | (whole package) | small | keep-self | rejected | "
+              "| D1 | wstruct1 | (whole package) | small | keep-self | rejected | "
               "self/(unchanged) | none |\n")
     for f in files:
         (sb / out_dir / f).write_text(
@@ -245,10 +245,10 @@ for kind, files, expect_fail in (("revise", ["revision_report.json"], False),
     if kind == "integrate":
         rec["inputs_manifest"]["self"] = np.hash_manifest(sb / "self")
         # an integration run consumes the WHOLE pool: it always has others/
-        (sb / "others" / "w1").mkdir(parents=True)
-        (sb / "others" / "w1" / "manuscript.md").write_text("d\n", encoding="utf-8")
+        (sb / "others" / "wstruct1").mkdir(parents=True)
+        (sb / "others" / "wstruct1" / "manuscript.md").write_text("d\n", encoding="utf-8")
         rec["inputs_manifest"]["others"] = np.hash_manifest(sb / "others")
-        rec["other_ids"] = ["w1"]
+        rec["other_ids"] = ["wstruct1"]
         ok, errs = np.postcheck_integrate(ctx, rec)[:2]
     else:
         rec["inputs_manifest"]["base"] = np.hash_manifest(sb / "base")
@@ -261,7 +261,7 @@ print()
 print("=" * 70)
 print("F06/F10 - auxiliary names and content fingerprint")
 check("*.tracking-a1.docx is an auxiliary", np._is_aux_doc("x.tracking-a1.docx"))
-check("*.logging-w1.docx is an auxiliary", np._is_aux_doc("x.logging-w1.docx"))
+check("*.logging-wstruct1.docx is an auxiliary", np._is_aux_doc("x.logging-wstruct1.docx"))
 check("*.tracking-original.tex is an auxiliary", np._is_aux_doc("x.tracking-original.tex"))
 check("*.logging-winner2.bib is an auxiliary",
       np._is_aux_doc("x.logging-winner2.bib"))
@@ -358,7 +358,7 @@ print("F29 - visual rule is in every prompt")
 sb = Path("/tmp/x")
 for name, text in (("review", np.review_prompt(sb, "r1_guided_review", 1)),
                    ("revise", np.revise_prompt(sb, "r1_a2_revise", 1)),
-                   ("integrate", np.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1", "a2"])),
+                   ("integrate", np.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1", "a2"])),
                    ("judge", np.judge_prompt(sb, "r1_judge_t1_j1", 1, "t1", 1, 3, ["v1"]))):
     check(f"{name} prompt demands render-then-look",
           "RENDER FIRST, THEN LOOK" in text and "pdftoppm" in text)

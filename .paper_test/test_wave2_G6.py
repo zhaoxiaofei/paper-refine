@@ -388,8 +388,8 @@ def test_c196_total_cap_provenance():
 def test_c033_stage_role_contract():
     print("\n== C033: rewrite/integrate prompts carry no review/revision product ==")
     tmp = tmpdir("c033")
-    rewrite = pp.rewrite_prompt(tmp / "sb_w", "r1_w1", 1)
-    integrate = pp.integrate_prompt(tmp / "sb_i", "r1_i1", 1, "a1", ["w1"])
+    rewrite = pp.rewrite_prompt(tmp / "sb_w", "r1_wstruct1", 1)
+    integrate = pp.integrate_prompt(tmp / "sb_i", "r1_i1", 1, "a1", ["wstruct1"])
     for name, text, out_dir in (("rewrite", rewrite, "rewritten/"),
                                 ("integrate", integrate, "integrated/")):
         check(f"C033 {name} names its own output directory", out_dir in text)

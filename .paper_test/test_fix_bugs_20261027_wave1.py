@@ -204,10 +204,10 @@ def test_documentation_consistency():
 def test_pipeline_fixes():
     print()
     print("== pipeline: F13/F43/F53/F58/F59/F61 ==")
-    spec = pp.parse_only_spec("r2_r1_w2_j1")
+    spec = pp.parse_only_spec("r2_r1_wsent1_j1")
     check("F43 a documented lead-pin judge selector parses",
           spec is not None and spec.rounds == {2}
-          and spec.judge_spec_for(2) == "r2_r1_w2_j1",
+          and spec.judge_spec_for(2) == "r2_r1_wsent1_j1",
           str(getattr(spec, "judge_selectors", None)))
     reason = pp.final_clean_reason({"round": 1}, [{"round": 1, "mismatch": None}], 1, None,
                                    True, False, {}, [], skipped="the champion corpus is empty")

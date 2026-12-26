@@ -142,7 +142,8 @@ role that owns it.
   authors no discovery hunt, generates no new finding, invents no third reading and
   judges nothing. Its output is optionally audited and bounded-repaired with
   `--integrate-audit on`; the default is off and records the unaudited candidate as a
-  named gap.
+  named gap. `on-with-both-judged` also runs the report-only pre/post pair panel over the
+  accepted candidate and its pre-repair snapshot when both exist.
 * DIVERSITY CANDIDATES ARE AUDITED AND JUDGED — REWRITE and INTEGRATE supply diversity and donor
   material. REWRITE consumes no findings. INTEGRATE consumes donor items under rules 1A and 1B.
   Both use the optional post-write audit/repair chain (`--rewrite-audit on` and
@@ -275,11 +276,12 @@ named gap. Here an authoring role owns a deliverable, such as a revised package,
 conformed submission or staged venue profile. Covered roles include every
 REVISE arm (general, major and minor), the RESPONSE writer, the RESPONSE-DRAFT writer, the
 CONFORM/template author, the ADD-VENUE/profile author, the config-fill writer (all three
-config-fill modes), the feedback concern-ledger writer, and the REWRITE and INTEGRATE authors.
-A scoped bookkeeping repair is a bounded-repair role, not a new authoring role. Read/report-only
-reviewer, auditor, concern-enumeration and judge sessions are not LLM-WRITE agents merely
+config-fill modes), the feedback and concerns ledger writers, and the REWRITE and
+INTEGRATE authors. A scoped bookkeeping repair is a bounded-repair role, not a new authoring
+role. Read/report-only reviewer, auditor and judge sessions are not LLM-WRITE agents merely
 because they write reports. Any future authoring role must register its owned output and use the
-same mandatory gate before it can be accepted or published.
+same audit/repair gate mechanism; the gate's default state follows the same rules, and an explicit
+`off` is recorded as a named gap with the output reported unaudited.
 
 CONFORM runs before round 1 in `init` and `transfer` (unless the operator opts out with
 `--no-template-stage`). It uses an applicable official Word template first; otherwise it conforms
@@ -332,11 +334,20 @@ default with its own
 `--rewrite-audit`, `--integrate-audit`, `--concerns-audit`). Both `--champion-audit` and
 `--revision-audit` default to `on-with-both-judged`;
 `--review-finding-filtering` is the review-disposition stage. `on-with-both-judged` performs the
-audit and repair when that stage runs; in judged rounds where both the pre- and post-repaired
-versions exist, it also judges both in a separate blinded pair panel. With no judge panel, the
-pair panel is not materialized (for example, a revision audit in a concern-scoped or auto-promoted
-round still runs without one). It is applicable only where both artifacts are judgeable manuscript/package versions
-(champion, revision, conform, rewrite, integrate). The v1 pair panel is implemented for the champion and revision audits; the other applicable stages currently record a named gap. Other audits record a named gap. Uppercase
+audit and repair when that stage runs. A report-only conform, rewrite or integrate pair panel is
+built from its accepted audit snapshot whenever the repair changed the bytes, even when the main
+field has fewer than two deduplicated candidates; the champion pair requires a judged field with
+at least two candidates, and the revision pair requires both `a{k}` and `a{k}r` in the main
+field. Concern-scoped and auto-promoted rounds materialize no audit pair panel. It is applicable
+only where both artifacts are judgeable manuscript/package versions
+(champion, revision, conform, rewrite, integrate). The pair panel is implemented for every
+applicable stage: the champion audit's panel can decide the final champion, the revision
+audit's derived panel is report-only because both a{k} and a{k}r already compete in the main
+field, and the conform, rewrite and integrate audits get their own report-only pre/post panels
+that never change the main field or champion. For those panels, the pre-repair bytes are held as
+a derived version id with a `pre` suffix (`wstruct1pre`, `wsent1pre`, `i1pre`, `a1pre`); it is
+judgeable only by the pair panel and never joins the main field. Audits whose artifacts cannot carry a judgeable
+pair record a named gap. Uppercase
 `ON`/`OFF`/`ON-WITH-BOTH-JUDGED` override lowercase conflicts. An `off` value records a named
 gap and the affected output is reported unaudited.
 
@@ -348,14 +359,17 @@ profile (or postpones the build); (3) fill-config in article-type mode selects t
 type from the FINAL profile's real types, and a separate fill-config in document mode assigns
 file roles only when roles are not already all specified by a higher level. Both post-venue
 fills run after add-venue, never before it. For a deferred build they run at `run`/`run-decide`
-after the profile is built. Each fill is independently audited: the auditor checks the venue id
+after the profile is built. When the config-fill audit is enabled, each fill is independently
+audited: the auditor checks the venue id
 against the catalogue, the article type's suitability against the manuscript evidence and the
 final profile's real types (never a placeholder from another profile's vocabulary), and every
-document role against that file's own content. A refused audit or a failed article-type fill
-refuses setup with an actionable error; it never accepts an unaudited profile-default type such
-as `research-article` for a review (a single-type profile with no successful venue inference or
-no inference command may select its sole type deterministically). A refused document-role fill
-proceeds with no declared roles and says so.
+document role against that file's own content. A failed or refused article-type fill refuses
+setup with an actionable error; it never accepts an unaudited profile-default type such as
+`research-article` for a review (a single-type profile with no successful venue inference or no
+inference command may select its sole type deterministically). A refused venue/journal fill is
+treated as an inference failure and continues through the documented resolution chain (including
+its generic fallback when nothing else decides); a refused document-role fill proceeds with no
+declared roles and says so.
 
 In the linear chain the revision audit, the bounded repair and the independent verification are
 separate runs; the arm's revised bytes stay frozen at its own postcheck and remain one candidate
@@ -418,7 +432,7 @@ artifact or record.
   consistency-only: it checks that only confirmed rows were applied and that the ledger quotes the
   applied text; it does not re-review the package, re-audit the plan, or re-plan the repair.
 - **Advisory, not certification.** The writer self-audit never certifies the output and never
-  replaces the independent audit. The independent audit remains the acceptance gate and binds to
-  the exact artifact bytes. An independent-audit `off` value is a named gap and does not turn the
-  writer-side gate off. The deterministic `selfcheck`/validation commands remain mandatory; these
-  writer-side gates add the scoped semantic check and do not weaken the postcheck.
+  replaces the independent audit. When an independent audit is enabled, it remains the acceptance
+  gate and binds to the exact artifact bytes. An independent-audit `off` value is a named gap and
+  does not turn the writer-side gate off. The deterministic `selfcheck`/validation commands remain
+  mandatory; these writer-side gates add the scoped semantic check and do not weaken the postcheck.

@@ -201,14 +201,14 @@ def test_f04():
 def test_f05_f40():
     tmp = tmpdir("f05")
     try:
-        (tmp / "runs" / "r1_w1").mkdir(parents=True)
-        (tmp / "runs" / "r1_w1_try1_failed").mkdir(parents=True)
-        rec = {"id": "r1_w1", "round": 1, "status": "done", "kind": "rewrite",
+        (tmp / "runs" / "r1_wstruct1").mkdir(parents=True)
+        (tmp / "runs" / "r1_wstruct1_try1_failed").mkdir(parents=True)
+        rec = {"id": "r1_wstruct1", "round": 1, "status": "done", "kind": "rewrite",
                "attempts_log": 5}
         ctx = FakeCtx(tmp, [rec])
         pp._cmd_prune_locked(ctx, types.SimpleNamespace(keep_latest="0", yes=True))
         check("F05 a scalar attempts_log does not crash prune",
-              not (tmp / "runs" / "r1_w1_try1_failed").exists())
+              not (tmp / "runs" / "r1_wstruct1_try1_failed").exists())
         check("F05 prune still saves the updated state", ctx.saved >= 1)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

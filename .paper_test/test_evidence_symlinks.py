@@ -231,15 +231,15 @@ def test_end_to_end_rewrite(tmp: Path, root: Path, ctx):
     print()
     print("== a real stage run works with the linked input ==")
     r = subprocess.run([sys.executable, str(WS / "paper_refine_pipeline.py"), "run",
-                        "--root", str(root), "--only", "r1_w1", "--jobs", "1",
+                        "--root", str(root), "--only", "r1_wstruct1", "--jobs", "1",
                         "--agent-cmd", json.dumps([sys.executable, str(STUB)]),
                         "--retries", "0"],
                        capture_output=True, text=True, timeout=1800)
     out = r.stdout + r.stderr
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
     check("the rewrite stage itself completes (the partial --only round stays incomplete)",
-          (state["runs"].get("r1_w1") or {}).get("status") == "done", out[-400:])
-    sb = root / "runs" / "r1_w1"
+          (state["runs"].get("r1_wstruct1") or {}).get("status") == "done", out[-400:])
+    sb = root / "runs" / "r1_wstruct1"
     check("the stage sandbox's evidence areas are symlinks to the store",
           (sb / "non-revised" / "raw-data").is_symlink()
           and (sb / "non-revised" / "raw-data").resolve()

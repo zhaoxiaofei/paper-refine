@@ -299,7 +299,7 @@ def test_retry_runs_selection():
     check("retry --runs r1_review_finding_filtering selects the renamed run",
           p.returncode == 0 and "[retry] runs (1): r1_review_finding_filtering" in out,
           out[-200:])
-    p = retry_runs(root, "--runs", "r1_w1")
+    p = retry_runs(root, "--runs", "r1_wstruct1")
     check("a session this round's plan does not have is refused (same message as --only)",
           p.returncode == 2 and "plans no session" in (p.stdout + p.stderr),
           (p.stdout + p.stderr)[-200:])
@@ -358,20 +358,20 @@ def test_retry_runs_selection():
     # the operator named).
     real = (nb.judgeable_ids, nb.round_judges, nb.config_rounds)
     cold_start_ctx = nb.Ctx(root)
-    nb.judgeable_ids = lambda ctx, r: {1: ["orig"], 2: ["orig", "w2"]}[int(r)]
+    nb.judgeable_ids = lambda ctx, r: {1: ["orig"], 2: ["orig", "wsent1"]}[int(r)]
     nb.round_judges = lambda ctx, r: 1
     nb.config_rounds = lambda ctx: 2
     try:
-        positive = nb._judge_selection_for_retry(cold_start_ctx, 2, "w2_j1")
+        positive = nb._judge_selection_for_retry(cold_start_ctx, 2, "wsent1_j1")
         try:
-            nb._judge_selection_for_retry(cold_start_ctx, 1, "w2_j1")
+            nb._judge_selection_for_retry(cold_start_ctx, 1, "wsent1_j1")
             guarded = False
         except SystemExit as e:
             guarded = e.code == 2
     finally:
         nb.judgeable_ids, nb.round_judges, nb.config_rounds = real
     check("a judge selector resolves to the sessions it names",
-          positive == {("w2", 1)}, str(positive))
+          positive == {("wsent1", 1)}, str(positive))
     check("a judge selector that names no session of a round is refused there", guarded)
     # The root is still resumable: a plain `run` re-drives the reset sessions
     # and completes the round again.

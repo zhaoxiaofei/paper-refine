@@ -154,7 +154,7 @@ def test_f04_pin_produced_by_run_not_a_string():
     print("\n== F04: a non-string pin produced_by_run is named damage ==")
     root = scratch("f04_")
     load_state(root, {"version": 3, "runs": {}, "rounds": {}, "log": [],
-                      "pinned": [{"id": "r1_w1", "round": 1,
+                      "pinned": [{"id": "r1_wstruct1", "round": 1,
                                   "produced_by_run": [1]}]})
     code, err = system_exit_text(
         lambda: pp.Ctx(root).load(need_cfg=False))
@@ -293,11 +293,11 @@ def test_f19_failed_sandbox_nonfinite_attempt():
     runs = scratch("f19_")
     try:
         got = pp.failed_sandbox_dir(types.SimpleNamespace(runs_dir=runs),
-                                    {"id": "r1_w1"}, attempt=float("inf"))
+                                    {"id": "r1_wstruct1"}, attempt=float("inf"))
     except OverflowError as exc:
         got = f"OverflowError: {exc}"
     check("F19 the directory-count fallback is used",
-          getattr(got, "name", None) == "r1_w1_try1_failed", repr(got))
+          getattr(got, "name", None) == "r1_wstruct1_try1_failed", repr(got))
 
 
 def test_f20_symlinked_empty_destination():

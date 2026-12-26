@@ -47,7 +47,7 @@ def test_f118_never_raises():
     base, cand = tmp / "a.tex", tmp / "b.tex"
     base.write_text("old line\n", encoding="utf-8")
     cand.write_text("new line\n", encoding="utf-8")
-    track = tmp / "tracking" / "r1_w1"
+    track = tmp / "tracking" / "r1_wstruct1"
     track.mkdir(parents=True)
     blocker = track / "original"
     blocker.write_text("a regular file where the directory should be\n",
@@ -63,7 +63,7 @@ def test_f118_never_raises():
 
     outside = tmp / "outside"
     outside.mkdir()
-    linked = tmp / "linked" / "r1_w1"
+    linked = tmp / "linked" / "r1_wstruct1"
     linked.parent.mkdir()
     linked.symlink_to(outside, target_is_directory=True)
     out2 = linked / "original" / "x.tex"
@@ -97,7 +97,7 @@ def test_f138_exit_code():
     tmp = scratch("f138")
     source = lib.build_source(tmp)
     ctx = lib.build_root(tmp, source, rounds=1)
-    args = SimpleNamespace(redline_cmd=None, round=None, version="w99",
+    args = SimpleNamespace(redline_cmd=None, round=None, version="wstruct50",
                            tool="none", no_pdf=True)
     code = 0
     try:
@@ -111,10 +111,10 @@ def _tracking_fixture(prefix):
     tmp = scratch(prefix)
     source = lib.build_source(tmp)
     ctx = lib.build_root(tmp, source, rounds=1)
-    manifest = nb.run_difference_tracking(ctx, rounds=[1], versions=["w1"])
-    entry = next(v for v in manifest["versions"] if v["version"] == "w1")
-    baselines = nb.tracking_baselines(ctx, 1, "w1")
-    srcs = nb.fresh_package_sources(ctx, 1, "w1")
+    manifest = nb.run_difference_tracking(ctx, rounds=[1], versions=["wstruct1"])
+    entry = next(v for v in manifest["versions"] if v["version"] == "wstruct1")
+    baselines = nb.tracking_baselines(ctx, 1, "wstruct1")
+    srcs = nb.fresh_package_sources(ctx, 1, "wstruct1")
     return ctx, entry, baselines, srcs
 
 
@@ -137,7 +137,7 @@ def test_f212_unreadable_new_document_is_stale():
     ctx, entry, baselines, srcs = _tracking_fixture("f212")
     check("F212 the untouched entry is fresh",
           nb.tracking_entry_is_fresh(ctx, entry, baselines, srcs))
-    new_doc = ctx.root / "runs/r1_w1/rewritten/added.docx"
+    new_doc = ctx.root / "runs/r1_wstruct1/rewritten/added.docx"
     lib.make_docx(new_doc, ["A newly added document."])
     new_doc.chmod(0)
     try:

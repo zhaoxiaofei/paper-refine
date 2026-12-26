@@ -677,13 +677,13 @@ def t_f047():
     base = root / "base.tex"; write(base, "same\n")
     cand = root / "main.tex"; write(cand, "same\n")
     suffix = pp.tracking_aux_suffix("a1", ".tex")
-    persist = root / "tracking" / "r1_w1" / "a1" / ("main" + suffix)
+    persist = root / "tracking" / "r1_wstruct1" / "a1" / ("main" + suffix)
     persist.mkdir(parents=True)
     pair = {"base_path": base, "cand_path": cand, "base_rel": "base.tex",
             "cand_rel": "main.tex", "basis": "identity",
             "base_digest": pp.sha256_file(base), "cand_digest": pp.sha256_file(cand)}
     ctx = SimpleNamespace(root=root)
-    rec = pp.track_one_pair(ctx, 1, "w1", "a1", ".tex", pair, "builtin",
+    rec = pp.track_one_pair(ctx, 1, "wstruct1", "a1", ".tex", pair, "builtin",
                             None, {}, in_package=False)
     check("F047 a directory tracking destination is a recorded failure, not success",
           rec.get("ok") is False and persist.is_dir()

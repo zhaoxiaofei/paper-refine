@@ -23,7 +23,8 @@ from agent_common.dsh_events import (
 def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
                     rule: str = None, judge_kind: str = "judge",
                     judges_override: int = None,
-                    base_rep_override: str = None) -> dict:
+                    base_rep_override: str = None,
+                    pair_key: str = None) -> dict:
     """Collect the round's directed scores into each version's own frame.
 
     D1  V's own judges contribute score(V vs W) to V["own"][W]; W's judges
@@ -105,6 +106,14 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     for rec in ctx.runs(kind=judge_kind, round_no=r):
         if rec.get("status") != "done":
             continue
+        if pair_key is not None:
+            # A pair panel owns only the sheets materialized for ITS pair; the
+            # champion, rewrite, integrate and conform pairs can share a round
+            # (and even one pre-repair target id) without sharing a sheet.
+            _rec_key = str(rec.get("audit_pair_key")
+                           or ("champion" if rec.get("post_repair") else ""))
+            if _rec_key != str(pair_key):
+                continue
         if judge_kind == "judge" and bool(rec.get("post_repair")):
             continue
         j = rec.get("judge_index")
@@ -265,7 +274,7 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     # At the default 2 judges that is the documented 4*(|field|-1) (24 at
     # |field| = 7); the formula is written generically so a setup with a
     # different --judges value is not reported as an incomplete panel.
-    # A `run --only r1_judge_w2_j1` selection gives each version its own panel, so the
+    # A `run --only r1_judge_wsent1_j1` selection gives each version its own panel, so the
     # expectation is built from the ENABLED sessions: own J(V)*(k-1) plus one
     # negated received score for every other version's enabled sessions.
     enabled_total = sum(per_judges.values())
@@ -348,7 +357,7 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
             "id": vid,
             # Content digest of the version (provenance-free identity): used as
             # the final tie-break so an exact statistical tie is never decided
-            # by the arm's NAME (a2 < i1 < w1 would silently favour the revise
+            # by the arm's NAME (a2 < i1 < wstruct1 would silently favour the revise
             # arm on every perfect tie).
             "digest": recorded_version_digest(ctx, r, vid),
             "n": len(flat),
@@ -418,6 +427,10 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     for vid in field_ids:
         recs = [rec for rec in ctx.runs(kind=judge_kind, round_no=r)
                 if rec.get("target_id") == vid
+                and (pair_key is None
+                     or str(rec.get("audit_pair_key")
+                            or ("champion" if rec.get("post_repair") else ""))
+                     == str(pair_key))
                 and not (judge_kind == "judge" and rec.get("post_repair"))]
         done = {rec.get("judge_index") for rec in recs if rec.get("status") == "done"}
         enabled = (sorted(k for v, k in selection if str(v) == str(vid))
@@ -736,6 +749,48 @@ def selection_with_tolerated(sel: dict, rrec: dict) -> dict:
     return out
 
 
+def record_audit_pair_panel(ctx: Ctx, r: int, key: str, pre: str, post: str,
+                            pair_agg: dict, *, label: str, prefix: str,
+                            report_only: bool = True, extra: dict = None) -> dict:
+    """Write the derived reports for ONE pre/post pair panel and return its record.
+
+    The pair-relative rows are deliberately kept out of the main field's tables.
+    Both a revision pair (whose two versions are main-field members) and a
+    report-only rewrite/integrate/conform pair use this one recorder.
+    """
+    stats = {k: dict(v) for k, v in (pair_agg.get("stats") or {}).items()}
+    if post in stats:
+        stats[post]["vs_original_complete"] = True
+        stats[post]["anti_regression_ok"] = True
+    pair_sel = derive_ranking(stats, [post], pre,
+                              pair_agg.get("issue_census") or {}, r)
+    pair_sel = dict(pair_sel)
+    _rep = str(pair_sel.get("champion_rep") or "")
+    _final = _rep if _rep in (pre, post) else (
+        pre if pair_sel.get("champion") == A1_ID
+        else str(pair_sel.get("champion") or pre))
+    pair_sel["champion"] = _final
+    pair_sel["champion_rep"] = _final
+    pair_sel["trace"] = pair_relative_base_trace(pair_sel.get("trace"), r)
+    write_round_raw_scores(ctx, r, pair_agg, name=f"{prefix}_raw_scores.csv")
+    write_round_issue_census(ctx, r, pair_agg, name=f"{prefix}_issue_census.csv")
+    write_round_issue_matrix(ctx, r, pair_agg, name=f"{prefix}_issue_matrix.csv")
+    write_round_issue_cumulative(ctx, r, pair_agg,
+                                 name=f"{prefix}_issue_cumulative.csv")
+    write_round_defects(ctx, r, pair_agg, name=f"{prefix}_defects.csv")
+    write_round_pairwise_defects(ctx, r, pair_agg, name_prefix=prefix)
+    panel = {
+        "label": label,
+        "pre_champion": pre, "post_champion": post,
+        "final_champion": _final,
+        "aggregate": pair_agg, "selection": pair_sel,
+        "report_only": bool(report_only), "artifact_prefix": prefix,
+    }
+    if extra:
+        panel.update(extra)
+    return panel
+
+
 def materialize_revision_pair_panels(ctx: Ctx, r: int, agg: dict, field: list) -> dict:
     """Separate a{k}-vs-a{k}r pair panels when the revision audit is
     `on-with-both-judged`.
@@ -761,35 +816,194 @@ def materialize_revision_pair_panels(ctx: Ctx, r: int, agg: dict, field: list) -
             continue
         try:
             pair_agg = aggregate_round(ctx, r, [pre, post])
-            stats = {k: dict(v) for k, v in (pair_agg.get("stats") or {}).items()}
-            if post in stats:
-                stats[post]["vs_original_complete"] = True
-                stats[post]["anti_regression_ok"] = True
-            pair_sel = derive_ranking(stats, [post], pre,
-                                      pair_agg.get("issue_census") or {}, r)
-            pair_sel = dict(pair_sel)
-            pair_sel["trace"] = pair_relative_base_trace(pair_sel.get("trace"), r)
-            prefix = f"round{r}_revision_pair_a{j + 1}"
-            write_round_raw_scores(ctx, r, pair_agg, name=f"{prefix}_raw_scores.csv")
-            write_round_issue_census(ctx, r, pair_agg,
-                                     name=f"{prefix}_issue_census.csv")
-            write_round_issue_matrix(ctx, r, pair_agg,
-                                     name=f"{prefix}_issue_matrix.csv")
-            write_round_issue_cumulative(ctx, r, pair_agg,
-                                         name=f"{prefix}_issue_cumulative.csv")
-            write_round_defects(ctx, r, pair_agg, name=f"{prefix}_defects.csv")
-            write_round_pairwise_defects(ctx, r, pair_agg, name_prefix=prefix)
-            panels[f"revision_a{j + 1}"] = {
-                "label": f"revision audit: {pre} vs {post}",
-                "pre_champion": pre, "post_champion": post,
-                "final_champion": (pre if pair_sel.get("champion") == A1_ID
-                                   else pair_sel.get("champion")),
-                "aggregate": pair_agg, "selection": pair_sel,
-                "report_only": True, "artifact_prefix": prefix,
-            }
+            panels[f"revision_a{j + 1}"] = record_audit_pair_panel(
+                ctx, r, f"revision_a{j + 1}", pre, post, pair_agg,
+                label=f"revision audit: {pre} vs {post}",
+                prefix=f"round{r}_revision_pair_a{j + 1}")
         except Exception as e:                                    # noqa: BLE001
             print(f"[run] r{r} WARNING: could not build the {pre}/{post} pair panel: {e}")
     return panels
+
+
+def _audit_pair_policy_value(ctx, rec: dict, kind: str) -> str:
+    """The resolved audit policy for a writer record (record first, config next)."""
+    raw = rec.get("write_audit")
+    if raw is None:
+        key = WRITE_AUDIT_CONFIG_KEYS.get(kind)
+        if key:
+            try:
+                raw = write_audit_policy(ctx, None, key)
+            except Exception:                                    # noqa: BLE001
+                raw = None
+    return str(raw or "").strip().lower()
+
+
+def audit_pair_specs(ctx: Ctx, r: int) -> list:
+    """The rewrite/integrate/conform pre/post pairs that earned a pair panel.
+
+    A pair exists only when the writer audit ran with `on-with-both-judged` AND
+    the accepted bounded repair changed the bytes AND verification did not
+    withhold the repaired candidate. The pre-repair snapshot rides in the
+    writer's `write_quality` result.
+    """
+    out = []
+    _runs = getattr(ctx, "runs", None)
+    if not callable(_runs):
+        return out
+    for rec in _runs(round_no=r):
+        kind = str(rec.get("kind") or "")
+        if kind not in ("rewrite", "integrate"):
+            continue
+        if rec.get("status") != "done":
+            continue
+        if _audit_pair_policy_value(ctx, rec, kind) != "on-with-both-judged":
+            continue
+        wq = rec.get("write_quality") if isinstance(rec.get("write_quality"), dict) else {}
+        snap = wq.get("audit_prerepair") if isinstance(wq.get("audit_prerepair"), dict) else {}
+        if not snap.get("snapshot"):
+            continue
+        post = str(rec.get("produces") or "")
+        if not post:
+            continue
+        out.append({
+            "key": f"{kind}_{post}",
+            "stage": kind,
+            "round": int(r),
+            "pre_vid": audit_prerepair_vid(post),
+            "post_vid": post,
+            "writer_run": str(rec.get("id") or ""),
+            "snapshot": str(snap.get("snapshot") or ""),
+            "snapshot_digest": str(snap.get("digest") or ""),
+        })
+    if int(r) == 1 and callable(getattr(ctx, "run", None)):
+        trec = ctx.run(TEMPLATE_REWRITE_DIRNAME)
+        if isinstance(trec, dict) and trec.get("status") == "done" \
+                and _audit_pair_policy_value(ctx, trec, "template-rewrite") \
+                == "on-with-both-judged":
+            wq = trec.get("write_quality") \
+                if isinstance(trec.get("write_quality"), dict) else {}
+            snap = wq.get("audit_prerepair") \
+                if isinstance(wq.get("audit_prerepair"), dict) else {}
+            if snap.get("snapshot"):
+                out.append({
+                    "key": "conform",
+                    "stage": "conform",
+                    "round": 1,
+                    "pre_vid": audit_prerepair_vid(A1_ID),
+                    "post_vid": A1_ID,
+                    "writer_run": TEMPLATE_REWRITE_DIRNAME,
+                    "snapshot": str(snap.get("snapshot") or ""),
+                    "snapshot_digest": str(snap.get("digest") or ""),
+                })
+    return out
+
+
+def _ensure_audit_pair_prerepair(ctx: Ctx, spec: dict) -> dict:
+    """Publish (or reuse) the pre-repair derived version for one pair."""
+    writer = ctx.run(spec["writer_run"])
+    if not isinstance(writer, dict):
+        raise RuntimeError(f"pair writer run {spec['writer_run']!r} has no record")
+    rid = rid_for_fresh(int(spec["round"]), spec["pre_vid"])
+    existing = ctx.run(rid)
+    if isinstance(existing, dict) and existing.get("status") == "done" \
+            and existing.get("produces") == spec["pre_vid"] \
+            and existing.get("corpus_digest"):
+        meta = existing.get("audit_prerepair") \
+            if isinstance(existing.get("audit_prerepair"), dict) else {}
+        if (meta.get("writer_run") == spec["writer_run"]
+                and (not spec.get("snapshot_digest")
+                     or meta.get("snapshot_digest") == spec.get("snapshot_digest"))):
+            return existing
+    snap = ctx.sandbox_of(writer) / str(spec.get("snapshot") or "")
+    return publish_audit_prerepair(ctx, writer, snap,
+                                   snapshot_digest=spec.get("snapshot_digest"))
+
+
+def run_audit_pair_panels(ctx: Ctx, r: int, *,
+                          cmd, timeout: int, jobs: int, retries: int,
+                          manual: bool, nowait: bool, poll: int,
+                          judge_cmd=None, judge_timeout=None,
+                          judge_manual: bool = None,
+                          retry_backoff: int = 0,
+                          retry_backoff_max: int = 0) -> tuple:
+    """Judge the rewrite/integrate/conform pre/post pairs in their own panel.
+
+    The panel is report-only: its rows never enter the main field or change the
+    champion. Returns (panels, gaps); a pair whose judges did not complete is a
+    named gap, not a failed round.
+    """
+    specs = audit_pair_specs(ctx, r)
+    panels, gaps = {}, []
+    if not specs:
+        return panels, gaps
+    judges = round_judges(ctx, r)
+    for spec in list(specs):
+        try:
+            _ensure_audit_pair_prerepair(ctx, spec)
+        except Exception as exc:                                 # noqa: BLE001
+            gaps.append({"pair": spec.get("key"),
+                         "reason": f"pre-repair version could not be published: "
+                                   f"{type(exc).__name__}: {exc}"})
+            spec["_error"] = True
+    specs = [s for s in specs if not s.get("_error")]
+    ids = []
+    for spec in list(specs):
+        try:
+            _ids = materialize_post_repair_judges(
+                ctx, r, spec["pre_vid"], spec["post_vid"],
+                pair_key=spec["key"], judges=judges)
+            spec["judge_run_ids"] = list(_ids)
+            ids.extend(_ids)
+        except Exception as exc:                                 # noqa: BLE001
+            gaps.append({"pair": spec.get("key"),
+                         "reason": f"pair judge could not be materialized: "
+                                   f"{type(exc).__name__}: {exc}"})
+            spec["_error"] = True
+    specs = [s for s in specs if not s.get("_error")]
+    if not specs:
+        return panels, gaps
+    if callable(getattr(ctx, "save_state", None)):
+        ctx.save_state()
+    if ids:
+        print(f"[run] r{r} audit pair panels: {len(specs)} pair(s) "
+              f"({', '.join(s['key'] for s in specs)}), {len(ids)} judge session(s)")
+        _ok, _paused = run_phase(
+            ctx, ids,
+            cmd=(cmd if judge_cmd is None else judge_cmd),
+            timeout=(timeout if judge_timeout is None else judge_timeout),
+            jobs=jobs, retries=retries,
+            manual=(manual or bool(judge_manual)), nowait=nowait, poll=poll,
+            label=f"r{r} audit pair judge",
+            retry_backoff=retry_backoff,
+            retry_backoff_max=retry_backoff_max)
+    for spec in specs:
+        try:
+            pair_agg = aggregate_round(
+                ctx, r, [spec["pre_vid"], spec["post_vid"]],
+                judge_kind=POST_REPAIR_JUDGE_KIND, judges_override=judges,
+                base_rep_override=spec["pre_vid"], pair_key=spec["key"])
+            stats = pair_agg.get("stats") or {}
+            if not all((stats.get(v) or {}).get("complete")
+                       for v in (spec["pre_vid"], spec["post_vid"])):
+                gaps.append({"pair": spec.get("key"),
+                             "reason": "pair panel incomplete"})
+                continue
+            panels[spec["key"]] = record_audit_pair_panel(
+                ctx, r, spec["key"], spec["pre_vid"], spec["post_vid"], pair_agg,
+                label=(f"{spec['stage']} audit: {spec['pre_vid']} (pre-repair) vs "
+                       f"{spec['post_vid']} (post-repair)"),
+                prefix=f"round{r}_{spec['key']}_pair",
+                extra={"source_stage": spec["stage"],
+                       "writer_run": spec.get("writer_run"),
+                       "judge_run_ids": list(spec.get("judge_run_ids") or [])})
+            print(f"[run] r{r} pair panel {spec['key']}: "
+                  f"{spec['pre_vid']} vs {spec['post_vid']} -> "
+                  f"{panels[spec['key']].get('final_champion')}")
+        except Exception as exc:                                 # noqa: BLE001
+            gaps.append({"pair": spec.get("key"),
+                         "reason": f"pair panel could not be aggregated: "
+                                   f"{type(exc).__name__}: {exc}"})
+    return panels, gaps
 
 
 def select_champion(ctx: Ctx, r: int, agg: dict) -> dict:
@@ -800,7 +1014,7 @@ def select_champion(ctx: Ctx, r: int, agg: dict) -> dict:
     the ROUND'S structural inputs from `ctx` -- which fresh arms exist -- and
     attaches the REPORTED-only tiebreak inputs; it never decides the order.
 
-    The fresh arms are this round's pool (M rewritten candidates w1..wM and N
+    The fresh arms are this round's pool (M rewritten candidates wstruct1..wstructM/wsent1..wsentM and N
     reviewed-and-revised candidates a2..a{1+N}) plus the K integrated candidates
     i1..iK. The round's base A1_r is content-identical to one field member
     (the pristine original in round 1, the previous round's pinned champion
@@ -1267,7 +1481,7 @@ def finalize_round(ctx: Ctx, r: int, field: list, dropped: list, agg: dict,
         "audit_panels": sel.get("audit_panels") or {},
         "plan": {"rewrites": m, "small_rewrites": small_m,
                  "large_rewrites": large_m, "revises": n,
-                 "pool": round_pool_ids(m, n),
+                 "pool": round_pool_ids(m, n, small_m, large_m),
                  "integrated": integrated, "integrators": mask,
                  "review_scope": round_review_scope(ctx, r),
                  "judges": round_judges(ctx, r),
@@ -2897,7 +3111,7 @@ def clip_error_line(text, limit: int = 300) -> str:
 # Agent failures that NO retry can fix: the credential is missing, expired or
 # rejected, so the next attempt fails in the same second and only pays for
 # another full sandbox. On the cnb-to36 2026-11-30 run three verify attempts
-# died in 3.8 s on `MISSING_CREDENTIAL` (and the defect audit on a 403), each
+# died in 3.8 s on `MISSING_CREDENTIAL` (and the defect triage on a 403), each
 # after materialising its corpus, and the operator saw "retry exhausted"
 # instead of an auth problem. Only a SHORT, explicit set is classified here:
 # a generic 5xx or timeout stays retryable.
@@ -3490,18 +3704,19 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
     The plan is a DAG, not a pipeline of barriers:
 
         a1 (copy, no agent)
-        +-- w1..wM      rewrites        (depend on a1)          \
+        +-- wstruct1..wstructM/wsent1..wsentM      rewrites        (depend on a1)          \
         +-- review      one $paper-review (depends on a1)          > wave 1
         review
         +-- a2..a{1+N}  revisions       (depend on a1 + review) -> as soon as the
                                                                   review is done
-        pool = {a1, w1..wM, a2..a{1+N}}
+        pool = {a1, wstruct1..wstructM/wsent1..wsentM, a2..a{1+N}}
         +-- i<k>        integrations    (depend on the WHOLE pool); only the arms
                         selected by the round's per-round `--integrators` mask run
         the judge wave is materialized separately once the field is deduplicated.
     """
     m, n = round_counts(ctx, r)
-    pool = round_pool_ids(m, n)
+    _small, _large = round_rewrite_split(ctx, r)
+    pool = round_pool_ids(m, n, _small, _large)
     entries = []
     jmode = journal_mode_of(ctx)
     scoped = journal_is_scoped(ctx)
@@ -3517,7 +3732,7 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
                         "materialize": (lambda c: materialize_feedback(c, r))})
     rewrite_deps = [rid_a1(r)] + ([feedback_rid] if feedback_rid else [])
     for k in range(1, m + 1):
-        vid = rewrite_vid(k)
+        vid = round_rewrite_vid(ctx, r, k)
         entries.append({"id": rid_for_fresh(r, vid), "kind": "rewrite", "vid": vid,
                         "deps": list(rewrite_deps), "stage": f"rewrite {k}/{m}",
                         "materialize": (lambda c, k=k: materialize_rewrite(c, r, k))})
@@ -7058,7 +7273,7 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
     `only` is an OnlySpec (or None): the round's stage filter is the union of
     the bare stage items and the `ROUND:STAGE` items that name this round, so
     `--only 1:review,2:judge` gives round 1 the review and round 2 the judge.
-    A session item (`r1_w2`, `rewriter1`, `r1_judge_w2_j1`) narrows the round's
+    A session item (`r1_wsent1`, `wstruct1`, `r1_judge_wsent1_j1`) narrows the round's
     run schedule to those sessions (see OnlySpec.entry_selected).
     """
     R = ctx.rounds_count()
@@ -7098,7 +7313,7 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
     rrec.pop("certified", None)
     rrec["status"] = "active"
     rrec["started"] = rrec.get("started") or utcnow()
-    # `run --only r1_judge_w2_j1` (and its roundless form `w2_j1`) selects WHICH
+    # `run --only r1_judge_wsent1_j1` (and its roundless form `wsent1_j1`) selects WHICH
     # judge sessions this invocation RUNS. Asking for the whole judge step (a bare
     # `judge`, a round in full, `all`, or a plain `run`) drops any such selection
     # remembered from an earlier invocation, because then the round's panel is the
@@ -7123,7 +7338,8 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
     # as soon as the WHOLE pool is done, and the judge wave follows the field --
     # no stage waits for an unrelated stage any more.
     m, n = round_counts(ctx, r)
-    pool = round_pool_ids(m, n)
+    _small, _large = round_rewrite_split(ctx, r)
+    pool = round_pool_ids(m, n, _small, _large)
     mask = round_integrators(ctx, r)
     arms = integrator_arms(m, n, mask)
     try:
@@ -7374,6 +7590,7 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
             ctx, r, _champion_only, cmd=cmd, timeout=timeout, jobs=jobs,
             retries=retries, manual=manual, nowait=nowait, poll=poll,
             judge_cmd=judge_cmd, judge_timeout=judge_timeout,
+            judge_manual=judge_manual,
             retry_backoff=retry_backoff, retry_backoff_max=retry_backoff_max)
         ctx.save_state()
         return False, False
@@ -7385,7 +7602,7 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         return False, False
     if len(field) >= 2:
         # A selection can name a JUDGE session of a round whose own arms have not
-        # run yet (`--only judge_t497f106d_j1`, or `--only r2_judge_w1_j1`): the
+        # run yet (`--only judge_t497f106d_j1`, or `--only r2_judge_wstruct1_j1`): the
         # panel needs the WHOLE field, so say exactly what is missing instead of
         # raising from inside the materializer.
         missing = [rid_for_fresh(r, v) for v in round_produced_ids(ctx, r)
@@ -7485,64 +7702,64 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         recover_stage_incident("ARTIFACT_INCOMPLETE", f"round {r} {artifact}", e,
                                action="preserve the judge sheets and any exports already written",
                                effect="the census export set may be incomplete or stale")
-    # The LLM defect audit (diagnostic): labels every defect row TP/FP and writes
-    # the audited TP-only report family.  It NEVER feeds the ranking below -- the
+    # The LLM defect triage (diagnostic): labels every defect row TP/FP and writes
+    # the triaged TP-only report family.  It NEVER feeds the ranking below -- the
     # champion is selected from `agg` exactly as before, and `sel`/the pin read
-    # the non-audited census only.
-    defect_audit = {"used": False, "reason": "not started"}
+    # the untriaged census only.
+    defect_triage = {"used": False, "reason": "not started"}
     try:
-        defect_audit = write_round_defect_audit(
+        defect_triage = write_round_defect_triage(
             ctx, r, agg=agg, agent_cmd=defect_cmd,
             timeout=(judge_timeout or timeout))
-        if defect_audit.get("used"):
-            if defect_audit.get("ok"):
-                _dst = " (reused)" if defect_audit.get("reused") else ""
-                _extra = (f"; {defect_audit['incomplete']} unlabelled"
-                          if defect_audit.get("incomplete") else "")
-                print(f"[run] r{r} LLM defect audit{_dst}: "
-                      f"{defect_audit.get('tp', 0)} TP / {defect_audit.get('fp', 0)} FP "
-                      f"of {defect_audit.get('rows', 0)} defect row(s){_extra} -> "
-                      f"reports/round{r}_auditedTP_defects.csv "
-                      f"(+ audited census/matrix/cumulative/raw scores)")
+        if defect_triage.get("used"):
+            if defect_triage.get("ok"):
+                _dst = " (reused)" if defect_triage.get("reused") else ""
+                _extra = (f"; {defect_triage['incomplete']} unlabelled"
+                          if defect_triage.get("incomplete") else "")
+                print(f"[run] r{r} LLM defect triage{_dst}: "
+                      f"{defect_triage.get('tp', 0)} TP / {defect_triage.get('fp', 0)} FP "
+                      f"of {defect_triage.get('rows', 0)} defect row(s){_extra} -> "
+                      f"reports/round{r}_triageTP_defects.csv "
+                      f"(+ triaged census/matrix/cumulative/raw scores)")
             else:
                 # Which backend was asked, and how long it took, is the one
                 # thing an operator needs to act on a failed audit: "no verdict"
                 # alone left a four-hour codex timeout looking like a hang.
                 # Both fields are optional on the record (a refused launch has a
                 # command but no duration), so neither may be indexed blindly.
-                _aa = defect_audit.get("agent") or {}
+                _aa = defect_triage.get("agent") or {}
                 _bits = []
                 if _aa.get("duration") is not None:
                     _bits.append(f"after {_aa['duration']}s")
                 if _aa.get("command"):
                     _bits.append(f"with {_backend_label(_aa.get('command'))}")
                 _where = (" " + " ".join(_bits)) if _bits else ""
-                print(f"[run] r{r} WARNING: the LLM defect audit produced no verdict "
-                      f"({defect_audit.get('reason')}){_where}; no audited files were "
+                print(f"[run] r{r} WARNING: the LLM defect triage produced no verdict "
+                      f"({defect_triage.get('reason')}){_where}; no triaged files were "
                       f"written")
         else:
-            print(f"[run] r{r} note: the LLM defect audit is off "
-                  f"({defect_audit.get('reason')})")
+            print(f"[run] r{r} note: the LLM defect triage is off "
+                  f"({defect_triage.get('reason')})")
     except Exception as e:                                           # noqa: BLE001
         # An exception anywhere in the audit path left the PREVIOUS successful
-        # auditedTP family and its ok:true meta on disk while this invocation
+        # triageTP family and its ok:true meta on disk while this invocation
         # reported failure (F102). Record the failure and remove the stale
         # diagnostic family; ranking never reads it.
-        _remove_audited_defect_reports(ctx, r)
+        _remove_triage_defect_reports(ctx, r)
         try:
-            write_json_atomic(ctx.reports_dir / f"round{int(r)}_defect_audit.json",
+            write_json_atomic(ctx.reports_dir / f"round{int(r)}_defect_triage.json",
                               {"run": ctx.root.name, "round": int(r),
                                "generated": utcnow(), "used": True, "ok": False,
                                "rows": 0, "error": f"{type(e).__name__}: {e}"})
         except OSError:
             pass
-        print(f"[run] r{r} WARNING: the LLM defect audit failed: {e}")
+        print(f"[run] r{r} WARNING: the LLM defect triage failed: {e}")
     # Cross-judge conflicts: two independent sessions can contradict each other
     # about the same comparison or the same claim.  The aggregation keeps both
     # judgments on purpose, so the disagreements are written here as REQUIRED
     # MANUAL CHECKS (never silently averaged away).  This runs ONCE PER ROUND,
     # right after the judge wave: the deterministic pass always runs, while the
-    # LLM pass is OFF by default (the LLM defect audit above covers that ground)
+    # LLM pass is OFF by default (the LLM defect triage above covers that ground)
     # and runs only for an explicit --conflict-agent[-cmd] or
     # PAPER_CONFLICT_AGENT_CMD this invocation.
     try:
@@ -7605,6 +7822,22 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
 
     sel = select_champion(ctx, r, agg)
     _audit_panels = materialize_revision_pair_panels(ctx, r, agg, field)
+    _pair_panels, _pair_gaps = run_audit_pair_panels(
+        ctx, r, cmd=cmd, timeout=timeout, jobs=jobs, retries=retries,
+        manual=manual, nowait=nowait, poll=poll,
+        judge_cmd=judge_cmd, judge_timeout=judge_timeout,
+        judge_manual=judge_manual,
+        retry_backoff=retry_backoff, retry_backoff_max=retry_backoff_max)
+    if _pair_panels:
+        _audit_panels = dict(_audit_panels or {}, **_pair_panels)
+    if _pair_gaps:
+        rrec = ctx.round_rec(r)
+        rrec["audit_pair_gaps"] = list(_pair_gaps)
+        print(f"[run] r{r} audit pair panel gap(s): "
+              + "; ".join(str(g.get("pair") or "?") + ": " + str(g.get("reason") or "")
+                          for g in _pair_gaps[:6]))
+    else:
+        rrec.pop("audit_pair_gaps", None)
     if _audit_panels:
         sel = dict(sel)
         sel["audit_panels"] = _audit_panels
@@ -7667,24 +7900,24 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         rows = round_member_table_rows(ctx, r, field, agg, sel, champ_rep)
     print()
     print(_tbl(rows[1:], rows[0]))
-    # The audited member table is a DIAGNOSTIC view: the same score columns and
+    # The triaged member table is a DIAGNOSTIC view: the same score columns and
     # the same champion note, but the defect counts re-counted over the LLM
     # auditor's TP rows.  The champion selection above never reads it.
-    if defect_audit.get("ok") and defect_audit.get("audited"):
+    if defect_triage.get("ok") and defect_triage.get("triaged"):
         try:
             if len(field) == 1:
-                arows = round_member_table_rows(ctx, r, field, defect_audit["audited"],
-                                                audited_table_sel(sel), champ_rep,
+                arows = round_member_table_rows(ctx, r, field, defect_triage["triaged"],
+                                                triage_table_sel(sel), champ_rep,
                                                 single_candidate=True)
             else:
-                arows = round_member_table_rows(ctx, r, field, defect_audit["audited"],
-                                                audited_table_sel(sel), champ_rep)
+                arows = round_member_table_rows(ctx, r, field, defect_triage["triaged"],
+                                                triage_table_sel(sel), champ_rep)
             print()
-            print(f"[run] r{r} member table -- LLM-audited defects (TP-only; "
+            print(f"[run] r{r} member table -- LLM-triaged defects (TP-only; "
                   f"diagnostic; the champion row above is unchanged)")
             print(_tbl(arows[1:], arows[0]))
         except Exception as e:                                       # noqa: BLE001
-            print(f"[run] r{r} WARNING: could not print the audited member table: {e}")
+            print(f"[run] r{r} WARNING: could not print the triaged member table: {e}")
     print(f"[run] ranking key: median desc -> mean desc -> raw severity burden "
           f"(#critical + (1/4+eps)*#major + (1/16+eps)*#minor) -> IQR -> digest; "
           f"counts are non-deduped and every column after the digest is reported only.")

@@ -291,7 +291,7 @@ def test_f08_judge_views_readonly():
     print("\n== F08: a materialized judge target/ and field/ are read-only ==")
     tmp = scratch("f08_judge_")
     ctx = _f08_root(tmp)
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         _f08_arm(ctx, vid, f"# {vid}\n\nbody {vid}\n")
     field, _dropped = pp.build_field(ctx, 1)
     ids = pp.materialize_judges(ctx, 1, field)

@@ -341,7 +341,7 @@ def test_f17_stale_terminal_advisory_kinds():
     print("\n== F17: sync-code reset covers old blocked rewrite/integrate records ==")
     new_code = pp.champion_code_digest()
     runs = {
-        "r1_w1": {"id": "r1_w1", "kind": "rewrite", "round": 1,
+        "r1_wstruct1": {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
                   "status": "failed", "blocked_author_work": [{"id": "A-1"}],
                   "blocked_author_kind": "author_only", "last_error": "old"},
         "r1_i1": {"id": "r1_i1", "kind": "integrate", "round": 1,
@@ -357,8 +357,8 @@ def test_f17_stale_terminal_advisory_kinds():
                           log=lambda *a, **k: None)
     reopened = pp.reset_stale_blocked_champion_audits(ctx, "2026-12-25T00:00:00Z")
     check("F17 old rewrite/integrate terminal blocks reset while current-code stays",
-          set(reopened) == {"r1_w1", "r1_i1"}
-          and not runs["r1_w1"].get("blocked_author_work")
+          set(reopened) == {"r1_wstruct1", "r1_i1"}
+          and not runs["r1_wstruct1"].get("blocked_author_work")
           and not runs["r1_i1"].get("blocked_author_work")
           and runs["cur"].get("blocked_author_work"),
           str(reopened))
@@ -712,15 +712,15 @@ def test_f42_f43_f44_unreadable_walk_gaps():
     write(hidden / "bad.json", "{bad")
     os.chmod(hidden, 0o000)
     ctx = SimpleNamespace(sandbox_of=lambda rec: sb)
-    sig = pp.structured_output_signature(ctx, {"id": "r1_w1", "kind": "rewrite",
+    sig = pp.structured_output_signature(ctx, {"id": "r1_wstruct1", "kind": "rewrite",
                                                "round": 1})
     check("F42 structured_output_signature records the unreadable-directory gap",
           any(isinstance(row[0], str) and row[0].startswith("<unreadable-dir>:")
               for row in sig), str(sig))
-    write(sb / pp.MARKER_FILE, {"stage": "rewrite", "run_id": "r1_w1", "round": 1,
+    write(sb / pp.MARKER_FILE, {"stage": "rewrite", "run_id": "r1_wstruct1", "round": 1,
                                 "status": "complete"})
     try:
-        ok, errs, _warns = pp.sandbox_selfcheck(sb, "rewrite", "r1_w1", 1)
+        ok, errs, _warns = pp.sandbox_selfcheck(sb, "rewrite", "r1_wstruct1", 1)
         check("F42 selfcheck reports an unreadable directory as an error",
               any("unreadable directory" in e for e in errs), str(errs))
     except Exception as exc:                                      # noqa: BLE001

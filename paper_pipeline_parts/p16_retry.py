@@ -483,7 +483,7 @@ def _order_retry_targets(ctx: Ctx, targets: list) -> list:
 def _judge_selection_for_retry(ctx: Ctx, r: int, spec: str):
     """{(version, judge index)} a judge selector names in round `r`; None = every.
 
-    `spec` is an `--only` judge selector (`w2_j1`, `1_judge_i1_j1`, ...) as
+    `spec` is an `--only` judge selector (`wsent1_j1`, `1_judge_i1_j1`, ...) as
     `OnlySpec.judge_spec_for()` renders it. Unlike the run loop's tolerant
     `judge_selection`, a selector that names NO session of this round is a hard
     error here ("" -- no selector at all -- is the only way to say "every
@@ -518,8 +518,8 @@ def retry_targets_for_selection(ctx: Ctx, only) -> tuple:
       * a bare round (`1`, `1-2`) or `all` selects every planned session of the
         round, its a1 base and its judge wave;
       * a stage class (`review`, `1:feedback`) selects that stage's sessions;
-      * a session token (`r1_w2`, `rewriter1`) selects that one session;
-      * a judge item (`1:judge`, `1:judge_w2_j1`, `judge_<token>_j<k>`) selects
+      * a session token (`r1_wsent1`, `wstruct1`) selects that one session;
+      * a judge item (`1:judge`, `1:judge_wsent1_j1`, `judge_<token>_j<k>`) selects
         the judge records it names (`resolve_judge_run_ids` has already turned a
         judge RUN ID into its selector when this runs).
 

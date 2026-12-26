@@ -298,9 +298,9 @@ def prompts() -> dict:
     return {
         "review": nb.review_prompt(P, "r1_guided_review", 1),
         "audit": nb.audit_prompt(P, "r1_audit", 1),
-        "rewrite": nb.rewrite_prompt(P, "r1_w1", 1, index=1, total=2),
+        "rewrite": nb.rewrite_prompt(P, "r1_wstruct1", 1, index=1, total=2),
         "revise": nb.revise_prompt(P, "r1_a2_revise", 1),
-        "integrate": nb.integrate_prompt(P, "r1_i1", 1, self_id="a1", other_ids=["w1"]),
+        "integrate": nb.integrate_prompt(P, "r1_i1", 1, self_id="a1", other_ids=["wstruct1"]),
         "judge": nb.judge_prompt(P, "judge_tok_j1", 1, "tok", 1, 1, ["v1"]),
     }
 

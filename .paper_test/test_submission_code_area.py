@@ -101,13 +101,13 @@ def test_response_letter_never_cites_code():
     rows[0]["changes"] = [{"file": "code/analysis.py", "location": "stub",
                            "before": "a", "after": "b"}]
     nb.write_json_atomic(map_path, data)
-    ok2, errs2, _w2, _x2 = nb.postcheck_response(ctx, rec)
+    ok2, errs2, _wsent1, _x2 = nb.postcheck_response(ctx, rec)
     lib.check("SC2 a changes[] citation into code/ fails the letter",
               not ok2 and any("points into code/" in e for e in errs2), str(errs2)[:300])
     rows[0]["changes"] = []
     rows[0]["new_data"] = ["code/analysis.py"]
     nb.write_json_atomic(map_path, data)
-    ok3, errs3, _w3, _x3 = nb.postcheck_response(ctx, rec)
+    ok3, errs3, _wstruct2, _x3 = nb.postcheck_response(ctx, rec)
     lib.check("SC2 a new_data[] citation into code/ fails the letter",
               not ok3 and any("points into code/" in e for e in errs3), str(errs3)[:300])
 

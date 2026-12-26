@@ -495,8 +495,8 @@ def write_round_raw_scores(ctx: Ctx, r: int, agg: dict = None, name: str = None)
     rows.sort(key=lambda x: (order.get(str(x["member"]), 10 ** 6), str(x["member"]),
                              str(x["direction"]) != "own", str(x["source_judge_run"] or ""),
                              str(x["opponent_id"] or "")))
-    # `name` lets the diagnostic LLM defect audit write its TP-only counterpart
-    # (`round<r>_auditedTP_raw_scores.csv`) with the same writer; the default
+    # `name` lets the diagnostic LLM defect triage write its TP-only counterpart
+    # (`round<r>_triageTP_raw_scores.csv`) with the same writer; the default
     # keeps every existing caller byte-identical.
     p = ctx.reports_dir / (name or f"round{r}_raw_scores.csv")
     return write_csv_atomic(p, ROUND_RAW_SCORE_FIELDS, rows)
@@ -1296,15 +1296,15 @@ def submitted_filename_tokens(root: Path) -> dict:
     return out
 
 
-def defect_audit_failure_note(r, res) -> str:
-    """The decision problem for a defect audit that produced no verdict.
+def defect_triage_failure_note(r, res) -> str:
+    """The decision problem for a defect triage that produced no verdict.
 
     The audit never feeds the ranking, so this is a REPORTED skipped check (the
     issue census is unconfirmed), not a certification blocker.
     """
     res = res if isinstance(res, dict) else {}
     rows = res.get("rows") or res.get("unverified") or 0
-    return (f"round {r}: the LLM defect audit produced no verdict "
+    return (f"round {r}: the LLM defect triage produced no verdict "
             f"({res.get('reason') or 'no reason recorded'}); {rows} defect row(s) were "
             f"NOT independently verified (TP/FP), so the issue census is unconfirmed")
 

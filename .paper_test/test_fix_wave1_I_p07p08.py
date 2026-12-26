@@ -86,32 +86,32 @@ def test_ledger_vocabularies():
         "| donor | location | size | donor says | self says | verdict | revalidated | "
         "why | effect | artifact | finding effect |\n"
         "|---|---|---|---|---|---|---|---|---|---|---|\n"
-        "| w2 | Methods | huge | x | y | delete | confirmed | because | none | "
+        "| wsent1 | Methods | huge | x | y | delete | confirmed | because | none | "
         "work/diffs/a.md | none |\n", encoding="utf-8")
-    rep = pp.integration_ledger_report(out, ["w2"], False)
+    rep = pp.integration_ledger_report(out, ["wsent1"], False)
     check("an out-of-vocabulary verdict is reported",
-          rep["invalid_verdict"] == ["w2: verdict=delete"], str(rep["invalid_verdict"]))
+          rep["invalid_verdict"] == ["wsent1: verdict=delete"], str(rep["invalid_verdict"]))
     check("an out-of-vocabulary size is reported",
-          rep["invalid_size"] == ["w2: size=huge"], str(rep["invalid_size"]))
+          rep["invalid_size"] == ["wsent1: size=huge"], str(rep["invalid_size"]))
     (out / "DIFF_LEDGER.md").write_text(
         "| donor | artifact | size | verdict | finding effect | revalidated |\n"
         "|---|---|---|---|---|---|\n"
-        "| w2 | work/diffs/a.md | small | port | preserves F-001 | confirmed |\n"
-        "| w1 | work/diffs/b.md | large | keep-self | preserves F-002 | rejected |\n"
-        "| w3 | work/diffs/c.md | small | ignore-cosmetic | none | confirmed |\n",
+        "| wsent1 | work/diffs/a.md | small | port | preserves F-001 | confirmed |\n"
+        "| wstruct1 | work/diffs/b.md | large | keep-self | preserves F-002 | rejected |\n"
+        "| wstruct2 | work/diffs/c.md | small | ignore-cosmetic | none | confirmed |\n",
         encoding="utf-8")
-    rep = pp.integration_ledger_report(out, ["w2"], False)
+    rep = pp.integration_ledger_report(out, ["wsent1"], False)
     check("the documented vocabularies stay clean",
           not rep["invalid_verdict"] and not rep["invalid_size"], str(rep))
     (out / "DIFF_LEDGER.md").write_text(
         "| donor | artifact | size | verdict | finding effect | revalidated |\n"
         "|---|---|---|---|---|---|\n"
-        "| w2 | work/diffs/a.md | small | maybe | none | confirmed |\n"
-        "| w1 | work/diffs/b.md | large | drop | none | rejected |\n",
+        "| wsent1 | work/diffs/a.md | small | maybe | none | confirmed |\n"
+        "| wstruct1 | work/diffs/b.md | large | drop | none | rejected |\n",
         encoding="utf-8")
-    rep = pp.integration_ledger_report(out, ["w2"], False)
+    rep = pp.integration_ledger_report(out, ["wsent1"], False)
     check("an unclassified token is reported but the legacy non-edit `drop` is not",
-          rep["invalid_verdict"] == ["w2: verdict=maybe"], str(rep["invalid_verdict"]))
+          rep["invalid_verdict"] == ["wsent1: verdict=maybe"], str(rep["invalid_verdict"]))
     # The pre-flight must fail the same ledger the postcheck does.
     sb = scratch("wave1I_self_")
     (sb / "integrated" / "work" / "diffs").mkdir(parents=True)
@@ -119,7 +119,7 @@ def test_ledger_vocabularies():
     (sb / "integrated" / "DIFF_LEDGER.md").write_text(
         "| donor | artifact | size | verdict | finding effect | revalidated |\n"
         "|---|---|---|---|---|---|\n"
-        "| w2 | work/diffs/a.md | huge | delete | none | confirmed |\n",
+        "| wsent1 | work/diffs/a.md | huge | delete | none | confirmed |\n",
         encoding="utf-8")
     _ok, errs, _warns = pp.sandbox_selfcheck(sb, "integrate", "r1_i1", 1)
     check("the pre-flight rejects the same invalid verdict and size",

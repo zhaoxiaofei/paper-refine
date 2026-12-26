@@ -7,7 +7,7 @@ One hermetic check block per confirmed candidate (the run is
   A01 failed-attempt count is an ATTEMPT count, not a line count
   A02 the repaired arm tracks its pre-repair package, not the base
   A03 the round-1 base and the pristine original are both tracked
-  A04 a failed defect audit is visible in the decision report
+  A04 a failed defect triage is visible in the decision report
   A05 the manual inventory de-duplicates by finding id
   A06 the delivered CSV mirrors the README rows and carries severity+scope
   A07 an open item carries the finding's severity (never None)
@@ -147,12 +147,12 @@ def test_a05_a06_a07_manual_inventory():
 
 
 # ---------------------------------------------------------------------------
-# A04 -- a failed defect audit is a reported skipped check
+# A04 -- a failed defect triage is a reported skipped check
 # ---------------------------------------------------------------------------
-def test_a04_defect_audit_failure_note():
-    note = pp.defect_audit_failure_note(
+def test_a04_defect_triage_failure_note():
+    note = pp.defect_triage_failure_note(
         1, {"used": True, "ok": False, "reason": "agent exited rc=1", "rows": 57})
-    check("A04 a failed defect audit names the unverified rows in the decision",
+    check("A04 a failed defect triage names the unverified rows in the decision",
           "57" in note and "NOT independently verified" in note
           and "certification" not in note.lower(), note)
 
@@ -422,7 +422,7 @@ def main():
     test_a10_derived_pdf_rebuild()
     test_a11_carried_repair_item()
     test_a02_a03_tracking_baselines()
-    test_a04_defect_audit_failure_note()
+    test_a04_defect_triage_failure_note()
     test_a05_a06_a07_manual_inventory()
     print()
     if FAILS:

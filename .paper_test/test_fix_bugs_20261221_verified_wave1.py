@@ -153,7 +153,7 @@ def t_f01():
     (sb2 / "rewritten").mkdir(parents=True)
     write(sb2 / "PROMPT.md", "mandate")
     write(sb2 / "rewritten" / "letter.md", "n = 10\n")
-    rec = {"id": "r1_w1", "kind": "rewrite", "status": "pending", "round": 1,
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "status": "pending", "round": 1,
            "attempts": 0, "stage_attempts": 0, "started": None, "attempts_log": [],
            "write_retry_policy": {"retries": 0, "retry_backoff": 0,
                                   "retry_backoff_max": 0}}
@@ -459,7 +459,7 @@ def t_f22_f25():
     check("F24 journal_review_coverage_problems tolerates scalar findings",
           isinstance(errs, list), str(errs)[:160])
 
-    # F25 write_round_defect_audit tolerates scalar stored verdicts
+    # F25 write_round_defect_triage tolerates scalar stored verdicts
     root = scratch("fb1221v_f25_")
     ctx = type("Ctx25", (), {})()
     ctx.root, ctx.reports_dir, ctx.state = root, root / "reports", {}
@@ -476,19 +476,19 @@ def t_f22_f25():
             "d=json.load(open('defects.json'));"
             "v=[{'defect_id':x['defect_id'],'label':'TP',"
             "'reason':'`alpha` present at main.md:4'} for x in d['defects']];"
-            "json.dump({'verdicts':v},open('audit.json','w'))")
+            "json.dump({'verdicts':v},open('triage.json','w'))")
     cmd = [sys.executable, "-c", stub]
-    first = pp.write_round_defect_audit(ctx, 1, agg=agg, agent_cmd=cmd, timeout=30)
-    meta = ctx.reports_dir / "round1_defect_audit.json"
+    first = pp.write_round_defect_triage(ctx, 1, agg=agg, agent_cmd=cmd, timeout=30)
+    meta = ctx.reports_dir / "round1_defect_triage.json"
     stored = json.loads(meta.read_text(encoding="utf-8"))
     stored["verdicts"] = 5
     meta.write_text(json.dumps(stored), encoding="utf-8")
     try:
-        second = pp.write_round_defect_audit(ctx, 1, agg=agg, agent_cmd=cmd, timeout=30)
+        second = pp.write_round_defect_triage(ctx, 1, agg=agg, agent_cmd=cmd, timeout=30)
         err25 = None
     except Exception as exc:                                    # noqa: BLE001
         second, err25 = None, exc
-    check("F25 write_round_defect_audit treats scalar stored verdicts as no rows",
+    check("F25 write_round_defect_triage treats scalar stored verdicts as no rows",
           first.get("ok") is True and err25 is None
           and isinstance(second, dict) and second.get("reused") is True
           and second.get("ok") is False, f"err={err25!r} second={second!r}"[:240])

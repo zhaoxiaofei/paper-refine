@@ -225,8 +225,8 @@ def test_fallback_paths_shape():
 def test_prompt_handoff_targets():
     print("\n== F16/F17: prompt hand-off targets ==")
     sb = scratch("f16_")
-    readme = pp.integrate_prompt(sb, "r1_i1_integrate", 1, "a1", ["w1", "a2"])
-    off = pp.integrate_prompt(sb, "r1_i1_integrate", 1, "a1", ["w1", "a2"],
+    readme = pp.integrate_prompt(sb, "r1_i1_integrate", 1, "a1", ["wstruct1", "a2"])
+    off = pp.integrate_prompt(sb, "r1_i1_integrate", 1, "a1", ["wstruct1", "a2"],
                               author_to_complete="off")
     check("F16 readme mode never sends integrate items to integrated/MANUAL_STEPS.md",
           "integrated/MANUAL_STEPS.md" not in readme,
@@ -479,7 +479,7 @@ def test_attempt_io():
     print("\n== F38/F39: the attempt prompt/transcript ==")
     d = scratch("f38_")
     os.mkfifo(d / "PROMPT.md")
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1, "attempts": []}
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "attempts": []}
     started = time.time()
     res = pp._execute_attempt_in(d, rec, [sys.executable, "-c", "print('x')"], 10)
     check("F38 a FIFO PROMPT.md fails fast instead of blocking",
@@ -488,7 +488,7 @@ def test_attempt_io():
 
     d = scratch("f39_")
     (d / "PROMPT.md").write_text("hello", encoding="utf-8")
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1, "attempts": []}
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "attempts": []}
     code = ("import sys\n"
             "sys.stdout.write('x' * (17 * 1024 * 1024))\n"
             "sys.stdout.flush()\n")

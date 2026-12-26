@@ -250,8 +250,8 @@ def test_field_of_one_round_completes():
     ctx.load()
     r = 1
     np.materialize_a1(ctx, r)
-    ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
-    for vid, kind in (("a2", "revise"), ("w1", "rewrite"), ("i1", "integrate"),
+    ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, wstruct1, a2
+    for vid, kind in (("a2", "revise"), ("wstruct1", "rewrite"), ("i1", "integrate"),
                       ("i2", "integrate"), ("i3", "integrate")):
         rid = np.rid_for_fresh(r, vid)
         sb = ctx.runs_dir / rid
@@ -321,17 +321,17 @@ def test_stale_downstream_inputs_are_reset():
     # auditor off so the revise materializes straight after the review (the
     # auditor's own dependency is covered by test_stage_subset).
     ctx.cfg["audit"] = "off"; ctx.cfg["review_finding_filtering"] = "off"
-    ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
+    ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, wstruct1, a2
     r = 1
     np.materialize_a1(ctx, r)
     # the rewrite arm of the round must be materialized and done too: the judge
-    # field now contains w1 as a candidate like every other fresh arm.
+    # field now contains wstruct1 as a candidate like every other fresh arm.
     np.materialize_rewrite(ctx, r, 1)
-    w1 = ctx.run(np.rid_for_fresh(r, "w1"))
-    write(ctx.sandbox_of(w1) / "rewritten" / "manuscript.md", "# rewritten\n")
-    w1["status"] = "done"
-    w1["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "w1")
-    w1["content_fingerprint"] = np.corpus_content_fingerprint(ctx, r, "w1")
+    wstruct1 = ctx.run(np.rid_for_fresh(r, "wstruct1"))
+    write(ctx.sandbox_of(wstruct1) / "rewritten" / "manuscript.md", "# rewritten\n")
+    wstruct1["status"] = "done"
+    wstruct1["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "wstruct1")
+    wstruct1["content_fingerprint"] = np.corpus_content_fingerprint(ctx, r, "wstruct1")
     np.materialize_review(ctx, r)
     rec_review = ctx.run(np.rid_guided_review(r))
     write(ctx.sandbox_of(rec_review) / "guided_review" / "findings.json", "{}")
@@ -350,7 +350,7 @@ def test_stale_downstream_inputs_are_reset():
         "artifact_digest": np._write_owned_digest(ctx.sandbox_of(rec_a2) / np.REVISED_DIR),
         "input_digests": {}}
 
-    # i2 = w1 <- (a1, a2): a2 is one of its donors
+    # i2 = wstruct1 <- (a1, a2): a2 is one of its donors
     np.materialize_integrate(ctx, r, 2)
     i2 = ctx.run(np.rid_for_fresh(r, "i2"))
     i2["status"] = "done"
@@ -396,17 +396,17 @@ def test_healthy_round_is_not_reset():
     # same as R6: this case tests the revalidation of a HEALTHY round, not the
     # auditor's dependency, so the auditor is off here.
     ctx.cfg["audit"] = "off"; ctx.cfg["review_finding_filtering"] = "off"
-    ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
+    ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, wstruct1, a2
     r = 1
     np.materialize_a1(ctx, r)
     # the round's rewrite arm is part of the fresh field (it feeds the
     # integration arms and the judge panel like every other candidate).
     np.materialize_rewrite(ctx, r, 1)
-    w1 = ctx.run(np.rid_for_fresh(r, "w1"))
-    write(ctx.sandbox_of(w1) / "rewritten" / "manuscript.md", "# rewritten\n")
-    w1["status"] = "done"
-    w1["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "w1")
-    w1["content_fingerprint"] = np.corpus_content_fingerprint(ctx, r, "w1")
+    wstruct1 = ctx.run(np.rid_for_fresh(r, "wstruct1"))
+    write(ctx.sandbox_of(wstruct1) / "rewritten" / "manuscript.md", "# rewritten\n")
+    wstruct1["status"] = "done"
+    wstruct1["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "wstruct1")
+    wstruct1["content_fingerprint"] = np.corpus_content_fingerprint(ctx, r, "wstruct1")
     np.materialize_review(ctx, r)
     review = ctx.run(np.rid_guided_review(r))
     write(ctx.sandbox_of(review) / "guided_review" / "findings.json", "{}")
@@ -443,13 +443,13 @@ def test_audit_is_revalidated():
     r = 1
     np.materialize_a1(ctx, r)
     ctx.cfg["audit"] = "on"; ctx.cfg["review_finding_filtering"] = "on"
-    ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
+    ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, wstruct1, a2
     np.materialize_rewrite(ctx, r, 1)
-    w1 = ctx.run(np.rid_for_fresh(r, "w1"))
-    write(ctx.sandbox_of(w1) / "rewritten" / "manuscript.md", "# rewritten\n")
-    w1["status"] = "done"
-    w1["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "w1")
-    w1["content_fingerprint"] = np.corpus_content_fingerprint(ctx, r, "w1")
+    wstruct1 = ctx.run(np.rid_for_fresh(r, "wstruct1"))
+    write(ctx.sandbox_of(wstruct1) / "rewritten" / "manuscript.md", "# rewritten\n")
+    wstruct1["status"] = "done"
+    wstruct1["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "wstruct1")
+    wstruct1["content_fingerprint"] = np.corpus_content_fingerprint(ctx, r, "wstruct1")
     np.materialize_review(ctx, r)
     review = ctx.run(np.rid_guided_review(r))
     write(ctx.sandbox_of(review) / "guided_review" / "findings.json", "{}")
@@ -482,16 +482,16 @@ def test_judge_inputs_are_revalidated():
     ctx = np.Ctx(root)
     ctx.load()
     ctx.cfg["audit"] = "off"; ctx.cfg["review_finding_filtering"] = "off"      # the auditor's dependency is not this case's subject
-    ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, w1, a2
+    ctx.cfg["rewrites"], ctx.cfg["revises"] = [1], [1]   # pool: a1, wstruct1, a2
     r = 1
     np.materialize_a1(ctx, r)
     # the round's rewrite arm feeds the integration arms and the judge panel
     np.materialize_rewrite(ctx, r, 1)
-    w1 = ctx.run(np.rid_for_fresh(r, "w1"))
-    write(ctx.sandbox_of(w1) / "rewritten" / "manuscript.md", "# rewritten\n")
-    w1["status"] = "done"
-    w1["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "w1")
-    w1["content_fingerprint"] = np.corpus_content_fingerprint(ctx, r, "w1")
+    wstruct1 = ctx.run(np.rid_for_fresh(r, "wstruct1"))
+    write(ctx.sandbox_of(wstruct1) / "rewritten" / "manuscript.md", "# rewritten\n")
+    wstruct1["status"] = "done"
+    wstruct1["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "wstruct1")
+    wstruct1["content_fingerprint"] = np.corpus_content_fingerprint(ctx, r, "wstruct1")
     np.materialize_review(ctx, r)
     review = ctx.run(np.rid_guided_review(r))
     write(ctx.sandbox_of(review) / "guided_review" / "findings.json", "{}")
@@ -558,11 +558,11 @@ def test_response_depends_on_every_pool_member():
     fb = ctx.register(np.rid_feedback(r), "feedback", r, f"runs/{np.rid_feedback(r)}")
     fb["status"] = "done"
     np.materialize_rewrite(ctx, r, 1)
-    w1 = ctx.run(np.rid_for_fresh(r, "w1"))
-    write(ctx.sandbox_of(w1) / "rewritten" / "manuscript.md", "# rewritten\n")
-    w1["status"] = "done"
-    w1["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "w1")
-    w1["content_fingerprint"] = np.corpus_content_fingerprint(ctx, r, "w1")
+    wstruct1 = ctx.run(np.rid_for_fresh(r, "wstruct1"))
+    write(ctx.sandbox_of(wstruct1) / "rewritten" / "manuscript.md", "# rewritten\n")
+    wstruct1["status"] = "done"
+    wstruct1["corpus_digest"] = np.recompute_corpus_digest(ctx, r, "wstruct1")
+    wstruct1["content_fingerprint"] = np.corpus_content_fingerprint(ctx, r, "wstruct1")
     resp_sb = ctx.runs_dir / np.rid_response(r)
     write(resp_sb / "response" / "RESPONSE.md", "dear editor\n")
     resp = ctx.register(np.rid_response(r), "response", r, f"runs/{np.rid_response(r)}")
@@ -570,12 +570,12 @@ def test_response_depends_on_every_pool_member():
     ctx.save_state()
     healthy = np.revalidate_round_inputs(ctx, r)
     check("R6 a healthy round leaves the response letter alone", not healthy, str(healthy))
-    # the round base changed underneath w1 (an in-round retry of the upstream)
+    # the round base changed underneath wstruct1 (an in-round retry of the upstream)
     write(ctx.sandbox_of(ctx.run(np.rid_a1(r))) / "base" / "extra.md", "new upstream content\n")
     ctx.save_state()
     reset = np.revalidate_round_inputs(ctx, r)
     check("R6 resetting a pool member also resets the response letter",
-          np.rid_for_fresh(r, "w1") in reset and np.rid_response(r) in reset
+          np.rid_for_fresh(r, "wstruct1") in reset and np.rid_response(r) in reset
           and ctx.run(np.rid_response(r))["status"] == "stale",
           f"reset={reset}")
 

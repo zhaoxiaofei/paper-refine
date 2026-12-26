@@ -151,12 +151,12 @@ def test_p2_cold_start_coverage() -> None:
     cov = sb / pp.COLD_START_COVERAGE_REL
     cov.unlink()
     cov.symlink_to(target)
-    _ok2, errs2, _w2 = pp.sandbox_selfcheck(sb, "cold_start_review", "r1_cold_start_review", 1)
+    _ok2, errs2, _wsent1 = pp.sandbox_selfcheck(sb, "cold_start_review", "r1_cold_start_review", 1)
     check("P2 a SYMLINKED coverage file fails the pre-flight",
           any("could not be read" in e or "is missing" in e for e in errs2), str(errs2)[:200])
 
     sb = _cold_sandbox(root, "good", good)
-    _ok3, errs3, _w3 = pp.sandbox_selfcheck(sb, "cold_start_review", "r1_cold_start_review", 1)
+    _ok3, errs3, _wstruct2 = pp.sandbox_selfcheck(sb, "cold_start_review", "r1_cold_start_review", 1)
     check("P2 a real coverage file passes",
           not [e for e in errs3 if "COVERAGE" in e], str(errs3)[:200])
 
@@ -253,11 +253,11 @@ def test_p4_contradiction_rule() -> None:
         "audit": pp.audit_prompt(sb, "r1_audit", 1),
         "revise": pp.revise_prompt(sb, "r1_a2_revise", 1),
         "integrate": pp.integrate_prompt(sb, "r1_i1", 1, "v1", ["v2"]),
-        "rewrite": pp.rewrite_prompt(sb, "r1_w1", 1),
+        "rewrite": pp.rewrite_prompt(sb, "r1_wstruct1", 1),
         "judge": pp.judge_prompt(sb, "judge_x_j1", 1, "v1", 1, 2, []),
         "revision_audit": pp.revision_audit_prompt(sb, "r1_revision_audit", 1),
         "revision_repair": pp.revision_repair_prompt(sb, "r1_repair", 1, 3),
-        "defect_audit": pp._defect_audit_prompt(1, 4),
+        "defect_triage": pp._defect_triage_prompt(1, 4),
         "judge_conflict": pp._judge_conflict_agent_prompt(1),
         "add_venue": pp.add_venue_prompt("generic", Path("/tmp/x")),
         "resume": pp.resume_prompt({"id": "r1_a2_revise", "kind": "revise", "round": 1},
@@ -278,7 +278,7 @@ def test_p4_contradiction_rule() -> None:
         "paper_pipeline_parts/p07_stage_quality_journal.py": ["feedback_prompt",
                                                               "concerns_prompt",
                                                               "response_prompt"],
-        "paper_pipeline_parts/p11_defect_audit.py": ["_defect_audit_prompt"],
+        "paper_pipeline_parts/p11_defect_triage.py": ["_defect_triage_prompt"],
         "paper_pipeline_parts/p12_conflicts_decide.py": ["_judge_conflict_agent_prompt"],
         "paper_pipeline_parts/p09_setup.py": ["add_venue_prompt"],
         "paper_pipeline_parts/p19_profiles.py": ["page_stage_prompt"],

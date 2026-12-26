@@ -201,7 +201,7 @@ def test_f07_f10_table_parse_and_csv_dedup():
 def test_f09_manual_steps_consistency():
     print("\n== F09: delivered manual steps header/table/CSV agree ==")
     root = scratch("fb_f09_")
-    rew = root / "runs" / "r1_w1" / "rewritten"
+    rew = root / "runs" / "r1_wstruct1" / "rewritten"
     rew.mkdir(parents=True)
     csvp = rew / "MANUAL_TODO.csv"
     csvp.write_text(
@@ -211,13 +211,13 @@ def test_f09_manual_steps_consistency():
         "T-003,minor,MANUALLY DO/DO_NOT correct without any LLMs-recommended corrections,Current F-002 -- third\n",
         encoding="utf-8")
     oi = {
-        "run": "r1_w1", "kind": "rewrite",
+        "run": "r1_wstruct1", "kind": "rewrite",
         "manual_steps_text": (
-            "# Manual steps — prose detail (r1_w1)\n\n"
+            "# Manual steps — prose detail (r1_wstruct1)\n\n"
             "This file carries longer-form context only, and deliberately has no table "
             "and no TODO item identifiers.\n"),
         "manual_steps_items": 0,
-        "manual_todo_csv": "runs/r1_w1/rewritten/MANUAL_TODO.csv",
+        "manual_todo_csv": "runs/r1_wstruct1/rewritten/MANUAL_TODO.csv",
         "items": [], "discarded": [],
     }
     ctx = SimpleNamespace(root=root)

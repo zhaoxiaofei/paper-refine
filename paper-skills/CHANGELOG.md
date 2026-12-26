@@ -188,7 +188,7 @@ external URL; legacy `-a`/`_v2` markers are removed only in reference positions
 - **The file name now names WHAT the copy was compared against.**
   `<name>.tracking-<baseline>.<ext>` (fallback `<name>.logging-<baseline>.<ext>`)
   carries an informative `<baseline>` token instead of "previous": `original`
-  for the pre-conformed submission, `a1` for the round base, `w<k>` / `a<k>`
+  for the pre-conformed submission, `a1` for the round base, `wstruct<k>`/`wsent<k>` / `a<k>`
   for the version an integration reworked (its own `self/` member), and
   `winner<r>` for the published winner of round r. A reader no longer has to ask
   "previous to what?".
@@ -841,7 +841,7 @@ makes every pair symmetric:
 
 ## 0.9 — the rewrite-parity checks (2026-09-28)
 
-The pipeline's judged rounds showed that a from-scratch rewrite (w1/w2) often
+The pipeline's judged rounds showed that a from-scratch rewrite (wstruct1/wsent1) often
 outscored the review-audit-revise arm (a2) on consistency/completeness rows the
 frozen review never filed: US/UK spelling conventions, SI-legend-vs-artwork
 term splits, claim→evidence pointer coverage (S12-only for a two-sample claim),

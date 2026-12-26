@@ -4234,7 +4234,8 @@ def cmd_setup(args) -> None:
     _planned_masks = [0] * rounds if _csel_plan == "revise" else list(integrators[:rounds])
     round_arms = [integrator_arms(rewrites[r - 1], revises[r - 1], _planned_masks[r - 1])
                   for r in range(1, rounds + 1)]
-    field_bound = [r + len(round_pool_ids(rewrites[r - 1], revises[r - 1]))
+    field_bound = [r + len(round_pool_ids(rewrites[r - 1], revises[r - 1],
+                                         small_rewrites[r - 1], large_rewrites[r - 1]))
                    + len(round_arms[r - 1]) for r in range(1, rounds + 1)]
     est_sessions = (sum(judges_list[r - 1] * field_bound[r - 1] for r in range(1, rounds + 1))
                     if _csel_plan == "judge" else 0)
@@ -4297,8 +4298,8 @@ def cmd_setup(args) -> None:
         else:
             print(f"[setup] judges per round:       none -- --champion-select {_csel_plan} "
                   f"runs NO judge panel (the decision is PROVISIONAL)")
-        print(f"[setup] rewrites per round (M): {rewrites}  (rewritten candidates w1..wM per "
-              f"round)")
+        print(f"[setup] rewrites per round (M): {rewrites}  (rewritten candidates "
+              f"wstruct<k>/wsent<k> per round: structural and sentence levels)")
         print(f"[setup] rewrite levels per round: small={small_rewrites} (sentence), "
               f"large={large_rewrites} (structural)")
         print(f"[setup] revises per round (N):  {revises}  (reviewed-and-then-revised candidates "
@@ -4319,7 +4320,7 @@ def cmd_setup(args) -> None:
     if not _jm_skip:
         for r in range(1, rounds + 1):
             m, n_ = rewrites[r - 1], revises[r - 1]
-            pool = round_pool_ids(m, n_)
+            pool = round_pool_ids(m, n_, small_rewrites[r - 1], large_rewrites[r - 1])
             arms = set(round_arms[r - 1])
             if _csel_plan == "revise":
                 # round_integrators() is 0 for an undecided round in this mode:
@@ -4339,6 +4340,20 @@ def cmd_setup(args) -> None:
                   f"judges=3)")
             print(f"[setup] expected judge sessions: ~{est_sessions} over {rounds} round(s) "
                   f"(upper bounds {field_bound}; content-identical field members dedup away)")
+            _pair_audit_labels = []
+            for _pair_key, _pair_label in (("rewrite_audit", "rewrite"),
+                                           ("integrate_audit", "integrate"),
+                                           ("template_audit", "conform")):
+                try:
+                    if write_audit_policy(None, args, _pair_key) == "on-with-both-judged":
+                        _pair_audit_labels.append(_pair_label)
+                except Exception:                                # noqa: BLE001
+                    pass
+            if _pair_audit_labels:
+                print(f"[setup] pre/post pair panels:   {', '.join(_pair_audit_labels)} "
+                      f"-- an accepted repair is also compared with its pre-repair snapshot "
+                      f"in a separate report-only panel (extra judge sessions; never in the "
+                      f"main field)")
         else:
             print(f"[setup] judge sessions:         none -- --champion-select {_csel_plan} "
                   f"promotes a named version without a panel (PROVISIONAL, not certified)")
@@ -4403,7 +4418,7 @@ def cmd_setup(args) -> None:
              if zotero != "off" else ""))
     print(f"[setup] corpus rule:             the difference-tracking auxiliaries "
           f"(\"*.tracking-<token>.<ext>\" and their \"*.logging-<token>.<ext>\" fallbacks, "
-          f"<token> = original / a1 / w<k> / a<k> / winner<r>) are excluded from every "
+          f"<token> = original / a1 / wstruct<k> / wsent<k> / a<k> / winner<r>) are excluded from every "
           f"judged/pinned corpus (the pipeline writes its own copies under {REDLINE_DIRNAME}/, "
           f"{TRACKING_DIRNAME}/ and {PDF_DIRNAME}/)")
     _art_note = {
@@ -7729,7 +7744,7 @@ def only_is_template_stage_only(spec) -> bool:
     stages |= {s for v in pairs.values() for s in (v or ())}
     stages = set(stages)
     sessions = getattr(spec, "sessions", {}) or {}
-    # A judge selector (`conform,w1_j1`, `conform,r1_judge_w2_j1`) is a
+    # A judge selector (`conform,wstruct1_j1`, `conform,r1_judge_wsent1_j1`) is a
     # session too: the items are a UNION, so such a selection must run the
     # template stage AND the named judge session, never short-circuit to the
     # template-stage-only exit just because `sessions` is empty.
@@ -7744,11 +7759,11 @@ def validate_only_selectors(ctx: Ctx, only, flag: str = "--only") -> None:
 
     Two namespaces, each validated against the plan before anything starts:
 
-      * a producing session (`r1_w2`, `rewriter1`, `integrator2`) must be a
+      * a producing session (`r1_wsent1`, `wstruct1`, `integrator2`) must be a
         session the round's plan runs -- the rewrites/revises the round's counts
         give, the integration arms its mask selected, and its review (with B) and
         audit sessions;
-      * a judge session (`r1_judge_<version>_j<k>`, `w2_j1`, `judge1`) against the
+      * a judge session (`r1_judge_<version>_j<k>`, `wsent1_j1`, `judge1`) against the
         JUDGEABLE ids (the original, the pool and those arms) and the round's
         `--judges` count -- see parse_judges_enabled.
 
@@ -8397,7 +8412,7 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
                 f"       fix --judge-agent-cmd/--judge-agent[-harness/-model] or drop "
                 f"the override" + agent_install_hint(judge_cmd))
     # The optional cross-judge conflict audit (see write_round_judge_conflicts):
-    # OFF by default (the LLM defect audit below covers the same ground); an
+    # OFF by default (the LLM defect triage below covers the same ground); an
     # explicit --conflict-agent[-cmd] or PAPER_CONFLICT_AGENT_CMD turns the LLM
     # pass on, and the mechanical pass always runs.
     _conflict_choice = getattr(args, "conflict_agent", None)
@@ -8423,27 +8438,27 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
         die(f"conflict-audit agent executable not found on PATH: {conflict_cmd[0]!r}\n"
             f"       fix --conflict-agent-cmd/--conflict-agent or pass --no-conflict-agent"
             + agent_install_hint(conflict_cmd))
-    # The LLM defect audit (diagnostic; see write_round_defect_audit) is OFF by
-    # default. --defect-audit[-cmd] / PAPER_DEFECT_AUDIT_CMD opts in explicitly.
+    # The LLM defect triage (diagnostic; see write_round_defect_triage) is OFF by
+    # default. --defect-triage[-cmd] / PAPER_DEFECT_TRIAGE_CMD opts in explicitly.
     if _no_panel:
         defect_cmd, defect_src = None, "skipped (no judge panel to audit)"
     else:
-        defect_cmd, defect_src = resolve_defect_audit_cmd(
-            args, judge_cmd, judge_manual, ctx.state.get("defect_audit") or {})
+        defect_cmd, defect_src = resolve_defect_triage_cmd(
+            args, judge_cmd, judge_manual, ctx.state.get("defect_triage") or {})
     if defect_cmd is not None and shutil.which(str(defect_cmd[0])) is None:
-        print(f"[defect-audit] WARNING: {defect_cmd[0]!r} is not on PATH; skipping the "
-              f"LLM defect audit")
+        print(f"[defect-triage] WARNING: {defect_cmd[0]!r} is not on PATH; skipping the "
+              f"LLM defect triage")
         defect_cmd, defect_src = None, "unavailable"
-    # Record the backend the defect audit actually resolves (diagnostic only):
+    # Record the backend the defect triage actually resolves (diagnostic only):
     # a later `decide` reuses the same one for the fingerprint-matched re-check.
-    ctx.state["defect_audit"] = defect_audit_record(
-        defect_cmd, defect_src, ctx.state.get("defect_audit") or {})
+    ctx.state["defect_triage"] = defect_triage_record(
+        defect_cmd, defect_src, ctx.state.get("defect_triage") or {})
     # Say which backend the audit will use BEFORE the round spends hours on it:
-    # the audit is OFF by default (explicit --defect-audit[-cmd] opts in), and an
+    # the audit is OFF by default (explicit --defect-triage[-cmd] opts in), and an
     # operator who sees an unintended CLI here can stop the run now instead of
     # discovering it at the stage timeout.
-    print(f"[run] LLM defect audit: {_backend_label(defect_cmd)} ({defect_src})"
-          if defect_cmd else f"[run] LLM defect audit: off ({defect_src})")
+    print(f"[run] LLM defect triage: {_backend_label(defect_cmd)} ({defect_src})"
+          if defect_cmd else f"[run] LLM defect triage: off ({defect_src})")
     # C24 (recorded, not changed): producers and judges may be the SAME backend,
     # which makes the panel a self-consistency instrument. The operator kept one
     # Codex backend on 2026-09-21; the least the pipeline owes the reader is to
@@ -8926,8 +8941,8 @@ def _cmd_run_locked(ctx: Ctx, args) -> None:
         #     is still pending, and exits 0, exactly like a plain `run` on a
         #     finished root;
         #   * the selection covers a round that still needs work but could not
-        #     start anything in it (a roundless `--only w2` on a root where no
-        #     pending round has w2): that is an incomplete invocation, so it says
+        #     start anything in it (a roundless `--only wsent1` on a root where no
+        #     pending round has wsent1): that is an incomplete invocation, so it says
         #     so and exits non-zero.
         covered_pending = [r for r in range(1, R + 1)
                            if only.covers_round(r) and ctx.round_rec(r).get("status") != "done"]

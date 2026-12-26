@@ -98,7 +98,7 @@ def test_direct_writers():
             "template-rewrite": pp.apply_template_prompt(ctx, tmp / "out", src, {}),
             "add-venue": pp.add_venue_prompt("demo", tmp / "store", want_download=False),
             "scoped-repair": pp.repair_prompt(
-                ctx, {"id": "r1_w1", "kind": "rewrite", "round": 1}, ["a problem"]),
+                ctx, {"id": "r1_wstruct1", "kind": "rewrite", "round": 1}, ["a problem"]),
         }
         for name, text in prompts.items():
             check(f"{name}: one pre-write gate", text.count(PRE) == 1,

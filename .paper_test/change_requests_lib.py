@@ -5,11 +5,11 @@ Run:  one of the `test_change_requests_*_*.py` parts.
 
 Covers four areas plus two end-to-end runs:
 
-  CR1  every round stages M REWRITTEN candidates first (w1..wM) and N
+  CR1  every round stages M REWRITTEN candidates first (wstruct1..wstructM/wsent1..wsentM) and N
        reviewed-and-then-revised candidates (a2..a{1+N}, ONE shared review pass
        feeding N revise sessions), and EVERY pool member is then reworked ONCE
        by an integration run that sees the WHOLE pool as donors
-       (i1 = a1 <- (w1..wM, a2..), i2 = w1 <- (a1, w2.., a2..), ...).
+       (i1 = a1 <- (wstruct1..wstructM/wsent1..wsentM, a2..), i2 = wstruct1 <- (a1, wsent1.., a2..), ...).
        Asserted: no pairwise "cross-pollination" arms exist anywhere.
   CR2  M (--rewrites) and N (--revises) are command-line parameters that accept
        either one integer or a per-round list; a short list is extended by
@@ -86,27 +86,27 @@ def cleanup():
 def test_plan_and_ids():
     print("== CR1a: the per-round plan, version ids and the dependency graph ==")
     check("CR1a the pool is [base, rewrites..., revisions...]",
-          nb.round_pool_ids(2, 1) == ["a1", "w1", "w2", "a2"],
+          nb.round_pool_ids(2, 1) == ["a1", "wstruct1", "wsent1", "a2"],
           str(nb.round_pool_ids(2, 1)))
     check("CR1a the candidates are every fresh arm except the base",
-          nb.round_candidate_ids(2, 1) == ["w1", "w2", "a2", "i1", "i2", "i3", "i4"],
+          nb.round_candidate_ids(2, 1) == ["wstruct1", "wsent1", "a2", "i1", "i2", "i3", "i4"],
           str(nb.round_candidate_ids(2, 1)))
     check("CR1a there is ONE integrated candidate per pool member",
           nb.round_integrated_ids(2, 1) == ["i1", "i2", "i3", "i4"],
           str(nb.round_integrated_ids(2, 1)))
     check("CR1a the fresh ids are the pool plus the integrated candidates",
-          nb.round_fresh_ids(1, 1) == ["a1", "w1", "a2", "i1", "i2", "i3"],
+          nb.round_fresh_ids(1, 1) == ["a1", "wstruct1", "a2", "i1", "i2", "i3"],
           str(nb.round_fresh_ids(1, 1)))
     check("CR1a the integrated id count is K = 1 + M + N",
           all(len(nb.round_integrated_ids(m, n)) == 1 + m + n
               for m in range(0, 4) for n in range(0, 4)))
     check("CR1a arm_of_vid classifies every arm",
-          [nb.arm_of_vid(v) for v in ("a1", "w3", "a2", "a7", "i5")] ==
+          [nb.arm_of_vid(v) for v in ("a1", "wstruct2", "a2", "a7", "i5")] ==
           ["base", "rewrite", "revise", "revise", "integrate"],
-          str([nb.arm_of_vid(v) for v in ("a1", "w3", "a2", "a7", "i5")]))
+          str([nb.arm_of_vid(v) for v in ("a1", "wstruct2", "a2", "a7", "i5")]))
     # The module docstring's panel arithmetic must match the plan the default
     # configuration builds: a1 deduplicates into the original, so round 1 has
-    # {original, w1, w2, a2, i1..i4} = 8 members and 2*3*(8-1) = 42 directed
+    # {original, wstruct1, wsent1, a2, i1..i4} = 8 members and 2*3*(8-1) = 42 directed
     # scores per version -- not "7 members" / 36 (D14 of the design audit).
     default_field = (["orig"] + [v for v in nb.round_pool_ids(2, 1) if v != "a1"]
                      + nb.round_integrated_ids(2, 1))
@@ -130,21 +130,21 @@ def test_plan_and_ids():
         bad = str(e)
     check("CR1a a legacy b* id is not a round-local version id", bad is not None, str(bad))
     check("CR1a each arm maps to its own run id",
-          (nb.rid_for_fresh(2, "a1"), nb.rid_for_fresh(2, "w2"), nb.rid_for_fresh(2, "a3"),
+          (nb.rid_for_fresh(2, "a1"), nb.rid_for_fresh(2, "wsent1"), nb.rid_for_fresh(2, "a3"),
            nb.rid_for_fresh(2, "i4")) ==
-          ("r2_a1", "r2_w2", "r2_a3_revise", "r2_i4"),
-          str((nb.rid_for_fresh(2, "a1"), nb.rid_for_fresh(2, "w2"),
+          ("r2_a1", "r2_wsent1", "r2_a3_revise", "r2_i4"),
+          str((nb.rid_for_fresh(2, "a1"), nb.rid_for_fresh(2, "wsent1"),
                nb.rid_for_fresh(2, "a3"), nb.rid_for_fresh(2, "i4"))))
     check("CR1a every arm writes its own output package",
-          [nb.output_dir_for_vid(v) for v in ("w1", "a2", "i1")] ==
+          [nb.output_dir_for_vid(v) for v in ("wstruct1", "a2", "i1")] ==
           ["rewritten", "revised", "integrated"],
-          str([nb.output_dir_for_vid(v) for v in ("w1", "a2", "i1")]))
+          str([nb.output_dir_for_vid(v) for v in ("wstruct1", "a2", "i1")]))
     check("CR1a output_dir_for_kind mirrors the arms",
           [nb.output_dir_for_kind(k) for k in ("rewrite", "revise", "integrate")] ==
           ["rewritten", "revised", "integrated"])
     # dependency graph
     check("CR1a a rewrite needs the round's base only",
-          nb.upstream_deps({"kind": "rewrite", "round": 1, "id": "r1_w2"}) == ["r1_a1"])
+          nb.upstream_deps({"kind": "rewrite", "round": 1, "id": "r1_wsent1"}) == ["r1_a1"])
     check("CR1a the review needs the round's base",
           nb.upstream_deps({"kind": "guided_review", "round": 1, "id": "r1_guided_review"}) == ["r1_a1"])
     check("CR1a a revise needs the base AND the frozen review",
@@ -152,16 +152,16 @@ def test_plan_and_ids():
           ["r1_a1", "r1_guided_review"])
     check("CR1a an integration run needs the WHOLE pool",
           nb.upstream_deps({"kind": "integrate", "round": 1, "id": "r1_i2",
-                            "pool_ids": ["a1", "w1", "w2", "a2"]}) ==
-          ["r1_a1", "r1_w1", "r1_w2", "r1_a2_revise"],
+                            "pool_ids": ["a1", "wstruct1", "wsent1", "a2"]}) ==
+          ["r1_a1", "r1_wstruct1", "r1_wsent1", "r1_a2_revise"],
           str(nb.upstream_deps({"kind": "integrate", "round": 1, "id": "r1_i2",
-                                "pool_ids": ["a1", "w1", "w2", "a2"]})))
+                                "pool_ids": ["a1", "wstruct1", "wsent1", "a2"]})))
     check("CR1a a judge needs every arm it scores",
           nb.upstream_deps({"kind": "judge", "round": 1, "id": "r1_judge_x_j1",
-                            "target_id": "i1", "field_ids": ["w1", "r1_a2", "orig"]}) ==
-          ["r1_i1", "r1_w1"], str(nb.upstream_deps(
+                            "target_id": "i1", "field_ids": ["wstruct1", "r1_a2", "orig"]}) ==
+          ["r1_i1", "r1_wstruct1"], str(nb.upstream_deps(
               {"kind": "judge", "round": 1, "id": "r1_judge_x_j1", "target_id": "i1",
-               "field_ids": ["w1", "r1_a2", "orig"]})))
+               "field_ids": ["wstruct1", "r1_a2", "orig"]})))
 
 
 def test_per_round_counts():
@@ -295,7 +295,7 @@ def test_integration_materialization():
     ctx = build_round1_root(tmp)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [2], "revises": [1]}
     pool = nb.round_pool_ids(2, 1)
-    for vid, text in (("w1", "rewrite one\n"), ("w2", "rewrite two\n"), ("a2", "revision\n")):
+    for vid, text in (("wstruct1", "rewrite one\n"), ("wsent1", "rewrite two\n"), ("a2", "revision\n")):
         register_fresh(ctx, vid, text)
     # the integration runs materialize only now, one per pool member
     runs = []
@@ -331,8 +331,8 @@ def test_integration_materialization():
     tmp2 = scratch("paper_cr_integ2_")
     ctx2 = build_round1_root(tmp2)
     ctx2.cfg = {"rounds": 1, "judges": 1, "rewrites": [2], "revises": [1]}
-    register_fresh(ctx2, "w1", "rewrite one\n")
-    register_fresh(ctx2, "w2", "rewrite two\n")
+    register_fresh(ctx2, "wstruct1", "rewrite one\n")
+    register_fresh(ctx2, "wsent1", "rewrite two\n")
     try:
         nb.materialize_integrate(ctx2, 1, 1)
         err = ""
@@ -348,9 +348,9 @@ def test_integration_postcheck():
     tmp = scratch("paper_cr_ipc_")
     ctx = build_round1_root(tmp)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [1], "revises": [1], "audit": "off"}
-    register_fresh(ctx, "w1", "rewrite\n")
+    register_fresh(ctx, "wstruct1", "rewrite\n")
     register_fresh(ctx, "a2", "revision\n")
-    rec = nb.materialize_integrate(ctx, 1, 2)          # i2 = w1 <- (a1, a2)
+    rec = nb.materialize_integrate(ctx, 1, 2)          # i2 = wstruct1 <- (a1, a2)
     sb = ctx.sandbox_of(rec)
     out = sb / "integrated"
     write(out / "manuscript-p.md", "integrated text\n")
@@ -400,7 +400,7 @@ def test_integration_postcheck():
     tmp2 = scratch("paper_cr_ipc2_")
     ctx2 = build_round1_root(tmp2)
     ctx2.cfg = {"rounds": 1, "judges": 1, "rewrites": [1], "revises": [1]}
-    register_fresh(ctx2, "w1", "rewrite\n")
+    register_fresh(ctx2, "wstruct1", "rewrite\n")
     register_fresh(ctx2, "a2", "revision\n")
     rec2 = nb.materialize_integrate(ctx2, 1, 2)
     sb2 = ctx2.sandbox_of(rec2)
@@ -430,8 +430,8 @@ def test_rewrite_and_revise_arms():
     r1 = nb.materialize_rewrite(ctx, 1, 1)
     r2 = nb.materialize_rewrite(ctx, 1, 2)
     check("CR1c two rewrite runs are staged independently from the same base",
-          r1["id"] == "r1_w1" and r2["id"] == "r1_w2" and r1["produces"] == "w1"
-          and r2["produces"] == "w2",
+          r1["id"] == "r1_wstruct1" and r2["id"] == "r1_wsent1" and r1["produces"] == "wstruct1"
+          and r2["produces"] == "wsent1",
           f"{r1['id']}/{r2['id']}")
     check("CR1c both rewrites write rewritten/ and read the base",
           all((ctx.sandbox_of(r) / "rewritten").is_dir()
@@ -472,7 +472,7 @@ def test_rewrite_and_revise_arms():
     ctx2.cfg = {"rounds": 1, "judges": 1, "rewrites": [1], "revises": [0]}
     check("CR1c M/N may be zero as long as M+N >= 1",
           nb.round_counts(ctx2, 1) == (1, 0)
-          and nb.round_pool_ids(*nb.round_counts(ctx2, 1)) == ["a1", "w1"],
+          and nb.round_pool_ids(*nb.round_counts(ctx2, 1)) == ["a1", "wstruct1"],
           str(nb.round_counts(ctx2, 1)))
 
 
@@ -486,13 +486,13 @@ def test_field_and_selection():
     tmp = scratch("paper_cr_sel_")
     ctx = build_round1_root(tmp, judges=1)
     ctx.cfg = {"rounds": 1, "judges": 1, "rewrites": [1], "revises": [1]}
-    for vid, text in (("w1", "rewritten text\n"), ("a2", "revised text\n"),
+    for vid, text in (("wstruct1", "rewritten text\n"), ("a2", "revised text\n"),
                       ("i1", "i1 text\n"), ("i2", "i2 text\n"), ("i3", "i3 text\n")):
         register_fresh(ctx, vid, text)
     field, dropped = nb.build_field(ctx, 1)
     ids = [e["id"] for e in field]
     check("CR1d the field holds the base(deduped), every arm and every integration",
-          ids == ["orig", "w1", "a2", "i1", "i2", "i3"], str(ids))
+          ids == ["orig", "wstruct1", "a2", "i1", "i2", "i3"], str(ids))
     check("CR1d the base still deduplicates into the original",
           [d["id"] for d in dropped] == ["a1"], str(dropped))
     others = {v: [w for w in ids if w != v] for v in ids}
@@ -520,7 +520,7 @@ def test_field_and_selection():
           str({k: agg["stats"]["i1"][k] for k in ("n", "expected_n", "complete")}))
     sel = nb.select_champion(ctx, 1, agg)
     check("CR1d every arm is eligible (none is excluded from selection)",
-          {"w1", "a2", "i1", "i2", "i3"} <= set(sel["eligible"]), str(sel["eligible"]))
+          {"wstruct1", "a2", "i1", "i2", "i3"} <= set(sel["eligible"]), str(sel["eligible"]))
     check("CR1d an INTEGRATED candidate wins when the panel ranks it first",
           sel["champion"] == "i1", f"champion={sel['champion']} "
           f"ranking={[(r['id'], r['median']) for r in sel['ranking']]}")
@@ -577,9 +577,9 @@ def test_docx_cli():
     sb = Path("/tmp/paper_cr_sb")
     prompts = {
         "review": nb.review_prompt(sb, "r1_guided_review", 1),
-        "rewrite": nb.rewrite_prompt(sb, "r1_w1", 1),
+        "rewrite": nb.rewrite_prompt(sb, "r1_wstruct1", 1),
         "revise": nb.revise_prompt(sb, "r1_a2_revise", 1),
-        "integrate": nb.integrate_prompt(sb, "r1_i2", 1, "w1", ["a1", "a2"]),
+        "integrate": nb.integrate_prompt(sb, "r1_i2", 1, "wstruct1", ["a1", "a2"]),
         "judge": nb.judge_prompt(sb, "r1_judge_t1_j1", 1, "t1", 1, 3, ["v1"]),
     }
     for name, text in prompts.items():
@@ -747,9 +747,9 @@ def test_end_to_end_default_plan():
           f"{(state.get('run_policy') or {}).get('jobs')}")
     runs = state["runs"]
     check("CR1e e2e round 1 staged M=2 rewrites and rounds 2-3 staged none",
-          runs["r1_w1"]["status"] == "done" and runs["r1_w2"]["status"] == "done"
-          and not any(re.match(r"r[23]_w\d+$", k) for k in runs),
-          str(sorted(k for k in runs if re.search(r"_w\d+$", k))))
+          runs["r1_wstruct1"]["status"] == "done" and runs["r1_wsent1"]["status"] == "done"
+          and not any(re.match(r"r[23]_(?:wstruct|wsent)\d+$", k) for k in runs),
+          str(sorted(k for k in runs if re.search(r"_(?:wstruct|wsent)\d+$", k))))
     check("CR1e e2e ONE review pass per round feeds the revise sessions",
           # `_review` also matches `_cold_start_review`; count the GUIDED runs
           sum(1 for k in runs if k.endswith("_guided_review")) == 3
@@ -780,14 +780,14 @@ def test_end_to_end_default_plan():
           f"{r1.get('plan', {}).get('small_rewrites')} / "
           f"{r1.get('plan', {}).get('large_rewrites')}")
     check("CR1e e2e round 1's field is the default plan's pool + integrations",
-          sorted(r1["field"]) == ["a2", "i1", "i2", "i3", "i4", "orig", "w1", "w2"],
+          sorted(r1["field"]) == ["a2", "i1", "i2", "i3", "i4", "orig", "wsent1", "wstruct1"],
           str(r1["field"]))
     check("CR1e e2e every pool member got its own integration run",
           all(runs[f"r1_i{k}"]["self_id"] == src
-              for k, src in enumerate(["a1", "w1", "w2", "a2"], 1))
+              for k, src in enumerate(["a1", "wstruct1", "wsent1", "a2"], 1))
           and sorted(runs[f"r1_i{k}"]["other_ids"] for k in (1, 2, 3, 4))
-          == sorted([["w1", "w2", "a2"], ["a1", "w2", "a2"],
-                     ["a1", "w1", "a2"], ["a1", "w1", "w2"]]),
+          == sorted([["wstruct1", "wsent1", "a2"], ["a1", "wsent1", "a2"],
+                     ["a1", "wstruct1", "a2"], ["a1", "wstruct1", "wsent1"]]),
           str({k: (runs[k].get("self_id"), runs[k].get("other_ids"))
                for k in ("r1_i1", "r1_i2", "r1_i3", "r1_i4")}))
     check("CR1e e2e no pairwise 'b*' arm was staged",
@@ -798,7 +798,7 @@ def test_end_to_end_default_plan():
     # candidate, which is what this check pins -- the exact arm is not a policy.
     champ_arm = f"r1_{r1['champion']}"
     check("CR1e e2e a rewritten candidate won round 1 (stub judge rule)",
-          r1["champion"] in ("w1", "w2"),
+          r1["champion"] in ("wstruct1", "wsent1"),
           f"champion={r1['champion']} field={r1['field']}")
     check("CR1e e2e the winner is pinned and republished",
           (root / "pinned" / champ_arm / "documents/manuscript-c.md").is_file()
@@ -832,7 +832,7 @@ def test_end_to_end_default_plan():
     check("CR1e e2e the decision report describes the pool and the integration stage",
           "M=" in report and "INTEGRATION" in report.upper() and "i1" in report)
     check("CR1e e2e the run log names the integration donor sets",
-          "i1 = a1 <- (w1, w2, a2)" in out and "Sessions start as soon as their inputs exist" in out,
+          "i1 = a1 <- (wstruct1, wsent1, a2)" in out and "Sessions start as soon as their inputs exist" in out,
           out[-200:])
 
 
@@ -857,7 +857,7 @@ def test_end_to_end_custom_plan():
     runs = state["runs"]
     r1 = state["rounds"]["1"]
     check("CR2 e2e M=1 produced exactly one rewrite and N=2 two revisions",
-          runs["r1_w1"]["status"] == "done" and "r1_w2" not in runs
+          runs["r1_wstruct1"]["status"] == "done" and "r1_wsent1" not in runs
           and runs["r1_a2_revise"]["status"] == "done"
           and runs["r1_a3_revise"]["status"] == "done",
           str(sorted(k for k in runs if re.search(r"_[wa]\d+", k))))
@@ -866,13 +866,13 @@ def test_end_to_end_custom_plan():
           == nb.hash_manifest(root / "runs/r1_a3_revise/guided_review")
           == nb.hash_manifest(root / "runs/r1_guided_review/guided_review"))
     check("CR2 e2e the field is the custom pool's arms plus K=4 integrations",
-          sorted(r1["field"]) == ["a2", "a3", "i1", "i2", "i3", "i4", "orig", "w1"],
+          sorted(r1["field"]) == ["a2", "a3", "i1", "i2", "i3", "i4", "orig", "wstruct1"],
           str(r1["field"]))
     check("CR2 e2e the integration runs cover the custom pool",
           sorted([runs[f"r1_i{k}"]["self_id"] for k in range(1, 5)]) ==
-          ["a1", "w1", "a2", "a3"]
+          ["a1", "wstruct1", "a2", "a3"]
           or sorted([runs[f"r1_i{k}"]["self_id"] for k in range(1, 5)]) ==
-          ["a1", "a2", "a3", "w1"],
+          ["a1", "a2", "a3", "wstruct1"],
           str([runs[f"r1_i{k}"]["self_id"] for k in range(1, 5)]))
     check("CR2 e2e the plan is recorded on the round",
           r1.get("plan", {}).get("rewrites") == 1 and r1.get("plan", {}).get("revises") == 2,

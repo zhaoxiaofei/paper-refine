@@ -12,10 +12,12 @@ The rules in this guide and its linked policies govern `paper_refine_pipeline.py
 with its default command-line options and parameter values. An operator who
 explicitly selects a supported non-default value deliberately overrides the
 corresponding default behavior for that run. For example, `--retries 10`
-allows up to eleven attempts per stage per invocation, including the initial
-attempt. The default of `--retries 2` in
-[Rule 13](docs/agent-policy/runtime-and-profiles.md#rule-13) allows up to three
-for a content failure; a harness/LLM-transport failure defaults to six retries
+allows up to eleven attempts for each retryable failure kind (content and
+harness) per stage per invocation. Those two kinds have separate budgets, so a
+mixed sequence can spend both and exceed eleven total attempts. The default of
+`--retries 2` in
+[Rule 13](docs/agent-policy/runtime-and-profiles.md#rule-13) allows up to three for a content
+failure; a harness/LLM-transport failure defaults to six retries
 (seven attempts) under the same prompt and backoff.
 
 These rules also govern the code and tests that implement the defaults. All rules
@@ -85,9 +87,12 @@ preserves the order of the binding rules.
   files/directories); `setup` generates it into `non-revised/`, it travels into
   every run, and every published submission folder carries it.
 - Keep judges blind to provenance and other sessions' findings. Derive the
-  champion from the recorded decision inputs and pin and publish the exact
-  eligible bytes. Apply the explicit provisional rules when an operator requests
-  auto-promotion.
+  champion from the recorded decision inputs and pin the exact eligible bytes.
+  Publication verifies those pre-increment bytes against the pin; the only
+  permitted post-pin change to the judged payload is the documented
+  generation-counter rename and reference repointing, and the pre-increment
+  digest remains the judged identity.
+  Apply the explicit provisional rules when an operator requests auto-promotion.
 - Keep each review within its defined object and record coverage gaps with the
   prerequisites for inspecting them. In a full-scope review that has at least one
   revision arm and is not replaced by a journal mode, the two review roles are
@@ -108,16 +113,18 @@ preserves the order of the binding rules.
   revision audits and the champion audit) treats a free-form-class X-* finding
   as a first-class finding and reconciles it by id, never by the recorded check
   range.
-  Keep submitted paths resolvable within the journal submission. Report
-  publication and certification independently, with gaps, skipped checks, and
-  blockers visible.
+  Keep submitted-manuscript references resolvable within the journal submission;
+  the generated directory manifest's present/absent rows are bookkeeping, not
+  submitted-manuscript references. Report publication and certification
+  independently, with gaps, skipped checks, and blockers visible.
 - Freeze every maintained runtime asset a root executes or reads during
   `setup`. An explicit `sync-code` replaces the installed bundle. Preserve the same obligations and conflict resolution in the
   `high` and `medium` execution profiles. Give each stage its own sandbox and
   postcheck. Record dependencies and follow the retry contract, including
   the exception for blinded judges.
 - Treat `<root>/_cache/evidence/` as a disposable evidence-pack cache keyed by
-  corpus, effective config, VERSION and the implementation digest. A code change or
+  corpus, layout, effective config and derived policy, official-template state,
+  cache-marker version, VERSION and the implementation digest. A code change or
   `sync-code` must never reuse an entry computed by the old code; `prune` may delete
   the cache, and `--keep-latest` does not make it permanent.
 - Give application diagnostics stable codes, severities, and bounded recovery.
@@ -163,9 +170,9 @@ conda run -n paper-refine-test python .paper_test/run_all.py --engine python -j 
 
 ## Precedence
 
-Last rule. **On a contradiction, the earlier text wins.** Read the detailed
+Last rule. **Within the detailed policies, on a contradiction, the earlier text wins.** Read the detailed
 policy in the table's order, then in document order within each file. If two
-rules or sentences contradict each other, the sentence that appears first
+rules or sentences of the detailed policies contradict each other, the sentence that appears first
 prevails, and the later sentence is read as narrowed to what the earlier one
 allows. Use the scope and explicit exceptions attached to each rule. The detailed policies
 govern the summaries in this guide. The README and implementation map are references. A

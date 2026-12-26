@@ -1725,7 +1725,7 @@ def corpus_tree_manifest(dirp: Path) -> dict:
     """Manifest of a VERSION CORPUS: the read-only auxiliaries are left out.
 
     A difference-tracking auxiliary -- "<name>.tracking-<baseline>.<ext>"
-    (baseline = original | a1 | w<k> | a<k> | winner<r>), its
+    (baseline = original | a1 | wstruct<k> | wsent<k> | a<k> | winner<r>), its
     "<name>.logging-<baseline>.<ext>" fallback -- is a derived copy, not
     submission content (see AUX_FILES_RULE). Every version corpus --
     the pristine reference, the round bases, the judge targets, the pins and the

@@ -368,7 +368,7 @@ def compile_latex_pdf(pkg: Path, rel: str, out_pdf: Path,
     try:
         shutil.copytree(pkg, work, dirs_exist_ok=True,
                         # Name-based, not glob-based: the tracking token space is
-                        # open (a1/w2/winner1/...), so _is_aux_doc() decides.
+                        # open (a1/wsent1/winner1/...), so _is_aux_doc() decides.
                         ignore=lambda _d, names: [
                             n for n in names
                             if n == "work" or n.startswith("~$")

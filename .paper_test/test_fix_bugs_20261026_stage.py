@@ -108,18 +108,18 @@ def test_f003_judge_selection():
     old = pp.round_judges
     pp.round_judges = lambda ctx, r: 4
     try:
-        rec = {"judges_enabled": ["w1_j1"]}
+        rec = {"judges_enabled": ["wstruct1_j1"]}
         pp._apply_judge_selection(rec, None, True, 1, SimpleNamespace())
         check("plain run pops judges_enabled", "judges_enabled" not in rec, repr(rec))
 
         class Only:
             def judge_spec_for(self, r):
-                return ["w2_j1"]
+                return ["wsent1_j1"]
 
         rec = {}
         pp._apply_judge_selection(rec, Only(), False, 1, SimpleNamespace())
         check("--only judge session records the selection",
-              rec.get("judges_enabled") == ["w2_j1"], repr(rec))
+              rec.get("judges_enabled") == ["wsent1_j1"], repr(rec))
     finally:
         pp.round_judges = old
 
@@ -182,7 +182,7 @@ def test_f013_page_plural():
 def test_f015_invalidate_judges():
     print("\n== F-015: invalidate_from_round resets judges_enabled ==")
     d = scratch("f015_")
-    rec = {"status": "done", "judges_enabled": ["w1_j1"], "winner_dir": "winner1",
+    rec = {"status": "done", "judges_enabled": ["wstruct1_j1"], "winner_dir": "winner1",
            "completed": True}
 
     class Ctx:

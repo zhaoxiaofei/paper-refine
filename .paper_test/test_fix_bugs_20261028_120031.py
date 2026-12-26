@@ -281,8 +281,8 @@ def test_f26_f29_f31() -> None:
             "introduced": [{"check": "M1", "tier": "consistency",
                             "severity": "minor",
                             "evidence": "line 1: abc def ghi"}], "checks": {}}
-    obs = [("j1", "a1", "w1", comp), ("j1", "a1", "w2", comp)]
-    census = pp.build_issue_census(obs, ["a1", "w1", "w2"], sessions_expected=2)
+    obs = [("j1", "a1", "wstruct1", comp), ("j1", "a1", "wsent1", comp)]
+    census = pp.build_issue_census(obs, ["a1", "wstruct1", "wsent1"], sessions_expected=2)
     check("F29 own_opps counts opponent comparisons, own_sessions counts sessions",
           census["a1"]["own_opps"] == 2 and census["a1"]["own_sessions"] == 1,
           str({k: census["a1"][k] for k in ("own_opps", "own_sessions")}))
@@ -424,7 +424,7 @@ def test_f41_f44() -> None:
     check("F43 a body sentence opening 'Figure C.' is not a caption",
           not pf.FIGURE_CAPTION_RE.match("Figure C. We next tested the assay in mice."))
     def op(j, e):
-        return {"judge_run": j, "target": "a1", "opponent": "w1", "score": 1,
+        return {"judge_run": j, "target": "a1", "opponent": "wstruct1", "score": 1,
                 "reason": "n samples",
                 "resolved": [{"check": "M4", "tier": "correctness",
                               "severity": "minor", "evidence": e}],

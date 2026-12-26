@@ -141,7 +141,7 @@ def test_rewrite_prompt_has_no_repair_rule() -> None:
     old = pp.prefer_repair_active()
     try:
         pp.set_prefer_repair_active(True)
-        rw = pp.rewrite_prompt(d, "r1_w1", 1)
+        rw = pp.rewrite_prompt(d, "r1_wstruct1", 1)
         rv = pp.revise_prompt(d, "r1_a2", 1)
         check("F071 the rewrite prompt omits REPAIR A DETERMINABLE DEFECT",
               "REPAIR A DETERMINABLE DEFECT" not in rw)

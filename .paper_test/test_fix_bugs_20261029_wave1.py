@@ -899,7 +899,7 @@ def test_f60() -> None:
         _write(sb / "response" / "RESPONSE_TO_REVIEWERS.md",
                '## C1 - x\n**Comment:** "The treated group improved markedly in this study."'
                '\n**Response:** ok\n')
-        _ok2, errs2, _w2, _x2 = pp.postcheck_response(Ctx(), rec)
+        _ok2, errs2, _wsent1, _x2 = pp.postcheck_response(Ctx(), rec)
         check("F60 the verbatim quote passes this check",
               not any("verbatim" in e or "Comment" in e for e in errs2), str(errs2)[:300])
     finally:

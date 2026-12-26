@@ -158,13 +158,13 @@ def test_f84_recorded_plan_readers_fail_closed() -> None:
                        round_record={"plan": {"champion_select": "revise",
                                               "review_scope": "formatting-writing",
                                               "judges": 3,
-                                              "judges_enabled": "r1_w2_j1"}})
+                                              "judges_enabled": "r1_wsent1_j1"}})
     check("F84 round_review_scope reads the recorded scope",
           pp.round_review_scope(recorded, 1) == "formatting-writing")
     check("F84 round_champion_select reads the recorded mode",
           pp.round_champion_select(recorded, 1) == "revise")
     check("F84 judges_enabled_spec reads the recorded selector",
-          pp.judges_enabled_spec(recorded, 1) == "r1_w2_j1")
+          pp.judges_enabled_spec(recorded, 1) == "r1_wsent1_j1")
     # NO plan at all (not an error) still falls back to the config.
     plain = FakeCtx({"rounds": 1, "review_scope": ["formatting-writing"],
                      "champion_select": "judge"}, round_record={})
@@ -385,8 +385,8 @@ def test_f95_f96_literal_operator_values() -> None:
     check("F96 the cold-start prompt names the real sandbox",
           str(sb.resolve()) in text and "root2" not in text, str(sb.resolve()))
     for name, build in (
-        ("judge", lambda s: pp.judge_prompt(s, "r1_judge_w2_j1", 1, "w2", 1, 2,
-                                            ["w1", "a2"])),
+        ("judge", lambda s: pp.judge_prompt(s, "r1_judge_wsent1_j1", 1, "wsent1", 1, 2,
+                                            ["wstruct1", "a2"])),
         ("revision_audit", lambda s: pp.revision_audit_prompt(s, "r1_audit", 1)),
         ("revision_repair", lambda s: pp.revision_repair_prompt(s, "r1_repair", 1, 2)),
     ):
@@ -431,7 +431,7 @@ def test_f97_venue_values_stay_literal() -> None:
 def test_f98_judge_shared_block() -> None:
     print("\n== F98: the judge prompt carries no `base/` production instruction ==")
     sb = scratch("fbw2_f98_")
-    text = pp.judge_prompt(sb, "r1_judge_w2_j1", 1, "w2", 1, 2, ["w1", "a2"])
+    text = pp.judge_prompt(sb, "r1_judge_wsent1_j1", 1, "wsent1", 1, 2, ["wstruct1", "a2"])
     check("F98 the judge prompt never says edits are made in base/",
           "all edits are made" not in text and "`base/`" not in text)
     check("F98 the judge prompt does not name a CURRENT manuscript in base/",

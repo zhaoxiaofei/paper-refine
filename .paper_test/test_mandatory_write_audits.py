@@ -309,7 +309,7 @@ class WriteAuditTests(unittest.TestCase):
         out = self.sb / "rewritten"
         out.mkdir()
         (out / "letter.md").write_text("n = 10\n")
-        self.rec.update(kind="rewrite", id="w1")
+        self.rec.update(kind="rewrite", id="wstruct1")
         blocked = [{"id": "B-01", "file": "letter.md",
                     "issue": "author must decide the scientific wording",
                     "action": "author decides", "prerequisite": "author"}]
@@ -411,7 +411,7 @@ class WriteAuditTests(unittest.TestCase):
         out = self.sb / "rewritten"
         out.mkdir()
         (out / "letter.md").write_text("n = 10\n")
-        self.rec.update(kind="rewrite", id="w1")
+        self.rec.update(kind="rewrite", id="wstruct1")
         prompts = []
 
         def fake(sb, rec, cmd, timeout, *args):
@@ -649,7 +649,7 @@ class ScopedWorkflowTests(unittest.TestCase):
                 json.dumps([sys.executable, str(WS / ".paper_test" / "stub_agent.py")]),
                 "--judge-agent-cmd", '["nonexistent-judge"]',
                 "--conflict-agent-cmd", '["nonexistent-conflict-auditor"]',
-                "--defect-audit-cmd", '["nonexistent-panel-auditor"]'],
+                "--defect-triage-cmd", '["nonexistent-panel-auditor"]'],
                 capture_output=True, text=True, timeout=90)
             self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
             state = json.loads((ctx.root / "state.json").read_text())

@@ -8900,7 +8900,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
                   f"; pairwise defects -> {_pwp['markdown'].relative_to(ctx.root)}")
         except OSError as e:
             print(f"[decide] round {r} WARNING: could not write its issue census: {e}")
-        # The LLM defect audit (diagnostic; the same flags as `run`).  The stored
+        # The LLM defect triage (diagnostic; the same flags as `run`).  The stored
         # verdicts are reused when the defect rows are unchanged, so a
         # `run` + `decide` pair pays for the audit once.
         try:
@@ -8916,44 +8916,44 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             # prompt; pass None so resolution reports it unavailable.
             _jcmd = ([str(x) for x in _jargv]
                      if isinstance(_jargv, list) and _jargv else None)
-            _dcmd, _dsrc = resolve_defect_audit_cmd(
+            _dcmd, _dsrc = resolve_defect_triage_cmd(
                 args, _jcmd, bool(_prov.get("judge_manual")),
-                ctx.state.get("defect_audit") or {})
+                ctx.state.get("defect_triage") or {})
             # An explicit choice made on `decide` must be remembered like one
             # made on `run`; otherwise the next decide re-derives a different
             # backend (or skips the audit) despite the documented contract.
-            record_defect_audit_choice(ctx, _dcmd, _dsrc)
-            _da = write_round_defect_audit(
+            record_defect_triage_choice(ctx, _dcmd, _dsrc)
+            _da = write_round_defect_triage(
                 ctx, r, agg=agg, agent_cmd=_dcmd,
                 timeout=getattr(args, "timeout", None), source=_dsrc)
             if _da.get("used") and _da.get("ok"):
                 _dst = " (reused)" if _da.get("reused") else ""
-                print(f"[decide] round {r} LLM defect audit{_dst}: "
+                print(f"[decide] round {r} LLM defect triage{_dst}: "
                       f"{_da.get('tp', 0)} TP / {_da.get('fp', 0)} FP of "
                       f"{_da.get('rows', 0)} defect row(s) -> "
-                      f"reports/round{r}_auditedTP_defects.csv "
-                      f"(+ audited census/matrix/cumulative/raw scores)")
+                      f"reports/round{r}_triageTP_defects.csv "
+                      f"(+ triaged census/matrix/cumulative/raw scores)")
             elif _da.get("used"):
-                print(f"[decide] round {r} WARNING: the LLM defect audit produced no "
-                      f"verdict ({_da.get('reason')}); no audited files were written")
+                print(f"[decide] round {r} WARNING: the LLM defect triage produced no "
+                      f"verdict ({_da.get('reason')}); no triaged files were written")
                 # A default-ON diagnostic that could not run is a SKIPPED CHECK,
                 # not a console line: the report/decision must say the panel's
                 # defect rows were never independently verified. It is not a
                 # certification gate (the ranking never reads the audit).
-                problems.append(defect_audit_failure_note(r, _da))
+                problems.append(defect_triage_failure_note(r, _da))
             elif _da.get("skipped"):
                 # An unavailable backend is a SKIPPED check, not an explicit
                 # opt-out: record it in the decision like a failed audit.
-                print(f"[decide] round {r} WARNING: the LLM defect audit is "
+                print(f"[decide] round {r} WARNING: the LLM defect triage is "
                       f"unavailable ({_da.get('reason')})")
-                problems.append(defect_audit_failure_note(r, _da))
+                problems.append(defect_triage_failure_note(r, _da))
             else:
-                print(f"[decide] round {r} note: the LLM defect audit is off "
+                print(f"[decide] round {r} note: the LLM defect triage is off "
                       f"({_da.get('reason')})")
         except Exception as e:                                       # noqa: BLE001
-            print(f"[decide] round {r} WARNING: the LLM defect audit failed: {e}")
+            print(f"[decide] round {r} WARNING: the LLM defect triage failed: {e}")
             problems.append(
-                f"round {r}: the LLM defect audit failed ({type(e).__name__}: {e}); "
+                f"round {r}: the LLM defect triage failed ({type(e).__name__}: {e}); "
                 f"the defect rows were NOT independently verified (TP/FP)")
         # Cross-judge conflicts: flag every contradiction between the round's
         # independent judge sessions as a REQUIRED MANUAL CHECK.  The mechanical

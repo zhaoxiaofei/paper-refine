@@ -246,7 +246,7 @@ def test_pairwise_head_dump() -> None:
     write(path, preamble
           + "==> run/round1_raw_scores.csv <==\n"
           + "member_id,opponent_id,score,credited,direction\n"
-          + "w1,orig,3,3,own\n")
+          + "wstruct1,orig,3,3,own\n")
     check("F080 a marker past the first 8000 bytes is still detected",
           pw.is_head_dump(path) is True, f"size {path.stat().st_size}")
     blocks = list(pw.iter_head_dump(path))

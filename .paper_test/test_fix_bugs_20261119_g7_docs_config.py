@@ -95,8 +95,8 @@ def test_readme_mismatches():
           "its `score_model` defines" in readme and "score_model_doc` defines" not in readme)
     check("F153 README heading covers FMT-PDF1-7",
           "FMT-PDF1–7" in readme and "FMT-PDF1–4)" not in readme)
-    check("F154 README judge example says two of w2's judges",
-          "two of w2's judges" in readme and "three judges" not in readme)
+    check("F154 README judge example says two of wsent1's judges",
+          "two of wsent1's judges" in readme and "three judges" not in readme)
     check("F155 README records the external-dependency absolute-path exception",
           "except a dependency installed outside the checkout" in readme
           and "Zotero bridge" in readme)

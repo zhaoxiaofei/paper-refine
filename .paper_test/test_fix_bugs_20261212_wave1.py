@@ -133,7 +133,7 @@ def test_add_venue_help_default() -> None:
 # ------------------------------------------------------------------ F04
 def test_retry_refuses_a_changed_guideline() -> None:
     print("\n== F04: retry refuses a changed guideline and never refreshes it ==")
-    rid = "r1_w1"
+    rid = "r1_wstruct1"
     root = state_root("fb_f04_", {rid: {"id": rid, "kind": "rewrite", "round": 1,
                                         "status": "done", "sandbox": f"runs/{rid}"}})
     (root / "runs" / rid).mkdir()
@@ -419,17 +419,17 @@ def test_selfcheck_digest_fallback() -> None:
     print("\n== F18: a null inputs_manifest still uses the content-keyed fallback ==")
     import hashlib
     root = scratch("fb_f18_")
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     (sb / "base").mkdir(parents=True)
     f = sb / "base" / "manuscript.md"
     f.write_text("inherited bytes\n", encoding="utf-8")
     (root / "state.json").write_text(json.dumps({
         "version": pp.STATE_VERSION,
-        "runs": {"r1_w1": {"id": "r1_w1", "kind": "rewrite", "round": 1,
-                           "status": "done", "sandbox": "runs/r1_w1",
+        "runs": {"r1_wstruct1": {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
+                           "status": "done", "sandbox": "runs/r1_wstruct1",
                            "inputs_manifest": None}},
         "rounds": {}, "pinned": [], "log": []}), encoding="utf-8")
-    digests, keys = pp._sandbox_input_digests(sb, "r1_w1")
+    digests, keys = pp._sandbox_input_digests(sb, "r1_wstruct1")
     check("F18 the sandbox input file is exempted by digest",
           hashlib.sha256(f.read_bytes()).hexdigest() in digests and "manuscript.md" in keys,
           (len(digests), keys))
@@ -500,7 +500,7 @@ def test_seed_pin_without_count() -> None:
 def test_repair_after_sources_keep_code() -> None:
     print("\n== F30: the repair AFTER scan keeps the run's code/ source ==")
     root = scratch("fb_f30_")
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     (sb / "code").mkdir(parents=True)
     (sb / "code" / "analysis.py").write_text("print(1)\n", encoding="utf-8")
     pkg = sb / "revised"
@@ -513,7 +513,7 @@ def test_repair_after_sources_keep_code() -> None:
 
     FakeCtx.root = root
     srcs = pp.stage_after_sources(
-        {"id": "r1_w1", "kind": "revise", "chain_stage": "revision_repair"},
+        {"id": "r1_wstruct1", "kind": "revise", "chain_stage": "revision_repair"},
         None, ctx=FakeCtx(), pkg_dir=pkg)
     check("F30 code/ is scanned with the code/ prefix",
           isinstance(srcs, list) and any(str(s[0]) == str(sb / "code") and s[1] == "code/"

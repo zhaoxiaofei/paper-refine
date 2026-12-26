@@ -70,7 +70,7 @@ def test_repair_introduced_overcap_withholds_candidate():
     (sb / "source").mkdir()
     (sb / "source" / "ev.txt").write_text("n = 20")
     (out / "letter.md").write_text("n = 10\n")
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1,
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
            "write_retry_policy": {"retries": 0, "retry_backoff": 0,
                                   "retry_backoff_max": 0}}
     calls = []
@@ -158,7 +158,7 @@ def test_misc_small_fixes():
     md = pp.judge_conflicts_markdown({
         "round": 1, "counts": {"total": 0, "blocker": 0, "major": 0, "minor": 0},
         "conflicts": [{"id": "C-1", "kind": "score", "severity": "major",
-                       "member": "a2", "opponent": "w1", "summary": "x",
+                       "member": "a2", "opponent": "wstruct1", "summary": "x",
                        "manual_check": "y"}]})
     check("F45 renderer recounts a stale zero total",
           "1 conflict(s)" in md and "0 conflict(s)" not in md, md[:300])
@@ -250,15 +250,15 @@ def _build_judge_root(tmp: Path):
     rec["status"] = "done"
     rec["corpus_digest"] = pp.recompute_corpus_digest(ctx, 1, "a1")
     rec["content_fingerprint"] = pp.corpus_content_fingerprint(ctx, 1, "a1")
-    rid = pp.rid_for_fresh(1, "w1")
+    rid = pp.rid_for_fresh(1, "wstruct1")
     out = root / "runs" / rid / "rewritten"
     out.mkdir(parents=True)
     (out / "manuscript-b.md").write_text("# Title\n\nAlt body.\n")
-    r2 = ctx.register(rid, "rewrite", 1, f"runs/{rid}", produces="w1",
+    r2 = ctx.register(rid, "rewrite", 1, f"runs/{rid}", produces="wstruct1",
                       source_id="a1")
     r2["status"] = "done"
-    r2["corpus_digest"] = pp.recompute_corpus_digest(ctx, 1, "w1")
-    r2["content_fingerprint"] = pp.corpus_content_fingerprint(ctx, 1, "w1")
+    r2["corpus_digest"] = pp.recompute_corpus_digest(ctx, 1, "wstruct1")
+    r2["content_fingerprint"] = pp.corpus_content_fingerprint(ctx, 1, "wstruct1")
     ctx.save_state()
     return ctx
 
@@ -476,14 +476,14 @@ def test_verify_only_residual_does_not_repair():
     print("\n== R01: verify_only residual finalizes withheld result without repair ==")
     for repair in (True, False):
         root = scratch(f"rf_r01_{repair}_")
-        sb = root / "runs" / "r1_w1"
+        sb = root / "runs" / "r1_wstruct1"
         out = sb / "rewritten"
         out.mkdir(parents=True)
         (sb / "PROMPT.md").write_text("mandate")
         (sb / "source").mkdir()
         (sb / "source" / "ev.txt").write_text("n = 20")
         (out / "letter.md").write_text("n = 10\n")
-        rec = {"id": "r1_w1", "kind": "rewrite", "round": 1,
+        rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1,
                "write_retry_policy": {"retries": 0, "retry_backoff": 0,
                                       "retry_backoff_max": 0}}
         calls = []
@@ -626,9 +626,9 @@ def test_template_rewrite_ctx_runs_regression_gate():
                           capture_output=True, text=True, timeout=120)
     check("R04 fixture setup succeeds", proc.returncode == 0,
           (proc.stdout + proc.stderr)[-300:])
-    (root / "runs" / "r1_w1").mkdir(parents=True, exist_ok=True)
+    (root / "runs" / "r1_wstruct1").mkdir(parents=True, exist_ok=True)
     tr_ctx = pp.write_quality_ctx(root / "template_rewrite")
-    run_ctx = pp.write_quality_ctx(root / "runs" / "r1_w1")
+    run_ctx = pp.write_quality_ctx(root / "runs" / "r1_wstruct1")
     check("R04 both template_rewrite and runs sandboxes resolve a Ctx",
           tr_ctx is not None and run_ctx is not None,
           f"template={tr_ctx!r} runs={type(run_ctx).__name__}")

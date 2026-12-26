@@ -5,8 +5,8 @@ Pins the two verified findings re-validated in 03_fix_bugs:
   F01  a sentence split that moves numeric values into the sibling sentence
        must not report those values as lost (a true deletion still does).
   F12  a multi-donor `donor` cell in DIFF_LEDGER.md names each donor; whole-cell
-       membership falsely reported comma-separated donors absent (while `w1`
-       must still not match `w10`).
+       membership falsely reported comma-separated donors absent (while `wstruct1`
+       must still not match `wsent5`).
 
 Run:  python3 .paper_test/test_fix_bugs_20261216_verified_findings.py
 """
@@ -93,11 +93,11 @@ def test_f12_multi_donor_cells() -> None:
     (out / "DIFF_LEDGER.md").write_text(
         "| donor | artifact | size | verdict | finding effect | revalidated |\n"
         "|---|---|---|---|---|---|\n"
-        "| a1, w2 | work/diffs/a.md | small | keep-self | preserves F-001 | confirmed |\n"
-        "| w3 (rejected claim) | work/diffs/b.md | small | keep-self | none | rejected |\n"
+        "| a1, wsent1 | work/diffs/a.md | small | keep-self | preserves F-001 | confirmed |\n"
+        "| wstruct2 (rejected claim) | work/diffs/b.md | small | keep-self | none | rejected |\n"
         "| a2; a2r | work/diffs/c.md | small | keep-self | none | confirmed |\n",
         encoding="utf-8")
-    rep = pp.integration_ledger_report(out, ["a1", "w2", "w3", "a2", "a2r"], False)
+    rep = pp.integration_ledger_report(out, ["a1", "wsent1", "wstruct2", "a2", "a2r"], False)
     check("comma/semicolon/annotated donor cells satisfy the presence gate",
           rep["donors_absent"] == [], str(rep["donors_absent"]))
 
@@ -106,11 +106,11 @@ def test_f12_multi_donor_cells() -> None:
     (exact / "DIFF_LEDGER.md").write_text(
         "| donor | artifact | size | verdict | finding effect | revalidated |\n"
         "|---|---|---|---|---|---|\n"
-        "| w10 | work/diffs/a.md | small | keep-self | preserves F-001 | confirmed |\n",
+        "| wsent5 | work/diffs/a.md | small | keep-self | preserves F-001 | confirmed |\n",
         encoding="utf-8")
-    rep2 = pp.integration_ledger_report(exact, ["w1", "w10"], False)
-    check("a missing w1 is still reported next to w10",
-          rep2["donors_absent"] == ["w1"], str(rep2["donors_absent"]))
+    rep2 = pp.integration_ledger_report(exact, ["wstruct1", "wsent5"], False)
+    check("a missing wstruct1 is still reported next to wsent5",
+          rep2["donors_absent"] == ["wstruct1"], str(rep2["donors_absent"]))
 
 
 def main() -> int:

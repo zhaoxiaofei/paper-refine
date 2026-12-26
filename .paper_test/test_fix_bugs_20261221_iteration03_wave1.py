@@ -488,17 +488,17 @@ def test_f11_f34_fetch_guards_lock_and_log():
 
 
 # ------------------------------------------------------------------- F12
-def test_f12_defect_audit_default_docs():
-    print("\n== F12: documentation matches the OFF-by-default defect audit ==")
+def test_f12_defect_triage_default_docs():
+    print("\n== F12: documentation matches the OFF-by-default defect triage ==")
     readme = " ".join((WS / "README.md").read_text(encoding="utf-8").split())
     harness = " ".join((WS / "docs" / "agent-harnesses.md").read_text(encoding="utf-8").split())
     p17 = (WS / "paper_pipeline_parts" / "p17_cli.py").read_text(encoding="utf-8")
-    check("F12 README no longer promises an ON-by-default defect audit",
+    check("F12 README no longer promises an ON-by-default defect triage",
           "OFF by default: enable it explicitly" in readme
           and "The audit is ON by default with a real agent backend" not in readme
           and "is the default LLM pass" not in readme)
-    check("F12 harness docs no longer promise an ON-by-default defect audit",
-          "The defect audit is ON by default" not in harness
+    check("F12 harness docs no longer promise an ON-by-default defect triage",
+          "The defect triage is ON by default" not in harness
           and "audits are OFF by default" in harness)
     check("F12 p17 comment matches the OFF-by-default help",
           "# ON by default when the judge backend is a real agent" not in p17)
@@ -816,7 +816,7 @@ def main() -> int:
         test_f08_reread_documented()
         test_f10_prune_keeps_template_stage()
         test_f11_f34_fetch_guards_lock_and_log()
-        test_f12_defect_audit_default_docs()
+        test_f12_defect_triage_default_docs()
         test_f13_cover_letter_fallback()
         test_f14_copy_asset_root_only_symlinks_refused()
         test_f16_profile_symlink_refused()

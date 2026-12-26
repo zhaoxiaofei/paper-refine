@@ -134,8 +134,8 @@ probe a hard preflight for a production run. The platform applies per-key RPM
 and TPM limits; keep `--jobs` modest when the key is rate-limited (the
 pipeline's normal retry/backoff policy applies to a 429). The optional LLM
 audits are OFF by default and use an explicitly selected backend: the defect
-audit runs only when enabled with `--defect-audit <backend>`,
-`--defect-audit-cmd JSON`, or `PAPER_DEFECT_AUDIT_CMD` (an explicit choice is
+audit runs only when enabled with `--defect-triage <backend>`,
+`--defect-triage-cmd JSON`, or `PAPER_DEFECT_TRIAGE_CMD` (an explicit choice is
 remembered across `run`/`decide`); the conflict audit runs only with
 `--conflict-agent`, its `-cmd` form, or `PAPER_CONFLICT_AGENT_CMD`. A manual
 judge wave, or a custom/stub judge backend with no explicit choice, leaves both
@@ -144,7 +144,7 @@ An installed but unauthenticated CLI is refused before the stage starts -- the
 audit probes `codex login status` and skips the session with the reason recorded,
 instead of spending its stage timeout -- and it prints its backend, row count and
 timeout before the session plus a heartbeat line while it runs. Pass
-`--defect-audit dots` / `--conflict-agent dots` to keep those passes on Dots too.
+`--defect-triage dots` / `--conflict-agent dots` to keep those passes on Dots too.
 
 ## Choosing the model and harness (`--agent-harness` / `--agent-model`)
 
@@ -250,7 +250,7 @@ endpoints and require `DEEPSEEK_API_KEY`. `qwen38-27b` keeps the
 The "latest" ids above were read from Codex 0.167.0 and the DSH catalog on
 2026-11-10; a newer harness release can be supported by updating the small
 registry in `paper_model_agent.py` / `paper_pipeline_parts/p01_venues.py`.
-The optional `--defect-audit` and `--conflict-agent` passes accept the same
+The optional `--defect-triage` and `--conflict-agent` passes accept the same
 backend names (`codex-lite`, `codex`, `claude`, `dsh`, `qwen`, `dots`,
 `manual`), but no pass silently falls back to a different family any more: both
 are off by default and use only an explicitly selected backend; the legacy

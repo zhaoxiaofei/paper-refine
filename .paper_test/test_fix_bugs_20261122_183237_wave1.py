@@ -63,20 +63,20 @@ def _census(critical_own=0):
 def test_ranking() -> None:
     print("\n== ranking: F004/F028/F030 ==")
     r = pp.derive_ranking({"BASE": _stat(5.0, complete=False, digest="b"),
-                           "w1": _stat(5.0, digest="w")},
-                          ["w1"], "BASE", {}, 1)
+                           "wstruct1": _stat(5.0, digest="w")},
+                          ["wstruct1"], "BASE", {}, 1)
     check("F185 an incomplete base panel is retained when the leader ties it",
           r["champion"] == "a1", r["champion"])
-    r = pp.derive_ranking({"a1": _stat("5"), "w1": _stat("5")}, ["w1"], "a1", {}, 1)
+    r = pp.derive_ranking({"a1": _stat("5"), "wstruct1": _stat("5")}, ["wstruct1"], "a1", {}, 1)
     check("F028 a non-numeric median is ineligible, not a crash",
           r["champion"] == "a1" and any("missing panel statistic" in t for t in r["trace"]),
           r["champion"])
-    r = pp.derive_ranking({"a1": _stat(2.0, digest="b"), "w1": _stat(5.0, digest="w")},
-                          ["w1"], "a1", {"a1": _census(3), "w1": {}}, 1)
+    r = pp.derive_ranking({"a1": _stat(2.0, digest="b"), "wstruct1": _stat(5.0, digest="w")},
+                          ["wstruct1"], "a1", {"a1": _census(3), "wstruct1": {}}, 1)
     check("F030 a present-but-empty census row is missing evidence at the burden rung",
-          r["champion"] == "w1"
-          and next(t for t in r["ranking"] if t["id"] == "w1")["severity_counts"] is None
-          and next(t for t in r["ranking"] if t["id"] == "w1")["burden"] is None,
+          r["champion"] == "wstruct1"
+          and next(t for t in r["ranking"] if t["id"] == "wstruct1")["severity_counts"] is None
+          and next(t for t in r["ranking"] if t["id"] == "wstruct1")["burden"] is None,
           [(t["id"], t.get("severity_counts")) for t in r["ranking"]])
 
 
@@ -125,10 +125,10 @@ def test_audit_helpers() -> None:
           any("counts.confirmed" in p for p in probs)
           and any("999" in p and "round" in p for p in probs), probs)
     check("F077 a null label falls back to the verdict alias",
-          pp._defect_audit_row_label({"label": None, "verdict": "TP",
+          pp._defect_triage_row_label({"label": None, "verdict": "TP",
                                       "reason": "checked line 42 twice"})[0] == "TP")
     check("F132 an anonymous pointer is not an audit basis",
-          pp._defect_audit_reason_ok("see above") is False)
+          pp._defect_triage_reason_ok("see above") is False)
     check("F040 `unknown -- counterpart undecidable` is a disposition",
           bool(pp.JUDGE_DISPOSITION_RE.search(
               "unknown -- counterpart undecidable: side b unreadable")))
@@ -507,10 +507,10 @@ def test_state_and_attempts() -> None:
           "if not isinstance(stored, dict)" in p15)
     check("F065 a failed promotion restores the trial archive",
           "_unpromote" in p05)
-    p11 = (ROOT / "paper_pipeline_parts" / "p11_defect_audit.py").read_text(encoding="utf-8")
-    check("F068 an empty defect audit clears stale TP files",
-          "no defect rows to audit" in p11
-          and p11.count("_remove_audited_defect_reports(ctx, r)") >= 2)
+    p11 = (ROOT / "paper_pipeline_parts" / "p11_defect_triage.py").read_text(encoding="utf-8")
+    check("F068 an empty defect triage clears stale TP files",
+          "no defect rows to triage" in p11
+          and p11.count("_remove_triage_defect_reports(ctx, r)") >= 2)
     check("F114 a dangling prior_audit symlink is removed",
           "prior_audit_dir.exists() or prior_audit_dir.is_symlink()" in p05)
     p29 = (ROOT / "paper_pipeline_parts" / "p29_overflow_helpers.py").read_text(
@@ -567,9 +567,9 @@ def test_static_docs_and_assets() -> None:
         encoding="utf-8")
     check("F149 the legend-spacing check pins the conditional rule",
           "must not be measured against a blanket" in g7)
-    w1 = (ROOT / ".paper_test" / "test_fix_bugs_20261122_wave1.py").read_text(encoding="utf-8")
+    wstruct1 = (ROOT / ".paper_test" / "test_fix_bugs_20261122_wave1.py").read_text(encoding="utf-8")
     check("F150 the harness falls back when tmp/ is read-only",
-          "mkdtemp(prefix=\"s092-\", dir=base)" in w1 and w1.count("mkdtemp(") >= 2)
+          "mkdtemp(prefix=\"s092-\", dir=base)" in wstruct1 and wstruct1.count("mkdtemp(") >= 2)
 
 
 def test_repair_regressions() -> None:

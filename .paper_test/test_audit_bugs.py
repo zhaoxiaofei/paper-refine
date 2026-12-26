@@ -145,7 +145,7 @@ def test_judge_views_share_one_timestamp():
             os.utime(p, (old, old))
         except OSError:
             pass
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         register_fresh(ctx, vid, f"{vid}\n")
     field, _dropped = nb.build_field(ctx, 1)
     judge_ids = nb.materialize_judges(ctx, 1, field)
@@ -209,15 +209,15 @@ def test_partial_copies_are_repaired():
     # --- materialize_integrate: self/, others/<id>/ --------------------------
     tmp2 = scratch("paper_bug_b2_")
     ctx2 = build_root(tmp2, rewrites=1, revises=1)
-    for vid in ("w1", "a2"):
+    for vid in ("wstruct1", "a2"):
         register_fresh(ctx2, vid, f"{vid}\n")
-    rid2 = nb.rid_for_fresh(1, "i2")           # i2 = w1 <- (a1, a2)
+    rid2 = nb.rid_for_fresh(1, "i2")           # i2 = wstruct1 <- (a1, a2)
     sb2 = ctx2.runs_dir / rid2
-    write(sb2 / "self" / "manuscript-p.md", "w1\n")          # donor a2 missing
+    write(sb2 / "self" / "manuscript-p.md", "wstruct1\n")          # donor a2 missing
     write(sb2 / "others" / "a2" / "manuscript-p.md", "a2\n")  # truncated a1 donor
     write(sb2 / "others" / "stale_arm" / "x.md", "leftover\n")
     rec2 = nb.materialize_integrate(ctx2, 1, 2)
-    self_ok = nb.dir_matches(sb2 / "self", nb.corpus_manifest(ctx2, 1, "w1")["files"])
+    self_ok = nb.dir_matches(sb2 / "self", nb.corpus_manifest(ctx2, 1, "wstruct1")["files"])
     a1_ok = nb.dir_matches(sb2 / "others" / "a1", nb.corpus_manifest(ctx2, 1, "a1")["files"])
     a2_ok = nb.dir_matches(sb2 / "others" / "a2", nb.corpus_manifest(ctx2, 1, "a2")["files"])
     stale_gone = not (sb2 / "others" / "stale_arm").exists()
@@ -232,7 +232,7 @@ def test_partial_copies_are_repaired():
     # --- materialize_judges: a view truncated BEFORE the record existed ------
     tmp3 = scratch("paper_bug_b3_")
     ctx3 = build_root(tmp3)
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         register_fresh(ctx3, vid, f"{vid}\n")
     field, _ = nb.build_field(ctx3, 1)
     judge_ids = nb.materialize_judges(ctx3, 1, field)
@@ -254,7 +254,7 @@ def test_partial_copies_are_repaired():
     # --- materialize_judges: a DAMAGED view of an already-built sandbox ------
     tmp4 = scratch("paper_bug_b4_")
     ctx4 = build_root(tmp4)
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         register_fresh(ctx4, vid, f"{vid}\n")
     field4, _ = nb.build_field(ctx4, 1)
     judge_ids4 = nb.materialize_judges(ctx4, 1, field4)
@@ -407,14 +407,14 @@ def test_decide_uses_the_recorded_plan():
     tmp = scratch("paper_bug_d_")
     ctx = build_root(tmp)
     ctx.round_rec(1).update({"status": "done", "plan": {"rewrites": 2, "revises": 1,
-                                                        "pool": ["a1", "w1", "w2", "a2"],
+                                                        "pool": ["a1", "wstruct1", "wsent1", "a2"],
                                                         "integrated": ["i1", "i2", "i3", "i4"]}})
     ctx.cfg["rewrites"], ctx.cfg["revises"] = [0], [3]      # operator edits the config
     m, n = nb.round_counts(ctx, 1)
     check("D round_counts uses the recorded plan, not the edited config",
           (m, n) == (2, 1), f"M={m} N={n}")
     check("D the candidate set is the recorded one",
-          nb.round_candidate_ids(m, n) == ["w1", "w2", "a2", "i1", "i2", "i3", "i4"],
+          nb.round_candidate_ids(m, n) == ["wstruct1", "wsent1", "a2", "i1", "i2", "i3", "i4"],
           str(nb.round_candidate_ids(m, n)))
 
     # end-to-end: a real round, then an edited config, then `decide` must still
@@ -463,21 +463,21 @@ def test_negative_counts_are_ignored():
     print("== E. a negative critical_remaining cannot win the tie-break ==")
     tmp = scratch("paper_bug_e_")
     ctx = build_root(tmp)
-    for vid, crit in (("w1", -99), ("a2", 0)):
+    for vid, crit in (("wstruct1", -99), ("a2", 0)):
         rid = nb.rid_for_fresh(1, vid)
         rec = ctx.register(rid, nb.arm_of_vid(vid), 1, f"runs/{rid}", produces=vid)
         rec.update({"status": "done", "summary": {"critical_remaining": crit,
                                                   "manual_items": -3}})
-    w1_crit, w1_writing, w1_manual = nb.candidate_tiebreak_inputs(ctx, 1, "w1")
+    w1_crit, w1_writing, w1_manual = nb.candidate_tiebreak_inputs(ctx, 1, "wstruct1")
     a2_crit, a2_writing, a2_manual = nb.candidate_tiebreak_inputs(ctx, 1, "a2")
     check("E the -99 marker is treated like a MISSING number (never better than 0)",
-          w1_crit == nb.MISSING_TIEBREAK and a2_crit == 0, f"w1={w1_crit} a2={a2_crit}")
+          w1_crit == nb.MISSING_TIEBREAK and a2_crit == 0, f"wstruct1={w1_crit} a2={a2_crit}")
     check("E a writing count nobody reported is MISSING too (never better than 0)",
           w1_writing == nb.MISSING_TIEBREAK and a2_writing == nb.MISSING_TIEBREAK,
-          f"w1={w1_writing} a2={a2_writing}")
+          f"wstruct1={w1_writing} a2={a2_writing}")
     check("E a negative manual_items is ignored too",
           w1_manual == nb.MISSING_TIEBREAK and a2_manual == nb.MISSING_TIEBREAK,
-          f"w1={w1_manual} a2={a2_manual}")
+          f"wstruct1={w1_manual} a2={a2_manual}")
     # the postcheck reports it as a warning on the producing run
     sb = ctx.sandbox_of(ctx.run(nb.rid_for_fresh(1, "a2")))
     write(sb / "revised" / "manuscript-p.md", "x\n")
@@ -505,7 +505,7 @@ def test_judge_token_collision_is_refused():
     print("== F. judge-token collisions must not merge two sandboxes ==")
     tmp = scratch("paper_bug_f1_")
     ctx = build_root(tmp)
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         register_fresh(ctx, vid, f"{vid}\n")
     field, _ = nb.build_field(ctx, 1)
     real = nb.judge_token_for

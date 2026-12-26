@@ -192,7 +192,7 @@ def test_last_round_e2e():
          "--timeout", "300", "--retries", "0"], capture_output=True, text=True, timeout=900)
     check("RI5 the run completes", r.returncode == 0, (r.stdout + r.stderr)[-500:])
     runs = root / "runs"
-    check("RI5 no rewrite run was staged", not (runs / "r1_w1").exists())
+    check("RI5 no rewrite run was staged", not (runs / "r1_wstruct1").exists())
     check("RI5 no integration run was staged", not (runs / "r1_i1").exists())
     check("RI5 the guided_review/revision/judge chain ran",
           (runs / "r1_guided_review").is_dir() and (runs / "r1_a2_revise").is_dir()

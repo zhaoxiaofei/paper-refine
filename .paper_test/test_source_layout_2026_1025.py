@@ -262,7 +262,7 @@ def test_operational_contract():
           and "one-level demotion of a level-2 Markdown heading" in flat_agents)
     check("AGENTS.md keeps raw data off the editable-surface list",
           "only a lower surface that is editable changes" in flat_agents
-          and "raw data is a read-only source, so the editable surfaces are the levels below it"
+          and "raw data is a read-only source, so the editable manuscript surfaces are the levels below it"
               in flat_agents
           and "only an editable lower surface changes, highest to lowest: code, then raw data"
               not in flat_agents)

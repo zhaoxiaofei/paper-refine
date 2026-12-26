@@ -91,7 +91,7 @@ def test_cli_contracts() -> None:
     check("F17 an unknown --only stage exits 2",
           res.returncode == 2 and "unknown stage" in res.stderr,
           f"rc={res.returncode} {res.stderr[-200:]}")
-    res = cli("run-decide", "--root", str(root), "--only", "w2", "--manual", "--no-wait")
+    res = cli("run-decide", "--root", str(root), "--only", "wsent1", "--manual", "--no-wait")
     check("F19 run-decide --only does not start the decide phase",
           res.returncode == 3 and not (root / "reports" / "decision.json").exists(),
           f"rc={res.returncode} {res.stdout[-200:]}")

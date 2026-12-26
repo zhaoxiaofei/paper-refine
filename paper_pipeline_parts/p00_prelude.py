@@ -54,7 +54,7 @@ def _style_id_is_heading(style) -> bool:
     return bool(_DOCX_HEADING_STYLE_ID_RE.match(str(style or "").strip()))
 
 # 3.0.0 -- pool/integration release: every round is planned with M REWRITTEN
-# candidates (w1..wM, staged first, before the review) and N
+# candidates (wstruct1..wstructM/wsent1..wsentM, staged first, before the review) and N
 # REVIEWED-AND-THEN-REVISED candidates (a2..a{1+N}, one shared $paper-review pass
 # feeding N $paper-revise sessions), and EVERY pool member is reworked once by an
 # INTEGRATION run that takes it as the base and ALL the other pool members as
@@ -176,7 +176,7 @@ def _style_id_is_heading(style) -> bool:
 #     way out (`prune --yes` / a fresh root) instead of the wrong diagnosis.
 # 3.5.0 -- the rewrite-parity checks (M25-M29 + J5) on the review -> audit ->
 # revise path. The 2026-09-27 root's panel credited the from-scratch rewrites
-# (w1/w2) with consistency/completeness rows the frozen review never filed
+# (wstruct1/wsent1) with consistency/completeness rows the frozen review never filed
 # (US/UK spelling conventions, SI-legend-vs-artwork term parity, claim->evidence
 # pointer coverage, sibling definition order, scope-level organization), so the
 # revision arm had nothing to fix. The review now enumerates those classes
@@ -465,9 +465,9 @@ def _style_id_is_heading(style) -> bool:
 # `paper-revise/scripts/revision_token.py`, the document matchers, the rename
 # pass, the reference repointing and `--verify` use the same format.
 # 3.11.9 also makes the auxiliary LLM sessions share the run's ONE backend. The
-# LLM defect audit (opt-in) defaults to the judge panel's own harness and
+# LLM defect triage (opt-in) defaults to the judge panel's own harness and
 # model (`same_backend_cmd`) instead of a second `codex-lite` CLI; only an
-# operator's explicit --defect-audit[-cmd] / PAPER_DEFECT_AUDIT_CMD (which is
+# operator's explicit --defect-triage[-cmd] / PAPER_DEFECT_TRIAGE_CMD (which is
 # remembered across commands) or, failing an agent-preset judge, the old
 # lightweight fallback can select another one. An installed-but-unauthenticated
 # CLI is refused at launch in the first second (`_agent_backend_problem` probes
@@ -570,7 +570,7 @@ PIPELINE_REQUIRED_PARTS = (
     "paper_pipeline_parts/p08_selection_driver.py",
     "paper_pipeline_parts/p09_setup.py",
     "paper_pipeline_parts/p10_reports.py",
-    "paper_pipeline_parts/p11_defect_audit.py",
+    "paper_pipeline_parts/p11_defect_triage.py",
     "paper_pipeline_parts/p12_conflicts_decide.py",
     "paper_pipeline_parts/p13_redlines.py",
     "paper_pipeline_parts/p14_tracking.py",
@@ -719,7 +719,7 @@ DEFAULT_ZOTERO_MODE = "edit"
 
 # `setup --integrators`: a per-round 32-BIT bitmask that selects which agents of
 # the round run an INTEGRATION session. Bit (k-1) belongs to the k-th member of
-# the round's pool [a1, w1..wM, a2..a{1+N}]: with the bit set, that member's
+# the round's pool [a1, wstruct1..wstructM/wsent1..wsentM, a2..a{1+N}]: with the bit set, that member's
 # integration arm i<k> runs ("this agent integrates what the other members do
 # better"); with the bit clear, the arm is not planned at all, so the round pays
 # no session for it and, because the arm never exists, it cannot enter the field

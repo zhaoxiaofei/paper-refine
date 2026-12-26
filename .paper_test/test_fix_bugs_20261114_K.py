@@ -200,7 +200,7 @@ def test_f113_malformed_mcp_args():
 def test_f114_repair_writable_scope():
     for rel, kind in (("base/MANUAL_STEPS.md", "revise"),
                       ("non-revised/MANUAL_STEPS.md", "revise"),
-                      ("others/w1/MANUAL_STEPS.md", "integrate")):
+                      ("others/wstruct1/MANUAL_STEPS.md", "integrate")):
         check(f"F114 {rel} is NOT writable for a {kind} repair",
               not pp._repair_path_writable(Path(rel), kind)
               and not pp._repair_path_creatable(Path(rel), kind))
@@ -272,7 +272,7 @@ def test_f118_added_raw_data_file_is_reported():
     (pristine / "raw-data").mkdir(parents=True)
     (pristine / "raw-data" / "base.tsv").write_text("a\n", encoding="utf-8")
     root = scratch("k118r_")
-    winner = root / "winners" / "w1"
+    winner = root / "winners" / "wstruct1"
     (winner / "raw-data").mkdir(parents=True)
     (winner / "raw-data" / "base.tsv").write_text("a\n", encoding="utf-8")
     (winner / "raw-data" / "sneaked-extra.tsv").write_text("x\n", encoding="utf-8")
@@ -282,7 +282,7 @@ def test_f118_added_raw_data_file_is_reported():
             self.root = root
             self.pristine = pristine
             self.state = {"pinned": [],
-                          "rounds": {"1": {"status": "done", "winner_dir": "winners/w1"}}}
+                          "rounds": {"1": {"status": "done", "winner_dir": "winners/wstruct1"}}}
 
         def rounds_count(self):
             return 1

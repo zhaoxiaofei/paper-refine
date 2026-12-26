@@ -159,9 +159,9 @@ before = len(rec["attempts_log"])
 nb.postcheck(ctx, rec)                       # same attempt, re-postchecked
 check("B3 a re-postcheck of the SAME attempt replaces its entry",
       len(rec["attempts_log"]) == before, f"{len(rec['attempts_log'])} entries")
-proc = {"id": "r1_w1", "kind": "rewrite", "round": 1, "status": "pending", "attempts": 0,
-        "sandbox": "runs/r1_w1", "last_duration": None, "postcheck": None}
-ctx.state["runs"]["r1_w1"] = proc
+proc = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "status": "pending", "attempts": 0,
+        "sandbox": "runs/r1_wstruct1", "last_duration": None, "postcheck": None}
+ctx.state["runs"]["r1_wstruct1"] = proc
 nb.bump_attempt(proc)
 nb.record_attempt(ctx, proc, False, ["agent exited rc=1"], [], source="process")
 check("B4 a process-level failure is recorded like a postcheck failure",
@@ -367,9 +367,9 @@ many_errors = [f"decision artifact artifacts/T{i}.md: {i} of {i} row(s) have an 
                f"disposition cell (every seeded row must be disposed or reconciled)"
                for i in range(1, 7)]
 rec_i = {"id": "r1_guided_review", "kind": "guided_review", "round": 1, "attempts": 1, "attempts_done": 1,
-         "postcheck": {"ok": False, "errors": many_errors[:1], "warnings": ["w1", "w2"]},
+         "postcheck": {"ok": False, "errors": many_errors[:1], "warnings": ["wstruct1", "wsent1"]},
          "attempts_log": [{"attempt": 1, "ok": False, "n_errors": len(many_errors),
-                           "n_warnings": 2, "errors": many_errors, "warnings": ["w1", "w2"],
+                           "n_warnings": 2, "errors": many_errors, "warnings": ["wstruct1", "wsent1"],
                            "sandbox_moved_to": "runs/r1_guided_review_try1_failed"}]}
 nb.CURRENT_RUN_LOG = None
 text = nb.prior_failure_text(rec_i)
@@ -377,7 +377,7 @@ check("I1 EVERY error of the previous attempt reaches the next session (no 4/120
       all(e in text for e in many_errors) and "fix ALL of them" in text,
       text[:160])
 check("I2 the attempt's warnings and its kept sandbox are named too",
-      "w1" in text and "w2" in text and "runs/r1_guided_review_try1_failed" in text)
+      "wstruct1" in text and "wsent1" in text and "runs/r1_guided_review_try1_failed" in text)
 check("I3 the block is built from the complete attempts_log entry, not `last_error`",
       nb.prior_failure_text({"attempts": 1, "last_error": "x" * 4000,
                              "attempts_log": rec_i["attempts_log"]}) == text)

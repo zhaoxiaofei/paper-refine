@@ -149,7 +149,7 @@ def _stage_calls(P, sb, prof, execution_profile: str, prior_failure: str = "") -
         "integrate": lambda: P.integrate_prompt(sb, "r1_i1", 1, "v1", ["v2", "v3"], venue=prof,
                                                 execution_profile=execution_profile,
                                                 prior_failure=note),
-        "rewrite": lambda: P.rewrite_prompt(sb, "r1_w1", 1, venue=prof,
+        "rewrite": lambda: P.rewrite_prompt(sb, "r1_wstruct1", 1, venue=prof,
                                             execution_profile=execution_profile,
                                             prior_failure=note),
         # The judge takes NO previous-attempt block: rule 4 blinds the panel

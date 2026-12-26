@@ -170,10 +170,10 @@ def test_f165_f172_location_census():
           (a["total"], a["raw_own"], a["merged_own"])
           == (tpl["total"], tpl["raw_own"], tpl["merged_own"]),
           (a["total"], a["raw_own"], a["merged_own"]))
-    labelled = pp.apply_defect_audit(sorted_rows,
+    labelled = pp.apply_defect_triage(sorted_rows,
                                      {r["defect_id"]: ("TP", "checked")
                                       for r in sorted_rows})
-    audited = pp.audited_defect_agg(ctx, 1, agg, labelled)
+    audited = pp.triage_defect_agg(ctx, 1, agg, labelled)
     aa = audited["issue_census"]["a"]
     check("F172 the audited census records raw/merged instead of raw=own, merged=0",
           aa["raw_own"] == tpl["raw_own"] and aa["merged_own"] == tpl["merged_own"]
@@ -244,27 +244,27 @@ def test_f169_failed_audit_record():
     agg = synthetic_agg()
     stub = ("import json;d=json.load(open('defects.json'));"
             "json.dump({'verdicts':[{'defect_id':d['defects'][0]['defect_id'],"
-            "'label':'TP','reason':'checked the quoted text'}]},open('audit.json','w'))")
-    res = pp.write_round_defect_audit(ctx, 1, agg=agg,
+            "'label':'TP','reason':'checked the quoted text'}]},open('triage.json','w'))")
+    res = pp.write_round_defect_triage(ctx, 1, agg=agg,
                                       agent_cmd=[sys.executable, "-c", stub], timeout=60)
-    meta_path = ctx.reports_dir / "round1_defect_audit.json"
+    meta_path = ctx.reports_dir / "round1_defect_triage.json"
     import json
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
-    check("F169 a partial audit still writes round1_defect_audit.json with ok=False",
+    check("F169 a partial audit still writes round1_defect_triage.json with ok=False",
           res.get("ok") is False and meta.get("ok") is False
           and meta.get("coverage"), (res.get("ok"), meta.get("ok")))
     # A second attempt archives the previously submitted audit before clearing it.
-    pp.write_round_defect_audit(ctx, 1, agg=agg,
+    pp.write_round_defect_triage(ctx, 1, agg=agg,
                                 agent_cmd=[sys.executable, "-c", stub], timeout=60)
-    sb = ctx.reports_dir / "defect_audit_round1"
-    check("F169 the submitted audit.json is archived before the next attempt",
-          (sb / "audit.previous.json").is_file(), sorted(p.name for p in sb.glob("*")))
+    sb = ctx.reports_dir / "defect_triage_round1"
+    check("F169 the submitted triage.json is archived before the next attempt",
+          (sb / "triage.previous.json").is_file(), sorted(p.name for p in sb.glob("*")))
 
 
 # ------------------------------------------------------------------ F170
 def test_f170_markdown_cells():
     manifest = {"generated": "now", "tool": "auto", "notes": [], "versions": [
-        {"round": 1, "version": "w1", "skipped": [], "comparisons": [
+        {"round": 1, "version": "wstruct1", "skipped": [], "comparisons": [
             {"base_rel": "table 1|final.docx", "revised_rel": "new `doc`.docx",
              "source": "from-base", "basis": "same name", "tool": "builtin-ooxml",
              "ok": True, "warning": "bad | warning"}]}]}
@@ -344,11 +344,11 @@ def test_ranking_fixes():
           and pp.champion_sort_key(one)[2] == (1, 0),
           (pp.champion_sort_key(no_census)[2], pp.champion_sort_key(one)[2]))
 
-    stats = {"w1": stat(vs_original_complete=None, anti_regression_ok=True, median=2.0),
+    stats = {"wstruct1": stat(vs_original_complete=None, anti_regression_ok=True, median=2.0),
              "a2": stat(median=1.0), "base": stat(median=0.0)}
-    sel = pp.derive_ranking(stats, ["w1", "a2"], "base", {}, 2)
+    sel = pp.derive_ranking(stats, ["wstruct1", "a2"], "base", {}, 2)
     check("F176 a fresh arm with no recorded vs_original_complete is ineligible",
-          "w1" not in sel["eligible"] and sel["champion"] != "w1", sel["eligible"])
+          "wstruct1" not in sel["eligible"] and sel["champion"] != "wstruct1", sel["eligible"])
 
     try:
         sel = pp.derive_ranking({"a2": stat(median=1.0)}, ["a2"], "missingbase", {}, 2)

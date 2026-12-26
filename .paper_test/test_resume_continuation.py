@@ -116,7 +116,7 @@ def test_session_id_capture():
     print()
     print("== the session id is read from _agent.log (the LAST one wins) ==")
     root = scratch("paper_resume_sid_")
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     sb.mkdir(parents=True)
     (sb / "_agent.log").write_text(
         "===== attempt 1 start =====\ncmd: codex exec -\n"
@@ -124,7 +124,7 @@ def test_session_id_capture():
         "===== rc=0 =====\n\n===== attempt 2 start =====\ncmd: codex exec resume …\n"
         f"session id: {SID}\n===== rc=0 =====\n", encoding="utf-8")
     ctx = nb.Ctx(root)
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1, "sandbox": "runs/r1_w1"}
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "sandbox": "runs/r1_wstruct1"}
     check("the latest session id is captured",
           nb.capture_agent_session_id(ctx, rec) == SID,
           nb.capture_agent_session_id(ctx, rec))
@@ -460,7 +460,7 @@ def test_end_to_end_continuation():
     proc = run_with_fake_codex(root, make_fake_codex(tmp / "bin"), "--retries", "0")
     out = proc.stdout + proc.stderr
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
-    rec = state["runs"]["r1_w1"]
+    rec = state["runs"]["r1_wstruct1"]
     sources = [(e.get("attempt"), e.get("source"), e.get("ok"))
                for e in rec.get("attempts_log") or []]
     check("the run completes on the continuation (no fresh attempt was needed)",
@@ -473,10 +473,10 @@ def test_end_to_end_continuation():
           rec.get("resume_attempts") == {SID: 1} and rec.get("agent_session_id") == SID,
           str(rec.get("resume_attempts")))
     check("the console names the continuation and its session",
-          "[resume] r1_w1" in out and SID[:8] in out, out[-300:])
+          "[resume] r1_wstruct1" in out and SID[:8] in out, out[-300:])
     check("exactly one continuation session ran, and its prompt file is cleaned up",
-          (root / "runs" / "r1_w1" / "_fake_resume_count").read_text() == "1"
-          and not (root / "runs" / "r1_w1" / nb.RESUME_PROMPT_FILE).exists())
+          (root / "runs" / "r1_wstruct1" / "_fake_resume_count").read_text() == "1"
+          and not (root / "runs" / "r1_wstruct1" / nb.RESUME_PROMPT_FILE).exists())
 
 
 def test_end_to_end_partial_continuation():
@@ -488,7 +488,7 @@ def test_end_to_end_partial_continuation():
                                mode="partial")
     out = proc.stdout + proc.stderr
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
-    rec = state["runs"]["r1_w1"]
+    rec = state["runs"]["r1_wstruct1"]
     sources = [(e.get("attempt"), e.get("source"), e.get("ok"))
                for e in rec.get("attempts_log") or []]
     check("a stage that did its work but stopped before the marker is continued",
@@ -496,14 +496,14 @@ def test_end_to_end_partial_continuation():
                                                   (2, "continuation", True)],
           f"{sources} {str((rec.get('postcheck') or {}).get('errors'))[:200]}")
     check("the continuation wrote the missing marker (the only thing that was missing)",
-          (root / "runs" / "r1_w1" / "_pipeline_done.json").is_file())
+          (root / "runs" / "r1_wstruct1" / "_pipeline_done.json").is_file())
     check("the stopped attempt spent NO fresh-attempt budget (only the continuation)",
           sum(1 for e in rec.get("attempts_log") or []
               if e.get("source") in ("postcheck", "process")) == 1
           and rec.get("resume_attempts") == {SID: 1},
           f"sources={sources} resume={rec.get('resume_attempts')}")
     check("the console names it as a continuation, not a retry",
-          "[resume] r1_w1: continuing session" in out and "continuation 1/2" in out,
+          "[resume] r1_wstruct1: continuing session" in out and "continuation 1/2" in out,
           out[-400:])
 
 
@@ -518,12 +518,12 @@ def test_end_to_end_limit():
                                mode="never")
     out = proc.stdout + proc.stderr
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
-    rec = state["runs"]["r1_w1"]
+    rec = state["runs"]["r1_wstruct1"]
     sources = [e.get("source") for e in rec.get("attempts_log") or []]
     check("the run FAILS after the continuation budget is spent",
           proc.returncode != 0 and rec["status"] == "failed", f"rc={proc.returncode} {sources}")
     check("exactly two continuations ran for that session id",
-          sum(int(p.read_text()) for p in (root / "runs").glob("r1_w1*/_fake_resume_count")) == 2
+          sum(int(p.read_text()) for p in (root / "runs").glob("r1_wstruct1*/_fake_resume_count")) == 2
           and rec.get("resume_attempts") == {SID: 2},
           f"count={rec.get('resume_attempts')} sources={sources}")
     check("the console says why no further continuation is made",
@@ -541,14 +541,14 @@ def test_end_to_end_context_overflow():
                                mode="overflow")
     out = proc.stdout + proc.stderr
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
-    rec = state["runs"]["r1_w1"]
+    rec = state["runs"]["r1_wstruct1"]
     sources = [e.get("source") for e in rec.get("attempts_log") or []]
-    resume_counts = list((root / "runs").glob("r1_w1*/_fake_resume_count"))
+    resume_counts = list((root / "runs").glob("r1_wstruct1*/_fake_resume_count"))
     check("the oversized session is not resent to the CLI",
           "the CLI session is not continued" in out, out[-500:])
     check("it is continued in the same sandbox with a fresh context",
           "continuing in the SAME SANDBOX" in out and "fresh context" in out
-          and (root / "runs" / "r1_w1" / "_fake_resume_count").read_text() == "1"
+          and (root / "runs" / "r1_wstruct1" / "_fake_resume_count").read_text() == "1"
           and len(resume_counts) == 1, out[-500:])
     check("the continuation finishes the stage from the files on disk",
           rec.get("status") == "done" and sources == ["process", "continuation"],

@@ -216,7 +216,7 @@ def test_pr151_033_letter_changes_binding():
         letter2 = ('## C1 - x\n**Comment:** "The treated group improved markedly in this study."'
                    '\n**Response:** ok\n**Changes:** manuscript.md:Results — a -> b\n')
         (sb / "response" / "RESPONSE_TO_REVIEWERS.md").write_text(letter2, encoding="utf-8")
-        _ok2, errs2, _w2, _x2 = pp.postcheck_response(
+        _ok2, errs2, _wsent1, _x2 = pp.postcheck_response(
             ctx, {"id": "r1_response", "round": 1, "kind": "response"})
         check("PR151-033 the same path in both outputs passes",
               not any("letter" in e for e in errs2), errs2[:3])
@@ -228,23 +228,23 @@ def test_pr151_033_letter_changes_binding():
 # ---------------------------------------------------------------- PR151-037
 def test_pr151_037_conflict_validation():
     print("\n== PR151-037: LLM conflicts are bound to the real panel ==")
-    op = [{"judge_run": "r1_judge_w1_j1", "judge_index": 1, "target": "w1",
+    op = [{"judge_run": "r1_judge_wstruct1_j1", "judge_index": 1, "target": "wstruct1",
            "opponent": "a2", "score": 3, "reason": "n=11 while the table says 12.",
            "basis": "results", "resolved": [],
            "introduced": [{"check": "M4", "tier": "correctness",
                            "severity": "major", "evidence": "n=11 vs 12"}]}]
-    good = [{"member": "w1", "opponent": "a2", "judges": ["r1_judge_w1_j1"],
+    good = [{"member": "wstruct1", "opponent": "a2", "judges": ["r1_judge_wstruct1_j1"],
              "summary": "x",
-             "evidence": [{"judge_run": "r1_judge_w1_j1",
+             "evidence": [{"judge_run": "r1_judge_wstruct1_j1",
                            "text": "n=11 while the table says 12"}]}]
     kept, rejected = pp._validate_llm_conflicts(good, op)
     check("PR151-037 a quoted, real conflict survives", len(kept) == 1 and not rejected,
           (kept, rejected))
     for label, bad in (
-            ("a nonexistent version", [dict(good[0], member="w9")]),
+            ("a nonexistent version", [dict(good[0], member="wstruct5")]),
             ("a nonexistent judge run", [dict(good[0], judges=["r9_fake"])]),
             ("an invented quote", [dict(good[0], evidence=[
-                {"judge_run": "r1_judge_w1_j1", "text": "a sentence no judge wrote"}])])):
+                {"judge_run": "r1_judge_wstruct1_j1", "text": "a sentence no judge wrote"}])])):
         kept2, rejected2 = pp._validate_llm_conflicts(bad, op)
         check(f"PR151-037 {label} is dropped with a reason",
               not kept2 and bool(rejected2), rejected2)
@@ -258,7 +258,7 @@ def test_pr151_037_conflict_validation():
     check("PR151-037 a quote from the first of one run's comparisons survives",
           len(kept3) == 1 and not rejected3, (kept3, rejected3))
     cross_pair = [dict(good[0], evidence=[
-        {"judge_run": "r1_judge_w1_j1",
+        {"judge_run": "r1_judge_wstruct1_j1",
          "text": "the abstract promises a result the table does not carry"}])]
     kept4, rejected4 = pp._validate_llm_conflicts(cross_pair, two_ops)
     check("PR151-037 a quote from another comparison of the same run is dropped",
@@ -360,7 +360,7 @@ def test_pr151_151_normalization_gates():
 def test_pr151_067_reference_contradiction():
     print("\n== PR151-067: a broken blinded path is not scored as a defect ==")
     sb = scratch("w2p67_")
-    prompt = pp.judge_prompt(sb, "r1_judge", 1, "w1", 1, 2, ["x"])
+    prompt = pp.judge_prompt(sb, "r1_judge", 1, "wstruct1", 1, 2, ["x"])
     check("PR151-067 the judge prompt still allows scoring a TEXTUAL stale reference",
           "still naming an old file name" in prompt or "stale reference" in prompt)
     check("PR151-067 a path that does not resolve is never itself a scored defect",
@@ -395,7 +395,7 @@ def test_pr151_069_response_removal():
         check("PR151-069 a removal verified against the preimage passes",
               not any("remove" in e or "does not exist" in e for e in errs), errs[:4])
         (sb / "target" / "old.md").write_text("still here\n", encoding="utf-8")
-        _ok2, errs2, _w2, _x2 = pp.postcheck_response(
+        _ok2, errs2, _wsent1, _x2 = pp.postcheck_response(
             ctx, {"id": "r1_response", "round": 1, "kind": "response"})
         check("PR151-069 a `remove` of a file the package still carries fails",
               any("still carries" in e for e in errs2), errs2[:4])
@@ -438,12 +438,12 @@ def test_pr151_036_before_after_spans():
                          "before": "A sentence nobody ever wrote there.",
                          "after": "A revision that does not exist in the file."}]}]}),
             encoding="utf-8")
-        _ok2, errs2, _w2, _x2 = pp.postcheck_response(
+        _ok2, errs2, _wsent1, _x2 = pp.postcheck_response(
             ctx, {"id": "r1_response", "round": 1, "kind": "response"})
         check("PR151-036 an invented before/after pair fails",
               sum(1 for e in errs2 if "span" in e) >= 2, errs2[:4])
         shutil.rmtree(sb / "previous_package")
-        _ok3, errs3, _w3, _x3 = pp.postcheck_response(
+        _ok3, errs3, _wstruct2, _x3 = pp.postcheck_response(
             ctx, {"id": "r1_response", "round": 1, "kind": "response"})
         check("PR151-036 an invented after span still fails without previous_package",
               any("`after` span" in e for e in errs3), errs3[:4])

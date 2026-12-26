@@ -83,12 +83,12 @@ def tmpdir(tag):
 def test_f032_blocked_reset_saved():
     print("\n== F032: blocked retry reset is saved ==")
     root = tmpdir("f032")
-    r = rec("r1_w1")
+    r = rec("r1_wstruct1")
     ctx = FakeCtx(root, [r], done_rounds=(), rounds=1)
     old = pp.unmet_deps
     pp.unmet_deps = lambda c, x: ["r1_a1"]
     try:
-        pp._cmd_retry_locked(ctx, SimpleNamespace(run="r1_w1", runs=None, all_failed=False))
+        pp._cmd_retry_locked(ctx, SimpleNamespace(run="r1_wstruct1", runs=None, all_failed=False))
     finally:
         pp.unmet_deps = old
     check("F032 state.json is saved for a blocked reset", ctx.saved >= 2,
@@ -102,8 +102,8 @@ def test_f032_blocked_reset_saved():
 def test_f144_keep_latest_completed():
     print("\n== F144: prune keeps the last completed round ==")
     root = tmpdir("f144")
-    r = rec("r1_w1")
-    sb = root / "runs" / "r1_w1"
+    r = rec("r1_wstruct1")
+    sb = root / "runs" / "r1_wstruct1"
     sb.mkdir(parents=True)
     (sb / "x.txt").write_text("x")
     ctx = FakeCtx(root, [r], done_rounds={1}, rounds=3)
@@ -129,14 +129,14 @@ def test_f145_literal_run_id():
           and (root / "runs" / "b_try2_failed").is_dir())
     # A literal archive is still found and removed.
     root2 = tmpdir("f145b")
-    (root2 / "runs" / "r1_w1").mkdir(parents=True)
-    (root2 / "runs" / "r1_w1_try1_failed").mkdir(parents=True)
-    r2 = rec("r1_w1")
+    (root2 / "runs" / "r1_wstruct1").mkdir(parents=True)
+    (root2 / "runs" / "r1_wstruct1_try1_failed").mkdir(parents=True)
+    r2 = rec("r1_wstruct1")
     ctx2 = FakeCtx(root2, [r2], done_rounds={1}, rounds=1)
     ctx2.run = lambda rid: None
     pp._cmd_prune_locked(ctx2, SimpleNamespace(keep_latest="0", yes=True))
     check("F145 the run's own literal archive is still pruned",
-          not (root2 / "runs" / "r1_w1_try1_failed").exists())
+          not (root2 / "runs" / "r1_wstruct1_try1_failed").exists())
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +145,7 @@ def test_f145_literal_run_id():
 def test_f146_rebuild_exception():
     print("\n== F146: rebuild exception is persisted as stale ==")
     root = tmpdir("f146")
-    r = rec("r1_w1")
+    r = rec("r1_wstruct1")
     ctx = FakeCtx(root, [r], done_rounds=(), rounds=1)
     old_deps, old_rebuild = pp.unmet_deps, pp.rebuild_sandbox
     pp.unmet_deps = lambda c, x: []
@@ -155,7 +155,7 @@ def test_f146_rebuild_exception():
     pp.rebuild_sandbox = boom
     code = None
     try:
-        pp._cmd_retry_locked(ctx, SimpleNamespace(run="r1_w1", runs=None, all_failed=False))
+        pp._cmd_retry_locked(ctx, SimpleNamespace(run="r1_wstruct1", runs=None, all_failed=False))
     except SystemExit as e:
         code = e.code
     finally:
@@ -210,7 +210,7 @@ def test_f006_empty_rename_survivor():
     (sb / "revised" / "mainText-b.docx").write_bytes(b"")
     ctx = SimpleNamespace(sandbox_of=lambda rec: sb)
     res = pp.backfill_missing_files(
-        ctx, {"id": "r1_w1", "kind": "revise"}, [(base, "", ())], [])
+        ctx, {"id": "r1_wstruct1", "kind": "revise"}, [(base, "", ())], [])
     check("F006 the missing non-empty document is restored",
           (sb / "revised" / "mainText.docx").is_file(),
           f"restored={res.get('restored')} survived={res.get('survived_other_name')}")
@@ -593,7 +593,7 @@ def test_f073_unreadable_pristine_file():
     ctx = SimpleNamespace(sandbox_of=lambda rec: sb, source_manifest={"x.md": "diff"})
     errs = []
     try:
-        pp._check_pristine_copy(ctx, {"id": "r1_w1", "kind": "rewrite"}, "non-revised", errs)
+        pp._check_pristine_copy(ctx, {"id": "r1_wstruct1", "kind": "rewrite"}, "non-revised", errs)
         crashed = False
     except PermissionError:
         crashed = True
@@ -610,9 +610,9 @@ def test_f076_signal_directory_squat():
     (sb / "_pipeline_done.json").mkdir()
     (sb / "rewritten").mkdir()
     stray = sb / "rewritten" / "_pipeline_done.json"
-    stray.write_text('{"stage": "rewrite", "run_id": "r1_w1"}', encoding="utf-8")
+    stray.write_text('{"stage": "rewrite", "run_id": "r1_wstruct1"}', encoding="utf-8")
     ctx = SimpleNamespace(sandbox_of=lambda rec: sb)
-    notes = pp.relocate_stray_signal(ctx, {"id": "r1_w1", "kind": "rewrite"})
+    notes = pp.relocate_stray_signal(ctx, {"id": "r1_wstruct1", "kind": "rewrite"})
     check("F076 the stray marker is not moved into the directory", stray.is_file())
     check("F076 no ADOPTED claim is made",
           not any("ADOPTED" in n for n in notes), str(notes))
@@ -807,15 +807,15 @@ def test_f245_not_materialized_keeps_old_rows():
     check("F245 setup succeeds", r.returncode == 0, r.stderr[-200:])
     rd = root / "redlines"
     rd.mkdir(exist_ok=True)
-    old = {"round": 1, "version": "w1", "status": "1/1 written", "skipped": [],
+    old = {"round": 1, "version": "wstruct1", "status": "1/1 written", "skipped": [],
            "comparisons": [{"ok": True, "source": "from-base", "base_rel": "a.md",
                             "revised_rel": "a.md", "basis": "line", "tool": "builtin"}]}
     (rd / "manifest.json").write_text(_json.dumps({"versions": [old]}), encoding="utf-8")
     ctx = pp.Ctx(root)
     ctx.load()
-    pp.run_redlines(ctx, rounds=[1], versions=["w1"], tool="none")
+    pp.run_redlines(ctx, rounds=[1], versions=["wstruct1"], tool="none")
     versions = _json.loads((rd / "manifest.json").read_text(encoding="utf-8"))["versions"]
-    kept = next((v for v in versions if v.get("version") == "w1"), {})
+    kept = next((v for v in versions if v.get("version") == "wstruct1"), {})
     check("F245 the real comparison row survives", len(kept.get("comparisons") or []) == 1,
           str(versions))
 

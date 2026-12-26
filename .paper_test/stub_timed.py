@@ -7,7 +7,7 @@ per-stage duration before doing the real stub work, so a test can measure which
 round steps actually ran concurrently.
 
 The sleep is chosen by the run-id suffix:
-    ..._w<k>        PAPER_TIMING_SLEEP_W   (rewrite)
+    ..._wstruct<k>/..._wsent<k>        PAPER_TIMING_SLEEP_W   (rewrite)
     ..._review      PAPER_TIMING_SLEEP_R   (review)
     ..._a<k>_revise PAPER_TIMING_SLEEP_V   (revise)
     ..._i<k>        PAPER_TIMING_SLEEP_I   (integration)
@@ -30,7 +30,7 @@ def kind_of(name: str) -> str:
     # Judge run ids are opaque tokens ("judge_<token>_j<k>", no round/arm prefix).
     if "_judge_" in name or name.startswith("judge_"):
         return "J"
-    if re.search(r"_w\d+$", name):
+    if re.search(r"_(?:wstruct|wsent)\d+$", name):
         return "W"
     if name.endswith("_review"):
         return "R"

@@ -346,7 +346,7 @@ def test_f13_selfcheck_validates_response_draft_and_repairs():
     write(sb2 / "_pipeline_done.json", {
         "stage": "concerns", "run_id": "r1_concern_repair", "round": 1,
         "status": "complete"})
-    ok2, errs2, _w2 = pp.sandbox_selfcheck(sb2, "concern_repair", "r1_concern_repair", 1)
+    ok2, errs2, _wsent1 = pp.sandbox_selfcheck(sb2, "concern_repair", "r1_concern_repair", 1)
     check("F13 concern_repair selfcheck rejects the empty/invalid ledger",
           not ok2 and any("REPAIR_LEDGER" in e or "account" in e for e in errs2),
           str(errs2)[:500])
@@ -363,7 +363,7 @@ def test_f13_selfcheck_validates_response_draft_and_repairs():
     write(sb3 / "_pipeline_done.json", {
         "stage": "response", "run_id": "r1_response_repair", "round": 1,
         "status": "complete"})
-    ok3, errs3, _w3 = pp.sandbox_selfcheck(sb3, "response_repair", "r1_response_repair", 1)
+    ok3, errs3, _wstruct2 = pp.sandbox_selfcheck(sb3, "response_repair", "r1_response_repair", 1)
     check("F13 response_repair selfcheck rejects the empty/invalid ledger",
           not ok3 and any("REPAIR_LEDGER" in e or "account" in e for e in errs3),
           str(errs3)[:500])
@@ -377,7 +377,7 @@ def test_f14_selfcheck_validates_tex_and_all_package_kinds():
                "\\undefinedcommand\n\\end{document}\n")
     for kind, rid, pkg in (
             ("revise", "r1_a2_revise", "revised"),
-            ("rewrite", "r1_w1", "rewritten"),
+            ("rewrite", "r1_wstruct1", "rewritten"),
             ("integrate", "r1_i1", "integrated")):
         sb = root / rid
         write(sb / pkg / "main.tex", bad_tex)
@@ -633,7 +633,7 @@ def test_f26_later_archive_record_does_not_inherit_prior_outcome():
     print("\n== F26: a later-generation archive record describes its own attempt ==")
     root = scratch("fb_f26_")
     runs = root / "runs"
-    sb = runs / "r1_w1"
+    sb = runs / "r1_wstruct1"
     write(sb / "a.txt", "a\n")
     logs = []
 
@@ -649,15 +649,15 @@ def test_f26_later_archive_record_does_not_inherit_prior_outcome():
             logs.append(a)
 
     ctx = Ctx()
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1, "status": "failed",
-           "attempts_done": 1, "attempts_log": [], "sandbox": "runs/r1_w1"}
-    ctx.state["runs"] = {"r1_w1": rec}
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "status": "failed",
+           "attempts_done": 1, "attempts_log": [], "sandbox": "runs/r1_wstruct1"}
+    ctx.state["runs"] = {"r1_wstruct1": rec}
     entry = pp.record_attempt(ctx, rec, False, ["old error"], ["old warning"],
                               source="postcheck")
     entry["summary"] = {"old": True}
     first = pp.move_failed_sandbox(ctx, rec)
     # Later non-empty generation of the same attempt.
-    write(runs / "r1_w1" / "a.txt", "new generation\n")
+    write(runs / "r1_wstruct1" / "a.txt", "new generation\n")
     logs.clear()
     second = pp.move_failed_sandbox(ctx, rec)
     recj = json.loads((second / "record.json").read_text(encoding="utf-8"))
@@ -961,7 +961,7 @@ def test_repair_r01_selfcheck_still_validates_markers_for_journal_kinds():
         "round": 1, "rows": [], "counts": {"input": 0, "kept": 0, "corrected": 0,
                                            "merged": 0, "dropped": 0, "rejected": 0}})
     write(sb2 / "_pipeline_done.json", bad_marker)
-    _ok2, errs2, _w2 = pp.sandbox_selfcheck(
+    _ok2, errs2, _wsent1 = pp.sandbox_selfcheck(
         sb2, "concern_repair", "r1_concern_repair", 1)
     check("R01 concern_repair reports the wrong/failed marker",
           any("marker stage mismatch" in e for e in errs2)
@@ -977,7 +977,7 @@ def test_repair_r01_selfcheck_still_validates_markers_for_journal_kinds():
         "round": 1, "rows": [], "counts": {"input": 0, "kept": 0, "corrected": 0,
                                            "rejected": 0}})
     write(sb3 / "_pipeline_done.json", bad_marker)
-    _ok3, errs3, _w3 = pp.sandbox_selfcheck(
+    _ok3, errs3, _wstruct2 = pp.sandbox_selfcheck(
         sb3, "response_repair", "r1_response_repair", 1)
     check("R01 response_repair reports the wrong/failed marker",
           any("marker stage mismatch" in e for e in errs3)
@@ -1115,14 +1115,14 @@ class _MoveCtx:
 def test_f07_move_failed_sandbox_paths():
     print("\n== F07: archiving a failed sandbox remaps nested recorded paths ==")
     root = scratch("fb_f07_")
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     log = sb / "write_quality" / "audit" / "_agent.log"
     write(log, "transcript\n")
-    rel_log = "runs/r1_w1/write_quality/audit/_agent.log"
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1, "sandbox": "runs/r1_w1",
+    rel_log = "runs/r1_wstruct1/write_quality/audit/_agent.log"
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "sandbox": "runs/r1_wstruct1",
            "status": "failed", "attempts": 1, "attempts_done": 1, "attempts_log": [],
            "write_quality": {"sessions": [{
-               "id": "r1_w1_write-audit", "log": str(log),
+               "id": "r1_wstruct1_write-audit", "log": str(log),
                "attempts": [{"attempt": 1, "log": str(log)}]}]},
            "postcheck": {"artifact": rel_log}}
     ctx = _MoveCtx(root)
@@ -1136,7 +1136,7 @@ def test_f07_move_failed_sandbox_paths():
           and rec["write_quality"]["sessions"][0]["attempts"][0]["log"] == new_abs,
           str((new_abs, new_rel)))
     check("F07 the run's live sandbox field is left untouched",
-          rec["sandbox"] == "runs/r1_w1", str(rec.get("sandbox")))
+          rec["sandbox"] == "runs/r1_wstruct1", str(rec.get("sandbox")))
 
 
 # --------------------------------------------------------------- F08
@@ -1545,7 +1545,7 @@ def test_r02_anonymity_gaps_group_by_source():
                    "1:orig:aaaa": ["submit-supp.docx (judge view f0005.docx): embedded part "
                                    "'word/media/image1.emf' could not be made anonymous; "
                                    "it was blanked in the judge view"],
-                   "1:w1:bbbb": ["submit-supp.docx (judge view f0003.docx): embedded part "
+                   "1:wstruct1:bbbb": ["submit-supp.docx (judge view f0003.docx): embedded part "
                                  "'word/media/image1.emf' could not be made anonymous; "
                                  "it was blanked in the judge view"]}})
     cert = {"notes": []}

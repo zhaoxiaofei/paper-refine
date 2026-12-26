@@ -2675,14 +2675,14 @@ def _cmd_redline_locked(ctx: Ctx, args) -> None:
     if versions is not None and not all(is_fresh_vid(v) for v in versions):
         bad = [v for v in versions if not is_fresh_vid(v)]
         die(f"--version takes a round-local candidate version id or a comma-separated list of "
-            f"them (the round's own plan decides which exist: a1/w1../a2../i1..), or 'all'; "
+            f"them (the round's own plan decides which exist: a1/wstruct1../a2../i1..), or 'all'; "
             f"got {', '.join(bad)}", code=2)
     print(f"[redline] root={ctx.root} tool={args.tool} rounds={rounds or 'all'} "
           f"versions={versions or 'all candidates of each round'}")
     manifest = run_redlines(ctx, rounds=rounds, versions=versions, tool=args.tool,
                             redline_cmd=cmd_template)
     # A requested version that was never materialized produces ZERO comparison
-    # rows, so fail_n stayed 0 and `redline --version w99` printed "0 failed"
+    # rows, so fail_n stayed 0 and `redline --version wstruct99` printed "0 failed"
     # and exited 0 -- an operator could not tell a real run from one that did
     # nothing (F034). The version must exist in at least one selected round.
     selected_rounds = set(rounds) if rounds is not None else None

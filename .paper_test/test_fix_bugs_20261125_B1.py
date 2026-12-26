@@ -162,7 +162,7 @@ def _decide_args(root: Path):
         unlink_zotero_fields=False, timeout=None, residual_gate=True,
         format_gate=False, require_ready=False, require_complete=False,
         package_winner=False, skip_hash=False,
-        conflict_agent_cmd=None, defect_audit_cmd=None)
+        conflict_agent_cmd=None, defect_triage_cmd=None)
 
 
 def _setup_root(tmp: Path, rounds=1, judges=1, rewrites=1, revises=0) -> Path:
@@ -432,13 +432,13 @@ def check_f099() -> None:
     ctx.cfg = {}
     ctx.state = {"version": pp.STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [],
                  "log": [], "original_digest": "d", "config": {}}
-    rid = "r1_w1"
+    rid = "r1_wstruct1"
     ctx.state["runs"][rid] = {"id": rid, "kind": "revise", "round": 1,
                               "status": "done", "sandbox": f"runs/{rid}"}
     sb = root / "runs" / rid / "revised"
     sb.mkdir(parents=True)
     (sb / "revision_report.json").write_text("{not json", encoding="utf-8")
-    final = {"stored": {"champion": "w1", "round": 1, "pin_id": rid},
+    final = {"stored": {"champion": "wstruct1", "round": 1, "pin_id": rid},
              "pin": {"id": rid, "produced_by_run": rid}}
     oi = pp.collect_open_review_items(ctx, final)
     check("F099 the corrupt ledger is recorded as an error",

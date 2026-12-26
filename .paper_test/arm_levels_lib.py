@@ -104,9 +104,9 @@ def test_rewrite_levels():
           nb.rewrite_levels(0, 2) == ["structural", "structural"])
     check("the remainder takes the level that is left",
           nb.rewrite_levels(2, 1) == ["structural", "sentence", "sentence"])
-    structural = nb.rewrite_prompt(Path("/tmp/x"), "r1_w1", 1, index=1, total=2,
+    structural = nb.rewrite_prompt(Path("/tmp/x"), "r1_wstruct1", 1, index=1, total=2,
                                    level="structural")
-    sentence = nb.rewrite_prompt(Path("/tmp/x"), "r1_w2", 1, index=2, total=2,
+    sentence = nb.rewrite_prompt(Path("/tmp/x"), "r1_wsent1", 1, index=2, total=2,
                                  level="sentence")
     check("the structural arm's prompt declares STRUCTURAL and asks for moves",
           "THIS ARM'S LEVEL: STRUCTURAL" in structural
@@ -117,7 +117,7 @@ def test_rewrite_levels():
           and "Level: sentence" in sentence
           and "same paragraphs in the same" in sentence)
     check("the level default follows the index/total when not given",
-          "THIS ARM'S LEVEL: SENTENCE" in nb.rewrite_prompt(Path("/tmp/x"), "r1_w2", 1,
+          "THIS ARM'S LEVEL: SENTENCE" in nb.rewrite_prompt(Path("/tmp/x"), "r1_wsent1", 1,
                                                             index=2, total=2))
     check("no unresolved token remains in either prompt",
           not re.search(r"@@[A-Z_]+@@", structural + sentence))
@@ -147,23 +147,23 @@ def test_diff_ledger_rule_and_report():
         "| id | donor | location | size | donor says | self says | verdict | "
         "revalidated | why | effect | artifact | finding effect |\n"
         "|---|---|---|---|---|---|---|---|---|---|---|---|\n"
-        "| D-001 | w1 | p3 | large | x | y | port | confirmed | better flow | none | "
+        "| D-001 | wstruct1 | p3 | large | x | y | port | confirmed | better flow | none | "
         "integrated/work/diffs/D-001.md | preserves F-002 |\n"
-        "| D-002 | w2 | p9 | small | a | b | keep-self | rejected | self is precise | "
+        "| D-002 | wsent1 | p9 | small | a | b | keep-self | rejected | self is precise | "
         "none |  |  |\n", encoding="utf-8")
-    rep = nb.integration_ledger_report(out, ["w1", "w2"], expect_both_levels=True)
+    rep = nb.integration_ledger_report(out, ["wstruct1", "wsent1"], expect_both_levels=True)
     check("both size classes are seen", rep["both_levels"] is True, str(rep))
     check("the row without an artifact is reported",
-          rep["missing_artifact"] == ["w2"], str(rep["missing_artifact"]))
+          rep["missing_artifact"] == ["wsent1"], str(rep["missing_artifact"]))
     check("the row without a finding effect is reported",
-          rep["missing_finding"] == ["w2"], str(rep["missing_finding"]))
+          rep["missing_finding"] == ["wsent1"], str(rep["missing_finding"]))
     check("a `preserves` row is not an undo", not rep["undoes"], str(rep["undoes"]))
     check("every row's Rule 1B revalidation verdict is read",
           rep["missing_revalidated"] == [] and rep["invalid_ports"] == [], str(rep))
     (out / "DIFF_LEDGER.md").write_text(
         (out / "DIFF_LEDGER.md").read_text(encoding="utf-8").replace(
             "| port | confirmed |", "| port | rejected |"), encoding="utf-8")
-    bad = nb.integration_ledger_report(out, ["w1", "w2"], expect_both_levels=True)
+    bad = nb.integration_ledger_report(out, ["wstruct1", "wsent1"], expect_both_levels=True)
     check("a port without `revalidated: confirmed` is an invalid port",
           len(bad["invalid_ports"]) == 1 and "revalidated=rejected" in bad["invalid_ports"][0],
           str(bad["invalid_ports"]))
@@ -171,12 +171,12 @@ def test_diff_ledger_rule_and_report():
         (out / "DIFF_LEDGER.md").read_text(encoding="utf-8").replace("preserves F-002",
                                                                      "undoes F-002"),
         encoding="utf-8")
-    rep2 = nb.integration_ledger_report(out, ["w1", "w2"], expect_both_levels=True)
+    rep2 = nb.integration_ledger_report(out, ["wstruct1", "wsent1"], expect_both_levels=True)
     check("an `undoes` row is surfaced", rep2["undoes"] and "F-002" in rep2["undoes"][0],
           str(rep2["undoes"]))
     check("a donor missing from the table is surfaced",
-          nb.integration_ledger_report(out, ["w1", "w3"], expect_both_levels=True)
-          ["donors_absent"] == ["w3"])
+          nb.integration_ledger_report(out, ["wstruct1", "wstruct2"], expect_both_levels=True)
+          ["donors_absent"] == ["wstruct2"])
 
 
 # ---------------------------------------------------------------------------
@@ -242,14 +242,14 @@ def test_language_pass_contract_and_prompts():
           and "UNAUDITED" in rule)
     check("the rule demands a code-side re-scan after each step",
           "AFTER EACH STEP, re-run the code-side scan" in rule)
-    for builder, args in ((nb.rewrite_prompt, ("r1_w1", 1)),
+    for builder, args in ((nb.rewrite_prompt, ("r1_wstruct1", 1)),
                           (nb.integrate_prompt, ("r1_i1", 1)),
                           (nb.revise_prompt, ("r1_a2_revise", 1))):
         if builder is nb.rewrite_prompt:
             text = builder(Path("/tmp/x"), args[0], args[1], index=1, total=2)
         elif builder is nb.integrate_prompt:
             text = builder(Path("/tmp/x"), args[0], args[1], self_id="a1",
-                           other_ids=["w1"], )
+                           other_ids=["wstruct1"], )
         else:
             text = builder(Path("/tmp/x"), args[0], args[1])
         check(f"{builder.__name__} carries the language pass with its own R6 path",
@@ -282,11 +282,11 @@ def test_language_pass_contract_and_prompts():
     # `--strict-artifacts off` is the opt-out that records it as a warning.
     ctx_strict = type("C", (), {"cfg": {}})()
     errs2, warns2 = [], []
-    nb.check_language_pass(ctx_strict, {"id": "r1_w1"}, pkg, "rewrite", errs2, warns2)
+    nb.check_language_pass(ctx_strict, {"id": "r1_wstruct1"}, pkg, "rewrite", errs2, warns2)
     check("under the default (strict) policy the gap is an ERROR", bool(errs2), str(errs2)[:160])
     ctx = type("C", (), {"cfg": {"artifact_policy": "off"}})()
     errs, warns = [], []
-    nb.check_language_pass(ctx, {"id": "r1_w1"}, pkg, "rewrite", errs, warns)
+    nb.check_language_pass(ctx, {"id": "r1_wstruct1"}, pkg, "rewrite", errs, warns)
     check("under --strict-artifacts off the gap is a recorded WARNING",
           not errs and any("language pass" in w for w in warns), str(warns)[:160])
 
@@ -322,7 +322,7 @@ def test_judge_writing_rubric():
         r"\bround\b": "round", r"\barm\b": "arm", r"\brewrite\b": "rewrite",
         r"\brevised\b": "revised", r"\brevision\b": "revision",
         r"\bintegration\b": "integration", r"\bmerge\b": "merge",
-        r"\bchampion\b": "champion", r"\b(?:a1|a2|w1|i1)\b": "arm id",
+        r"\bchampion\b": "champion", r"\b(?:a1|a2|wstruct1|i1)\b": "arm id",
         r"\br\d+_judge": "round-prefixed run id", r"CHANGELOG": "bookkeeping name",
         r"MANUAL_STEPS": "bookkeeping name", r"REVISION_REPORT": "bookkeeping name",
         r"DIFF_LEDGER": "bookkeeping name", r"AUTHOR TO COMPLETE": "marker",

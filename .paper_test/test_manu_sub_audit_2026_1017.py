@@ -168,7 +168,7 @@ def test_author_to_complete_policy():
                                    author_to_complete="document"),
         "integrate": pp.integrate_prompt(Path("/tmp/sb"), "r1_i1", 1, "a1", ["a2"],
                                          author_to_complete="document"),
-        "rewrite": pp.rewrite_prompt(Path("/tmp/sb"), "r1_w1", 1,
+        "rewrite": pp.rewrite_prompt(Path("/tmp/sb"), "r1_wstruct1", 1,
                                      author_to_complete="document"),
     }
     all_doc = "\n".join(prompts.values())
@@ -186,7 +186,7 @@ def test_author_to_complete_policy():
                                             author_to_complete=mode),
                  "integrate": pp.integrate_prompt(Path("/tmp/sb"), "r1_i1", 1, "a1",
                                                   ["a2"], author_to_complete=mode),
-                 "rewrite": pp.rewrite_prompt(Path("/tmp/sb"), "r1_w1", 1,
+                 "rewrite": pp.rewrite_prompt(Path("/tmp/sb"), "r1_wstruct1", 1,
                                               author_to_complete=mode)}
         all_text = "\n".join(texts.values())
         for idx, row in enumerate(pp.HANDOFF_PROMPT_REWRITES):

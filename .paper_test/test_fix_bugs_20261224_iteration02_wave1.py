@@ -61,7 +61,7 @@ class _WQ:
         (self.sb / "source").mkdir()
         (self.sb / "source" / "ev.txt").write_text("n = 20", encoding="utf-8")
         (self.out / "letter.md").write_text("n = 10\n", encoding="utf-8")
-        self.rec = {"id": "r1_w1", "kind": kind, "round": 1,
+        self.rec = {"id": "r1_wstruct1", "kind": kind, "round": 1,
                     "write_retry_policy": {"retries": 0, "retry_backoff": 0,
                                            "retry_backoff_max": 0}}
         self.calls = []
@@ -501,10 +501,10 @@ def test_required_writer_problem_and_prune_archive():
                                           "champion_audit": "on-with-both-judged"},
                           state={}, reports_dir=root / "reports",
                           sandbox_of=lambda rec: root / rec.get("sandbox", ""))
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     (sb / "rewritten").mkdir(parents=True)
     write(sb / "rewritten" / "m.md", "body\n")
-    rec = {"id": "r1_w1", "kind": "rewrite", "round": 1, "sandbox": "runs/r1_w1",
+    rec = {"id": "r1_wstruct1", "kind": "rewrite", "round": 1, "sandbox": "runs/r1_wstruct1",
            "write_audit": "on"}
     prob = pp.required_writer_problem(ctx, rec)
     check("F14/F48 explicit per-run write_audit='on' overrides an off config default",
@@ -537,16 +537,16 @@ def test_required_writer_problem_and_prune_archive():
     state_path = proot / "state.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))
     state["rounds"]["1"] = {"round": 1, "status": "done"}
-    wsb = proot / "runs" / "r1_w1"
+    wsb = proot / "runs" / "r1_wstruct1"
     (wsb / "rewritten").mkdir(parents=True)
     write(wsb / "rewritten" / "m.md", "body\n")
     write(wsb / "PROMPT.md", "mandate\n")
     wq = {"status": "done", "role": "rewrite",
           "artifact_digest": pp._write_owned_digest(wsb / "rewritten"),
           "input_digests": {"PROMPT.md": pp._write_input_digest(wsb / "PROMPT.md")}}
-    state["runs"]["r1_w1"] = {
-        "id": "r1_w1", "kind": "rewrite", "round": 1, "status": "done",
-        "sandbox": "runs/r1_w1", "write_audit": "on", "write_quality": wq,
+    state["runs"]["r1_wstruct1"] = {
+        "id": "r1_wstruct1", "kind": "rewrite", "round": 1, "status": "done",
+        "sandbox": "runs/r1_wstruct1", "write_audit": "on", "write_quality": wq,
         "attempts": 1, "stage_attempts": 1}
     psb = proot / "runs" / "r1_keep"
     write(psb / "non-revised" / "raw-data" / "secret.tsv", "x\n")
@@ -563,7 +563,7 @@ def test_required_writer_problem_and_prune_archive():
                             capture_output=True, text=True, timeout=120)
     finally:
         os.chmod(hidden, 0o755)
-    archived = proot / "reports" / "write_quality" / "r1_w1.json"
+    archived = proot / "reports" / "write_quality" / "r1_wstruct1.json"
     check("F16/F49 prune archives a done non-revise writer receipt before deletion",
           pr.returncode == 0 and not wsb.exists() and archived.is_file()
           and json.loads(archived.read_text(encoding="utf-8")).get("role") == "rewrite",
@@ -573,7 +573,7 @@ def test_required_writer_problem_and_prune_archive():
           pr.stdout[-400:])
     ctx2 = pp.Ctx(proot)
     ctx2.load()
-    rec_after = ctx2.run("r1_w1")
+    rec_after = ctx2.run("r1_wstruct1")
     check("F49 after prune, decide's replay accepts the archived writer receipt",
           pp.required_writer_problem(ctx2, rec_after) == "",
           pp.required_writer_problem(ctx2, rec_after))
@@ -918,15 +918,15 @@ def _build_judge_root(tmp: Path):
     rec["status"] = "done"
     rec["corpus_digest"] = pp.recompute_corpus_digest(ctx, 1, "a1")
     rec["content_fingerprint"] = pp.corpus_content_fingerprint(ctx, 1, "a1")
-    rid = pp.rid_for_fresh(1, "w1")
+    rid = pp.rid_for_fresh(1, "wstruct1")
     out = root / "runs" / rid / "rewritten"
     out.mkdir(parents=True)
     (out / "manuscript-b.md").write_text("# Title\n\nAlt body.\n", encoding="utf-8")
-    r2 = ctx.register(rid, "rewrite", 1, f"runs/{rid}", produces="w1",
+    r2 = ctx.register(rid, "rewrite", 1, f"runs/{rid}", produces="wstruct1",
                       source_id="a1")
     r2["status"] = "done"
-    r2["corpus_digest"] = pp.recompute_corpus_digest(ctx, 1, "w1")
-    r2["content_fingerprint"] = pp.corpus_content_fingerprint(ctx, 1, "w1")
+    r2["corpus_digest"] = pp.recompute_corpus_digest(ctx, 1, "wstruct1")
+    r2["content_fingerprint"] = pp.corpus_content_fingerprint(ctx, 1, "wstruct1")
     ctx.save_state()
     return ctx
 
@@ -946,7 +946,7 @@ def test_response_advisory_and_finalize_round():
                      "reason": "post-repair residual", "recorded": "now",
                      "items": [{"id": "B-RESP", "issue": "letter claim unsupported"}]}}}
     final = {"round": 1,
-             "stored": {"champion": "w1", "pin_path": "pinned/r1_w1",
+             "stored": {"champion": "wstruct1", "pin_path": "pinned/r1_wstruct1",
                         "pin_digest": "d" * 64, "winner_dir": "round1_winner",
                         "plan": {}},
              "pin": {"digest": "d" * 64}}
@@ -1028,14 +1028,14 @@ def test_response_advisory_and_finalize_round():
     fctx = _build_judge_root(ft)
     fctx.round_rec(1).update(status="pending", incomplete_detail="old champion block")
     fctx.state["rounds"]["1"] = fctx.round_rec(1)
-    field = [{"id": "orig"}, {"id": "w1"}]
-    agg = {"field": ["orig", "w1"], "field_size": 2, "scores_per_version": 1,
+    field = [{"id": "orig"}, {"id": "wstruct1"}]
+    agg = {"field": ["orig", "wstruct1"], "field_size": 2, "scores_per_version": 1,
            "stats": {"orig": {"median": 0.0, "mean": 0.0, "iqr": 0.0},
-                     "w1": {"median": 0.0, "mean": 0.0, "iqr": 0.0}},
+                     "wstruct1": {"median": 0.0, "mean": 0.0, "iqr": 0.0}},
            "diagnostics": {}, "anti_regression_rule": None,
            "base_id": "A1", "base_rep": "orig"}
-    sel = {"champion": "w1", "champion_rep": "w1", "ranking": [], "trace": []}
-    pin = {"id": "r1_w1", "digest": "d" * 64}
+    sel = {"champion": "wstruct1", "champion_rep": "wstruct1", "ranking": [], "trace": []}
+    pin = {"id": "r1_wstruct1", "digest": "d" * 64}
     with mock.patch.object(pp, "round_counts", lambda c, r: (1, 0)), \
             mock.patch.object(pp, "round_rewrite_split", lambda c, r: (1, 0)), \
             mock.patch.object(pp, "round_integrators", lambda c, r: 0), \
@@ -1061,7 +1061,7 @@ def test_structured_recovery_code_and_docs_contracts():
     blocked = SimpleNamespace(runs=lambda round_no=None: [
         {"id": "r1_champion_audit", "blocked_author_work": [{"id": "V-001"}]}])
     plain = SimpleNamespace(runs=lambda round_no=None: [
-        {"id": "r1_w1", "last_error": "post-repair verification found unresolved "
+        {"id": "r1_wstruct1", "last_error": "post-repair verification found unresolved "
                                       "defects; author action required"}])
     check("F27 recovery code comes from the structured blocked record, not the message",
           pp._round_incomplete_recovery_code(blocked, 1) == "BLOCKED_AUTHOR_WORK"

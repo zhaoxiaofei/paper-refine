@@ -269,7 +269,7 @@ def test_f208_auto_round_payload():
     class _Ctx:
         def run(self, rid):
             return {"id": rid, "corpus_digest": "d" * 64}
-    _agg, sel = pp.auto_round_payload(_Ctx(), 1, vid="w1", mode="revise")
+    _agg, sel = pp.auto_round_payload(_Ctx(), 1, vid="wstruct1", mode="revise")
     row = (sel.get("ranking") or [{}])[0]
     check("F208 an auto-promoted row has no fabricated zero-defect burden",
           row.get("burden") is None and row.get("severity_counts") is None,

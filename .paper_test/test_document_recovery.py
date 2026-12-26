@@ -257,10 +257,10 @@ def main() -> int:
     rec, sb = build_revise_sandbox(ctx)
     rec["status"] = "done"
     recb = ctx.register("r1_i1", "integrate", 1, "runs/r1_i1", self_id="a1",
-                        other_ids=["w1"], pool_ids=["a1", "w1"])
+                        other_ids=["wstruct1"], pool_ids=["a1", "wstruct1"])
     sb17 = ctx.runs_dir / "r1_i1"
     shutil.copytree(sb / "revised", sb17 / "self", dirs_exist_ok=True)
-    shutil.copytree(sb / "revised", sb17 / "others" / "w1", dirs_exist_ok=True)
+    shutil.copytree(sb / "revised", sb17 / "others" / "wstruct1", dirs_exist_ok=True)
     shutil.copytree(ctx.pristine, sb17 / "non-revised")
     rev17 = sb17 / "integrated"
     rev17.mkdir()
@@ -273,7 +273,7 @@ def main() -> int:
     (rev17 / "DIFF_LEDGER.md").write_text(
         "| id | donor | location | size | verdict | revalidated | artifact | "
         "finding effect |\n|---|---|---|---|---|---|---|---|\n"
-        "| D1 | w1 | (whole package) | small | keep-self | rejected | "
+        "| D1 | wstruct1 | (whole package) | small | keep-self | rejected | "
         "self/(unchanged) | none |\n", encoding="utf-8")
     (rev17 / "CHANGELOG.md").write_text("# changelog\n")
     (sb17 / "_pipeline_done.json").write_text(json.dumps(
@@ -428,7 +428,7 @@ def main() -> int:
           pre["missing"] == ["Dataset-a.csv"] and not pre["added"],
           json.dumps({k: pre[k] for k in ("missing", "added")}))
     warns = []
-    info = nb.backfill_missing_files(_Ctx(), {"id": "r1_w1", "kind": "rewrite"},
+    info = nb.backfill_missing_files(_Ctx(), {"id": "r1_wstruct1", "kind": "rewrite"},
                                      [(base, "", ())], warns)
     check("D12 the dropped sibling is restored from the base",
           info["restored"] == ["Dataset-a.csv"]

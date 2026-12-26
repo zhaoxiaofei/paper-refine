@@ -479,38 +479,38 @@ def _census_row(sev="critical", tier="correctness", source="own", n=1):
 
 
 def test_f090_missing_census_row():
-    stats = {"w1": _stat(), "w2": _stat()}
-    census = {"w1": _census_row()}
-    sel = pp.derive_ranking(stats, ["w1", "w2"], None, census, 2)
-    row2 = next(r for r in sel["ranking"] if r["id"] == "w2")
+    stats = {"wstruct1": _stat(), "wsent1": _stat()}
+    census = {"wstruct1": _census_row()}
+    sel = pp.derive_ranking(stats, ["wstruct1", "wsent1"], None, census, 2)
+    row2 = next(r for r in sel["ranking"] if r["id"] == "wsent1")
     check("F090 a version with no census row cannot beat a fatal-defect version",
-          sel["champion"] == "w1", f"champion={sel['champion']}")
+          sel["champion"] == "wstruct1", f"champion={sel['champion']}")
     check("F090 its census is missing evidence, not a zero row",
           row2.get("severity_counts") is None and row2.get("burden") is None
           and pp.champion_sort_key(row2)[2] == (1, 0),
           str(row2.get("severity_counts")))
     # A genuine all-zero census row still ranks ahead of a defect: the fix must
     # distinguish "no row" from "clean row".
-    sel2 = pp.derive_ranking({"w1": _stat(), "w2": _stat()}, ["w1", "w2"], None,
-                             {"w1": _census_row(), "w2": _census_row(n=0)}, 2)
-    check("F090 a genuine all-zero census row still wins", sel2["champion"] == "w2",
+    sel2 = pp.derive_ranking({"wstruct1": _stat(), "wsent1": _stat()}, ["wstruct1", "wsent1"], None,
+                             {"wstruct1": _census_row(), "wsent1": _census_row(n=0)}, 2)
+    check("F090 a genuine all-zero census row still wins", sel2["champion"] == "wsent1",
           str(sel2["champion"]))
 
 
 def test_f091_partial_stats_row():
-    stats = {"w1": _stat()}
-    del stats["w1"]["vs_base"]
+    stats = {"wstruct1": _stat()}
+    del stats["wstruct1"]["vs_base"]
     try:
-        sel = pp.derive_ranking(stats, ["w1"], None, {}, 2)
+        sel = pp.derive_ranking(stats, ["wstruct1"], None, {}, 2)
         raised = ""
     except Exception as e:                                            # noqa: BLE001
         sel, raised = {}, f"{type(e).__name__}: {e}"
     check("F091 a missing reported statistic does not abort champion selection",
-          not raised and sel.get("champion") == "w1", raised)
-    stats2 = {"w1": _stat()}
-    del stats2["w1"]["median"]
+          not raised and sel.get("champion") == "wstruct1", raised)
+    stats2 = {"wstruct1": _stat()}
+    del stats2["wstruct1"]["median"]
     try:
-        sel2 = pp.derive_ranking(stats2, ["w1"], None, {}, 2)
+        sel2 = pp.derive_ranking(stats2, ["wstruct1"], None, {}, 2)
         raised = ""
     except Exception as e:                                            # noqa: BLE001
         sel2, raised = {}, f"{type(e).__name__}: {e}"

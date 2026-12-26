@@ -47,7 +47,7 @@ class RepairedIds(unittest.TestCase):
         # The repaired candidate must not become a pool member: the mask and the
         # integration-arm count depend on the pool's M+N shape.
         self.assertEqual(pp.round_pool_ids(0, 1), ["a1", "a2"])
-        self.assertEqual(pp.round_pool_ids(1, 2), ["a1", "w1", "a2", "a3"])
+        self.assertEqual(pp.round_pool_ids(1, 2), ["a1", "wstruct1", "a2", "a3"])
 
     def test_candidate_needs_repair_and_verification(self):
         runs = {"r1_a2r_repair": {"status": "done"}}

@@ -2,7 +2,7 @@
 """Fix-wave-1 regression checks for paper_pipeline_parts/p18_helpers.py (batch K_p18).
 
   F75  a nested LaTeX include is counted once (master only), not twice
-  F96  `--only reviser0` / w0 / i0 dies instead of selecting a no-op session
+  F96  `--only reviser0` / wsent0 / i0 dies instead of selecting a no-op session
   F119 a `[mcp_servers.x.env]` line inside a TOML multi-line string is not config
   F180 the _reference_entry_keys docstring no longer claims .bib/.bbl key compare
   F181 a fractional/bool style limit is dropped, not truncated
@@ -72,7 +72,7 @@ def test_f75_nested_include():
 
 
 def test_f96_zero_index():
-    for raw in ("reviser0", "2:reviser0", "w0", "i0", "rewriter0"):
+    for raw in ("reviser0", "2:reviser0", "wsent0", "i0", "wsent0"):
         try:
             pp.parse_only_spec(raw)
             died = False

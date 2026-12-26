@@ -89,12 +89,12 @@ def check_f064() -> None:
 
 
 def check_f065() -> None:
-    print("\n== F065: the harness docs state the defect audit's real precedence ==")
+    print("\n== F065: the harness docs state the defect triage's real precedence ==")
     docs = (WS / "docs" / "agent-harnesses.md").read_text(encoding="utf-8")
     flat = " ".join(docs.split())
-    check("F065 docs state the opt-in defect-audit backend policy",
+    check("F065 docs state the opt-in defect-triage backend policy",
           "audits are OFF by default" in flat
-          and "PAPER_DEFECT_AUDIT_CMD" in flat
+          and "PAPER_DEFECT_TRIAGE_CMD" in flat
           and "leaves both audits OFF" in flat)
 
 
@@ -110,21 +110,21 @@ def check_f066() -> None:
 def check_f115_f116() -> None:
     print("\n== F115/F116: audit prompt wrapper + TP-reason gate ==")
     np = sys.modules.get("fixbugs1125_np") or load("fixbugs1125_np", "paper_refine_pipeline.py")
-    prompt = np._defect_audit_prompt(1, 2)
+    prompt = np._defect_triage_prompt(1, 2)
     check("F115 the prompt describes the defects.json wrapper object",
           "`defects` array" in prompt)
     check("F116 'a b c' / 'a a b' are not a basis",
-          not np._defect_audit_reason_ok("a b c")
-          and not np._defect_audit_reason_ok("a a b"))
+          not np._defect_triage_reason_ok("a b c")
+          and not np._defect_triage_reason_ok("a a b"))
     check("F116 'see the file' is not a basis",
-          not np._defect_audit_reason_ok("see the file"))
+          not np._defect_triage_reason_ok("see the file"))
     check("F116 a concrete file:line basis is accepted",
-          np._defect_audit_reason_ok("checked main.md:4"))
+          np._defect_triage_reason_ok("checked main.md:4"))
     check("F116 existing real bases still pass",
-          np._defect_audit_reason_ok("stub reason")
-          and np._defect_audit_reason_ok("checked the quoted text")
-          and np._defect_audit_reason_ok("text present at line 42")
-          and np._defect_audit_reason_ok("base/main.md:12 quotes the sentence"))
+          np._defect_triage_reason_ok("stub reason")
+          and np._defect_triage_reason_ok("checked the quoted text")
+          and np._defect_triage_reason_ok("text present at line 42")
+          and np._defect_triage_reason_ok("base/main.md:12 quotes the sentence"))
 
 
 def check_f006() -> None:
@@ -176,7 +176,7 @@ def check_f006() -> None:
         for name, value in saved.items():
             setattr(np, name, value)
     check("F006 a planted others/ symlink is refused before a donor is written outside",
-          not (outside / "w1").exists()
+          not (outside / "wstruct1").exists()
           and "refusing to create output directory" in raised,
           f"raised={raised!r} outside={sorted(p.name for p in outside.iterdir())}")
 

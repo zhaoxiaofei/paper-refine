@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""g6_audit -- regression tests for the defect-audit fixes (F099, F100, F101,
+"""g6_audit -- regression tests for the defect-triage fixes (F099, F100, F101,
 F102, F108).
 
 Run:  python3 .paper_test/test_fix_bugs_20261119_g6_audit.py
@@ -10,12 +10,12 @@ Every check FAILS on the pre-fix tree and PASSES on the fixed one:
           "n/a n/a") is not a usable audit basis;
   * F100  a stored ok:true audit with an unlabelled row is not reused as a
           successful audit and does not rebuild the TP-only family;
-  * F101  a failed re-audit removes the previous successful auditedTP_* files
+  * F101  a failed re-audit removes the previous successful triageTP_* files
           instead of leaving a successful-looking record beside ok:false;
-  * F102  if the old audit.json cannot be removed, the attempt fails instead of
+  * F102  if the old triage.json cannot be removed, the attempt fails instead of
           reading the previous run's verdicts as its own;
-  * F108  an audit.json symlink is refused: the target is never copied into
-          reports/.../audit.previous.json.
+  * F108  an triage.json symlink is refused: the target is never copied into
+          reports/.../triage.previous.json.
 """
 from __future__ import annotations
 
@@ -90,17 +90,17 @@ def stub_audit(reason: str = GOOD_REASON, label: str = "TP") -> list:
         "import json;"
         "d=json.load(open('defects.json'));"
         "v=[{'defect_id':x['defect_id'],'label':%r,'reason':%r} for x in d['defects']];"
-        "json.dump({'verdicts':v},open('audit.json','w'))" % (label, reason)
+        "json.dump({'verdicts':v},open('triage.json','w'))" % (label, reason)
     )
     return [sys.executable, "-c", code]
 
 
 def audited_files(ctx) -> list:
-    return sorted(p.name for p in ctx.reports_dir.glob("round1_auditedTP_*"))
+    return sorted(p.name for p in ctx.reports_dir.glob("round1_triageTP_*"))
 
 
 def meta_of(ctx) -> dict:
-    p = ctx.reports_dir / "round1_defect_audit.json"
+    p = ctx.reports_dir / "round1_defect_triage.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
 
 
@@ -111,12 +111,12 @@ def test_f099() -> None:
     print("\n== F099: repeated filler tokens are rejected ==")
     for value in ("x x x", "ok ok ok", "n/a n/a", "x", "checked", "ok",
                   "abc abc abc"):
-        check(f"F099 {value!r} is filler", not pp._defect_audit_reason_ok(value))
+        check(f"F099 {value!r} is filler", not pp._defect_triage_reason_ok(value))
     for value in ("stub reason", "checked the quoted text",
                   "quoted text present at Results paragraph 2",
                   "text present at line 42"):
         check(f"F099 {value!r} is a real basis",
-              pp._defect_audit_reason_ok(value))
+              pp._defect_triage_reason_ok(value))
 
 
 # ---------------------------------------------------------------------------
@@ -126,16 +126,16 @@ def test_f100() -> None:
     print("\n== F100: incomplete stored audit is not reused as success ==")
     ctx = make_ctx(scratch("g6_f100_"))
     agg = synthetic_agg()
-    first = pp.write_round_defect_audit(ctx, 1, agg=agg, agent_cmd=stub_audit(),
+    first = pp.write_round_defect_triage(ctx, 1, agg=agg, agent_cmd=stub_audit(),
                                         timeout=60)
     check("F100 the first audit succeeds", first.get("ok") is True, first)
     check("F100 the first audit writes the TP-only family", bool(audited_files(ctx)),
           audited_files(ctx))
     meta = meta_of(ctx)
     meta["verdicts"][0]["label"] = ""
-    (ctx.reports_dir / "round1_defect_audit.json").write_text(json.dumps(meta),
+    (ctx.reports_dir / "round1_defect_triage.json").write_text(json.dumps(meta),
                                                               encoding="utf-8")
-    again = pp.write_round_defect_audit(ctx, 1, agg=agg, agent_cmd=stub_audit(),
+    again = pp.write_round_defect_triage(ctx, 1, agg=agg, agent_cmd=stub_audit(),
                                         timeout=60)
     check("F100 a stored unlabelled row is not a successful reuse",
           again.get("used") is True and again.get("reused") is True
@@ -154,41 +154,41 @@ def test_f100() -> None:
 # F101 -- a failed re-audit removes the previous successful family
 # ---------------------------------------------------------------------------
 def test_f101() -> None:
-    print("\n== F101: a failed re-audit leaves no stale auditedTP_* files ==")
+    print("\n== F101: a failed re-audit leaves no stale triageTP_* files ==")
     ctx = make_ctx(scratch("g6_f101_"))
     agg = synthetic_agg()
-    first = pp.write_round_defect_audit(ctx, 1, agg=agg, agent_cmd=stub_audit(),
+    first = pp.write_round_defect_triage(ctx, 1, agg=agg, agent_cmd=stub_audit(),
                                         timeout=60)
     check("F101 the first audit succeeds and writes the family",
           first.get("ok") is True and len(audited_files(ctx)) == 5,
           (first.get("ok"), audited_files(ctx)))
-    failed = pp.write_round_defect_audit(ctx, 1, agg=agg,
+    failed = pp.write_round_defect_triage(ctx, 1, agg=agg,
                                          agent_cmd=[sys.executable, "-c", "pass"],
                                          timeout=60, force=True)
     check("F101 the forced re-audit fails", failed.get("ok") is False, failed)
-    check("F101 the previous auditedTP family is gone", audited_files(ctx) == [],
+    check("F101 the previous triageTP family is gone", audited_files(ctx) == [],
           audited_files(ctx))
     check("F101 the round record says ok:false", meta_of(ctx).get("ok") is False,
           meta_of(ctx).get("ok"))
 
 
 # ---------------------------------------------------------------------------
-# F102 -- an un-removable old audit.json fails the attempt
+# F102 -- an un-removable old triage.json fails the attempt
 # ---------------------------------------------------------------------------
 def test_f102() -> None:
-    print("\n== F102: an un-removable old audit.json is a failed attempt ==")
+    print("\n== F102: an un-removable old triage.json is a failed attempt ==")
     ctx = make_ctx(scratch("g6_f102_"))
     agg = synthetic_agg()
-    first = pp.write_round_defect_audit(ctx, 1, agg=agg, agent_cmd=stub_audit(),
+    first = pp.write_round_defect_triage(ctx, 1, agg=agg, agent_cmd=stub_audit(),
                                         timeout=60)
     check("F102 the first audit succeeds", first.get("ok") is True, first)
-    sandbox = ctx.reports_dir / "defect_audit_round1"
-    check("F102 the first answer is on disk", (sandbox / "audit.json").is_file())
+    sandbox = ctx.reports_dir / "defect_triage_round1"
+    check("F102 the first answer is on disk", (sandbox / "triage.json").is_file())
 
     real_unlink = Path.unlink
 
     def fail_unlink(self, *args, **kwargs):
-        if self.name == "audit.json" and self.parent.name == "defect_audit_round1":
+        if self.name == "triage.json" and self.parent.name == "defect_triage_round1":
             raise OSError("simulated unlink failure")
         return real_unlink(self, *args, **kwargs)
 
@@ -196,7 +196,7 @@ def test_f102() -> None:
     try:
         # The agent writes NOTHING: pre-fix, the old answer is read as this
         # attempt's fresh verdicts.
-        second = pp.write_round_defect_audit(
+        second = pp.write_round_defect_triage(
             ctx, 1, agg=agg, agent_cmd=[sys.executable, "-c", "pass"],
             timeout=60, force=True)
     finally:
@@ -206,38 +206,38 @@ def test_f102() -> None:
           {k: second.get(k) for k in ("used", "ok", "error")})
     check("F102 no stale verdict is accepted as this attempt's answer",
           second.get("tp") == 0 and second.get("incomplete") == 1
-          and all(x["audit_label"] is None for x in second.get("labelled") or []),
+          and all(x["triage_label"] is None for x in second.get("labelled") or []),
           (second.get("tp"), second.get("incomplete"),
-           [x["audit_label"] for x in second.get("labelled") or []]))
+           [x["triage_label"] for x in second.get("labelled") or []]))
     check("F102 the failure is recorded on disk", meta_of(ctx).get("ok") is False,
           meta_of(ctx).get("ok"))
     check("F102 the previous submission is still archived as evidence",
-          (sandbox / "audit.previous.json").is_file())
+          (sandbox / "triage.previous.json").is_file())
 
 
 # ---------------------------------------------------------------------------
-# F108 -- a symlinked audit.json is refused, not copied
+# F108 -- a symlinked triage.json is refused, not copied
 # ---------------------------------------------------------------------------
 def test_f108() -> None:
-    print("\n== F108: a symlinked audit.json is refused ==")
+    print("\n== F108: a symlinked triage.json is refused ==")
     root = scratch("g6_f108_")
     ctx = make_ctx(root)
     secret_dir = scratch("g6_f108_secret_")
     secret = secret_dir / "host_secret.txt"
     secret.write_text("TOP-SECRET-HOST-CONTENT", encoding="utf-8")
-    sandbox = ctx.reports_dir / "defect_audit_round1"
+    sandbox = ctx.reports_dir / "defect_triage_round1"
     sandbox.mkdir(parents=True)
-    os.symlink(secret, sandbox / "audit.json")
+    os.symlink(secret, sandbox / "triage.json")
     check("F108 the fixture answer is a symlink",
-          (sandbox / "audit.json").is_symlink())
-    _verdicts, info = pp.run_defect_audit_agent(
+          (sandbox / "triage.json").is_symlink())
+    _verdicts, info = pp.run_defect_triage_agent(
         ctx, 1, {"defects": [{"defect_id": "r1-D0001"}]},
         [sys.executable, "-c", "pass"], timeout=60)
     check("F108 the symlinked answer is refused",
           info.get("ok") is False and "regular file" in (info.get("error") or ""),
           info.get("error"))
-    check("F108 the target is never copied into audit.previous.json",
-          not (sandbox / "audit.previous.json").exists(),
+    check("F108 the target is never copied into triage.previous.json",
+          not (sandbox / "triage.previous.json").exists(),
           sorted(p.name for p in sandbox.iterdir()))
     leaked = []
     for p in sandbox.rglob("*"):
@@ -254,16 +254,16 @@ def test_f108() -> None:
     # Legitimate behaviour is preserved: a REGULAR previous answer is archived
     # before the attempt clears it (F169).
     ctx2 = make_ctx(scratch("g6_f108b_"))
-    sandbox2 = ctx2.reports_dir / "defect_audit_round1"
+    sandbox2 = ctx2.reports_dir / "defect_triage_round1"
     sandbox2.mkdir(parents=True)
-    (sandbox2 / "audit.json").write_text(
+    (sandbox2 / "triage.json").write_text(
         json.dumps({"verdicts": [{"defect_id": "r1-D0001", "label": "TP",
                                   "reason": GOOD_REASON}]}), encoding="utf-8")
-    pp.run_defect_audit_agent(ctx2, 1, {"defects": [{"defect_id": "r1-D0001"}]},
+    pp.run_defect_triage_agent(ctx2, 1, {"defects": [{"defect_id": "r1-D0001"}]},
                               [sys.executable, "-c", "pass"], timeout=60)
     check("F108 a regular previous answer is still archived",
-          (sandbox2 / "audit.previous.json").is_file()
-          and "r1-D0001" in (sandbox2 / "audit.previous.json").read_text(
+          (sandbox2 / "triage.previous.json").is_file()
+          and "r1-D0001" in (sandbox2 / "triage.previous.json").read_text(
               encoding="utf-8"),
           sorted(p.name for p in sandbox2.iterdir()))
 

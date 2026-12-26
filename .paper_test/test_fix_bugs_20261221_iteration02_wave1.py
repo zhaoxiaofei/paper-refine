@@ -647,15 +647,15 @@ def t_f33_f41_f45():
           and "isinstance(_stop_raw, dict)" in p08src
           and "isinstance(_stop_raw, dict)" in p25src)
 
-    # F35 defect_audit command/record
+    # F35 defect_triage command/record
     try:
-        got = pp.resolve_defect_audit_cmd(SimpleNamespace(), None, False, recorded=5)
-        rec = pp.defect_audit_record(["x"], "recorded", previous=5)
+        got = pp.resolve_defect_triage_cmd(SimpleNamespace(), None, False, recorded=5)
+        rec = pp.defect_triage_record(["x"], "recorded", previous=5)
         ok35 = isinstance(got, tuple) and isinstance(rec, dict)
         err35 = str((got, rec))[:120]
     except Exception as exc:                                      # noqa: B001
         ok35, err35 = False, f"{type(exc).__name__}: {exc}"
-    check("F35 defect-audit resolution/record tolerate scalar records", ok35, err35)
+    check("F35 defect-triage resolution/record tolerate scalar records", ok35, err35)
 
     # F36 scalar non_shippable_strip / held_internal_readme_notes guards
     class ChampCtx:

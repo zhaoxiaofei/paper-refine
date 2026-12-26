@@ -122,8 +122,8 @@ def test_only_vocabulary():
           and not nb.only_is_template_stage_only(nb.parse_only_spec("conform,review"))
           # A judge selector is a session too: the spec runs the template
           # stage AND that judge session, so it is not "template stage only".
-          and not nb.only_is_template_stage_only(nb.parse_only_spec("conform,w1_j1"))
-          and not nb.only_is_template_stage_only(nb.parse_only_spec("conform,r1_judge_w2_j1"))
+          and not nb.only_is_template_stage_only(nb.parse_only_spec("conform,wstruct1_j1"))
+          and not nb.only_is_template_stage_only(nb.parse_only_spec("conform,r1_judge_wsent1_j1"))
           and nb.only_is_template_stage_only(nb.parse_only_spec("conform")))
 
 

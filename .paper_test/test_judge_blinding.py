@@ -337,7 +337,7 @@ def test_judge_prompt_and_ids():
         r"\bintegration\b": "the word 'integration'",
         r"\bmerge\b": "the word 'merge'",
         r"\bchampion\b": "the word 'champion'",
-        r"\b(?:a1|a2|w1|i1)\b": "an arm id",
+        r"\b(?:a1|a2|wstruct1|i1)\b": "an arm id",
         r"\br\d+_judge": "a round-prefixed run id",
         r"CHANGELOG": "a bookkeeping file name",
         r"MANUAL_STEPS": "a bookkeeping file name",
@@ -364,7 +364,7 @@ def test_judge_prompt_and_ids():
                                  "resolved": [], "introduced": [],
                                  "reason": "no material difference against v2 here"}]}
     rec = {"id": rid, "kind": "judge", "round": 2, "target_id": "tok9", "judge_index": 3,
-           "label_map": {"v1": "a2", "v2": "w1"}}
+           "label_map": {"v1": "a2", "v2": "wstruct1"}}
     errs, warns = nb.validate_judge_sheet(dict(ok_sheet), rec)
     check("a judge sheet WITHOUT a round field is accepted",
           not [e for e in errs if "round" in e], str(errs[:2]))

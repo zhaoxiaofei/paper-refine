@@ -50,9 +50,9 @@ def test_prompts():
     sb = Path("/tmp/paper_validate/sandbox")
     builders = {
         "review": np.review_prompt(sb, "r1_guided_review", 1),
-        "rewrite": np.rewrite_prompt(sb, "r1_w1", 1),
+        "rewrite": np.rewrite_prompt(sb, "r1_wstruct1", 1),
         "revise": np.revise_prompt(sb, "r1_a2_revise", 1),
-        "integrate": np.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1", "a2"]),
+        "integrate": np.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1", "a2"]),
         "judge": np.judge_prompt(sb, "r1_judge_t1_j1", 1, "t1", 1, 3, ["v1", "v2", "v3"]),
     }
     for name, text in builders.items():
@@ -414,7 +414,7 @@ def test_structured_output_exemption():
     write(jsb / "judge_review" / "work" / "norm_target" / "f0001.docx", b"NOT A ZIP")
     write(jsb / "judge_review" / "artifacts" / "broken.docx", b"NOT A ZIP")
     jrec = {"kind": "judge", "id": "judge_tok_j1", "round": 1, "sandbox": "runs/judge_tok_j1",
-            "target_id": "w1", "judge_index": 1, "inputs_manifest": {}}
+            "target_id": "wstruct1", "judge_index": 1, "inputs_manifest": {}}
     jprobs = np.structured_output_problems(ctx, jrec)
     check("a truncated .docx in the judge's own work/ scratch is ignored",
           not any("judge_review/work/" in p for p in jprobs), str(jprobs)[:160])
@@ -485,7 +485,7 @@ def test_panel_gaps_cleared():
     ctx = make_ctx(tmp)
     rrec = ctx.round_rec(1)
     rrec["panel_gaps"] = {"gaps": ["a2"], "round": 1}
-    round_ids = ["a1", "w1", "w2", "a2", "i1", "i2", "i3", "i4"]   # the default plan
+    round_ids = ["a1", "wstruct1", "wsent1", "a2", "i1", "i2", "i3", "i4"]   # the default plan
     agg = {"field_size": 4, "scores_per_version": 6,
            "stats": {v: {} for v in round_ids}, "base_rep": "orig", "base_id": "a1",
            "diagnostics": {"sheets_used": 0, "sheets_expected": 0, "unresolved": [],

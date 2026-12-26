@@ -116,7 +116,7 @@ def test_order():
     check("the root whose source is inside the other is placed AFTER it",
           got == [root_a.name, root_b.name], str(got))
     lone = tmp / "run-lone-ccccccc"
-    write_decision(lone, tmp / "not-a-root", [round_rec(1, "w1", 0.0, 0.0, 2, 0.0, 0.0)])
+    write_decision(lone, tmp / "not-a-root", [round_rec(1, "wstruct1", 0.0, 0.0, 2, 0.0, 0.0)])
     got2 = [Path(p).name for p in np.trend_order([str(lone), str(root_b), str(root_a)])]
     check("an unlinked root keeps its given position instead of breaking the chain",
           got2[0] == lone.name and got2[1:] == [root_a.name, root_b.name], str(got2))

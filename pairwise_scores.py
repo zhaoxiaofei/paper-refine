@@ -6,7 +6,7 @@ Each worksheet is one round. The tab is the run directory with the shared
 ``12to13-092216-e1cdf83_r1``.
 
 Rows and columns are version ids from ``member`` and ``opponent_id``
-(``orig``, ``a2``, ``i1``, ``w1``, …), not the ``v1`` / ``v2`` labels.
+(``orig``, ``a2``, ``i1``, ``wstruct1``, …), not the ``v1`` / ``v2`` labels.
 Row 1 is the column names and column A is the row names. The cell at
 row version R and column version C is the mean ``credited`` score of R
 against C. Positive means R was judged better than C. A versus B is not
@@ -52,7 +52,7 @@ ROUND_NAME = re.compile(r"round(\d+)", re.IGNORECASE)
 
 
 def version_sort_key(label: str) -> tuple:
-    """``orig`` first, then ids such as ``a2``, ``i1``, ``r1_i3``, ``w2``."""
+    """``orig`` first, then ids such as ``a2``, ``i1``, ``r1_i3``, ``wsent1``."""
     text = str(label).strip()
     lowered = text.lower()
     if lowered in {"orig", "original", "target"}:
@@ -616,7 +616,7 @@ def add_description_sheet(workbook, cubes, index_rows, how: str) -> None:
         ("Sign", "Positive means the row version was judged better than the column version. Negative means the row version was judged worse. Zero is only the aggregate: it does not mean the judges agreed (for example +4 and -4 average to 0); read n and the per-judge cell comment before treating a zero as equality."),
         ("Not symmetric", "A versus B is not the negative of B versus A. Each direction is its own judgment and can differ in size and in sign. If one direction was not judged, that cell is blank. The blank is never filled by flipping the sign of the other direction."),
         ("Diagonal", "An em dash. A version is not compared with itself."),
-        ("Version ids", "Taken from member and opponent_id: orig, a2, i1, i2, w1, w2, r1_i3, and similar ids. The v1, v2, v3 values in opponent_label are not version names and are not used as row or column names."),
+        ("Version ids", "Taken from member and opponent_id: orig, a2, i1, i2, wstruct1, wsent1, r1_i3, and similar ids. The v1, v2, v3 values in opponent_label are not version names and are not used as row or column names."),
         ("This file", directed_score_note(cubes, how)),
         ("Extra", "The output associated with the current sheet is given as the input to the round associated with the next sheet. If the next round is characterized by the suffix `_r1`, then another instance of paper_refine_pipeline.py was launched to start the next round using the champion of the current run.")
     ]

@@ -6192,7 +6192,7 @@ def validate_latex(path: Path, workdir: Path = None, timeout: int = 300) -> dict
             # compiled instead).
             target_dir = Path(tempfile.mkdtemp(prefix="src_", dir=str(scratch)))
             # A name-based ignore callback (not glob patterns): the tracking
-            # token space is open (a1/w2/a3/winner1/...), so only the shared
+            # token space is open (a1/wsent1/a3/winner1/...), so only the shared
             # `_is_aux_name()` rule can decide what to leave out. The compile
             # copy itself is skipped, so a workdir that IS the document's
             # directory cannot copy the copy into itself.
@@ -6443,12 +6443,12 @@ def _is_aux_name(name: str) -> bool:
     a scan of a package reports rows on files the pipeline itself wrote. The
     name is `<anything>.tracking-<token>.<ext>` (or `.logging-<token>.<ext>` for
     the fallback log), where <token> names the baseline: `original`, a version
-    id (`a1`, `w2`, ...) or a published round winner (`winner1`, ...). The
+    id (`a1`, `wsent1`, ...) or a published round winner (`winner1`, ...). The
     extension set covers the `.docx`/`.tex`/`.bib` copies AND the compiled
     `.pdf` of a tracking `.tex` compile root.
     """
     low = name.lower()
-    return re.search(r"\.(?:tracking|logging)-(?:original|winner[0-9]+|[awi][0-9]+)"
+    return re.search(r"\.(?:tracking|logging)-(?:original|winner[0-9]+|a[0-9]+r?|i[0-9]+|w(?:struct|sent)[0-9]+)"
                      r"\.(?:docx|tex|bib|pdf)$", low) is not None
 
 

@@ -289,22 +289,22 @@ def test_pairwise() -> None:
 
 
 # ---------------------------------------------------------------------------
-# defect audit + revision ledger
+# defect triage + revision ledger
 # ---------------------------------------------------------------------------
-def test_defect_audit() -> None:
-    print("\n== defect audit + revision ledger ==")
+def test_defect_triage() -> None:
+    print("\n== defect triage + revision ledger ==")
     valid = {"d1", "d2"}
     partial = {"verdicts": [{"defect_id": "d1", "label": "TP", "reason": "checked"}]}
-    norm = pp._normalize_defect_audit(partial, valid)
-    cov = pp._defect_audit_coverage(partial, valid, norm)
+    norm = pp._normalize_defect_triage(partial, valid)
+    cov = pp._defect_triage_coverage(partial, valid, norm)
     check("F-028 an omitted defect id makes the audit incomplete",
           cov["missing"] == ["d2"], cov)
     dup = {"verdicts": [{"defect_id": "d1", "label": "TP", "reason": "a"},
                         {"defect_id": "d1", "label": "FP", "reason": "b"},
                         {"defect_id": "d2", "label": "TP", "reason": "c"}]}
     check("F-028 a contradictory duplicate is a conflict",
-          pp._defect_audit_coverage(dup, valid,
-                                    pp._normalize_defect_audit(dup, valid))["duplicate_ids"]
+          pp._defect_triage_coverage(dup, valid,
+                                    pp._normalize_defect_triage(dup, valid))["duplicate_ids"]
           == ["d1"])
 
     d = scratch("fb2_ledger_")
@@ -626,7 +626,7 @@ def main() -> int:
     test_citations()
     test_numbers()
     test_pairwise()
-    test_defect_audit()
+    test_defect_triage()
     test_xlsx()
     test_pdf_and_cell()
     test_replay_and_repairs()

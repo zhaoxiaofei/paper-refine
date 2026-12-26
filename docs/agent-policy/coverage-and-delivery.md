@@ -87,14 +87,18 @@ selected review surface and preserve the recorded exclusions.
   outside it is another role's object, a named gap, or a defect in the PROMPTS. Silence from a role
   whose object did not contain a defect is neither agreement nor contradiction.
 * Report the limits of coverage: a session that runs, examines and reports nothing has not
-  proven the package clean, and no output may present a completed review, audit or panel as an
-  exhaustiveness proof. Only the stronger claim — that a class is outside the sampling frame or
-  permanently has probability zero — is forbidden outright.
+  proven the package clean. No output may present a completed review, audit or panel as an
+  exhaustiveness proof, or claim that a class is outside the sampling frame or permanently has
+  probability zero.
 
 ## Rule 9.
 
-**Nothing that ships points at what does not ship.** A submitted document may refer by path only to
-content the submission itself carries. A path into an area or file the submission leaves out — the
+**No submitted manuscript file points at content the submission does not carry.** A submitted
+document may refer by path only to content the submission itself carries. The generated
+`README-DIRECTORY-STRUCTURE.md` is not a submitted manuscript file: it is the required
+bookkeeping manifest carried in every published submission folder and archive, and its rows
+describe present and ABSENT special entries by design; those rows are not submitted-manuscript
+references. A path into an area or file the submission leaves out — the
 analysis code when it does not ship, the author's own `README*.md`/`README*.txt` files, the raw
 data, the review feedback, the pipeline's own bookkeeping and scratch — is a reference the reader
 can never resolve, so it is a defect in the submitted file, never a nuance of packaging. A citation
@@ -107,8 +111,8 @@ other file but the TOP-LEVEL `code/` area is never part of the assembled submiss
 policy governs; a directory named `Submit-code/` is ordinary package content and ships); the
 author's README files
 are carried by the corpus and never submitted. (`Submitted` means the assembled journal submission, not the
-published corpus: the corpus is the judged corpus under rule 5 and may carry the analysis code and
-the read-only evidence areas the submission omits.) The rule binds one direction only — the
+published corpus: the corpus's pre-increment content is the judged corpus under rule 5 and may
+carry the analysis code and the read-only evidence areas the submission omits.) The rule binds one direction only — the
 submitted side is aligned with what actually ships, and an excluded area is never widened, edited or
 extended so that a dangling reference appears to resolve.
 
@@ -119,12 +123,13 @@ publishable champion corpus exists — a champion or pin on disk, a non-empty co
 pin records a digest, a corpus digest that matches it — and its sibling
 `corpus.readme.md` records, when publication reporting completes, the certification verdict or the reason
 no package was published. Neither means the decision passed. `decide` refuses
-`--unlink-zotero-fields`: the judged content of `corpus_<root name>-0x<digest12>/` must match the
-champion pin, and a post-pin flatten would publish different content (that refusal names the
-reason and the pre-run route). The only post-pin naming step is the generation counter: the first
-positive integer among the second and third dash-separated words advances by one (leading-zero
-width preserved), the references are repointed, and the pre-increment digest is the judged
-identity. Figures, tables, data files and `raw-data/` keep their numbers. Request field flattening
+`--unlink-zotero-fields`: the corpus copy's pre-increment judged content must match the champion
+pin, and a post-pin flatten would publish different content (that refusal names the reason and the
+pre-run route). The only permitted post-pin step for the judged payload is the generation-counter
+rename and its reference repointing: the first positive integer among the second and third
+dash-separated words advances by one (leading-zero width preserved), unless that integer belongs to
+a date run (`YYYY-MM-DD` or `YY-MM-DD`), the references are repointed,
+and the pre-increment digest is the judged identity. Figures, tables, data files and `raw-data/` keep their numbers. Request field flattening
 before `run` with
 `format_policy.unlink_zotero_fields` (or its compatibility key
 `format_policy.unlink_zotero_fields_at_publish`), so every candidate is flattened before it is
@@ -153,7 +158,10 @@ package-level findings the submission still owes, and the submitted set is every
 whose OWN file name or ANY directory on its path, RELATIVE TO THE FOLDER THAT HOLDS
 `README-DIRECTORY-STRUCTURE.md`, starts with `submi` (the path-prefix policy: a
 `submission/` directory ships its whole subtree; a README declaration cannot widen or narrow it,
-and a package with no such path has an empty submission that the assembly refuses). Top-level
+and a package with no such path has an empty submission that the assembly refuses). The machinery
+exclusions below take precedence: a `submi*` path component inside a top-level evidence or `code/`
+area, inside a previous `journal_submission/` tree, or in any `work/` directory does not make
+that path submitted. Top-level
 `raw-data/`, the feedback areas (including a renamed `.disabled`/`.off` area), `code/` and a
 previous `journal_submission/` tree, a `work/` directory at ANY depth (stage scratch), the
 pipeline's bookkeeping and every `README*.md`/`.txt` are machinery and never ship

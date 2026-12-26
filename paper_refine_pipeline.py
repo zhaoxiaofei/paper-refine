@@ -83,7 +83,7 @@ ROUND MODEL
     default [0xFFFFFFFF, 0xFFFFFFFF, 0x0] -- rounds 1-2 integrate every
     applicable agent, the final review-audit-revise round integrates none): bit
     (k-1) belongs to the k-th
-    member of the round's pool [a1, w1..wM, a2..a{1+N}], and a clear bit means
+    member of the round's pool [a1, wstruct1..wstructM/wsent1..wsentM, a2..a{1+N}], and a clear bit means
     that member's integration arm does not exist at all (no session, no judge
     panel row, no chance to win). `run --only` selects a subset per invocation,
     by round (`--only 1,2`), by stage (`--only judge`) or both
@@ -168,7 +168,7 @@ AND 28 AT |field| = 8 WITH THE DEFAULT 2 JUDGES)
     `a{k}r` the round produced and verified -- minus everything that
     deduplicates (the base always merges into the pin or the original). The
     default plan gives 8 members in round 1 when the repair plan is empty
-    ({original, w1, w2, a2, i1..i4}); with a produced/verified repair the
+    ({original, wstruct1, wsent1, a2, i1..i4}); with a produced/verified repair the
     accepted `a2r` is eligible too, giving 9 members and 2*2*(9-1) = 32
     directed scores (not 28). Round 2 has 5 members ({original, the round-1
     pin, a2, i1, i2} -- M = 0, so the pool is the base plus the revised
@@ -534,7 +534,7 @@ CODE-SIDE CHECKS (in addition to what the prompts ask the agents to do)
                           "<name>.tracking-<token>.<ext>" (docx/tex/bib) for the
                           comparison against the pristine original (`original`),
                           the version it was derived from (`a1`, or the
-                          integration's own `w<k>`/`a<k>` base) or, for a
+                          integration's own `wstruct<k>`/`wsent<k>`/`a<k>` base) or, for a
                           PUBLISHED winner, the previous round's winner
                           (`winner<r-1>`); the sibling
                           "<name>.logging-<token>.<ext>" is the fallback log
@@ -769,7 +769,7 @@ DIRECTORY LAYOUT CREATED UNDER --root
 -------------------------------------
     non-revised/                    pristine copy of --source, never written
     runs/r<R>_a1/base               the round's base A1_r (copy)
-    runs/r<R>_w<k>/                 base/, non-revised/, rewritten/, PROMPT.md:
+    runs/r<R>_wstruct<k>/ or runs/r<R>_wsent<k>/                 base/, non-revised/, rewritten/, PROMPT.md:
                                     the k-th rewritten candidate (k = 1..M),
                                     staged FIRST in every round
     runs/r<R>_guided_review/        base/, non-revised/, prior_round/ (r>1),
@@ -806,7 +806,7 @@ DIRECTORY LAYOUT CREATED UNDER --root
                                     from-setup-source/, plus manifest.json and
                                     README.md (tool chain + every attempt)
     tracking/r<R>_<version>/        difference copies, ONE DIRECTORY PER
-                                    BASELINE TOKEN (original/, a1/, w1/, a2/,
+                                    BASELINE TOKEN (original/, a1/, wstruct1/, a2/,
                                     ...): "<name>.tracking-<token>.<ext>" (real
                                     Word/latexdiff copies) or the sibling
                                     "<name>.logging-<token>.<ext>" fallback log,

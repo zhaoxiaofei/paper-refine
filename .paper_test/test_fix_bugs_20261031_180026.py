@@ -281,10 +281,10 @@ def test_f18() -> None:
         "| id | donor | location | size | donor says | self says | verdict | revalidated | why "
         "| effect | artifact | finding effect |\n"
         "|---|---|---|---|---|---|---|---|---|---|---|---|\n"
-        "| R-001 | w10 | x | small | a | b | keep-self | rejected | x | none "
+        "| R-001 | wsent5 | x | small | a | b | keep-self | rejected | x | none "
         "| work/diffs/a | none |\n", encoding="utf-8")
-    report = pp.integration_ledger_report(d, ["w1", "w10"], False)
-    check("F18 a missing w1 is reported next to w10", report["donors_absent"] == ["w1"],
+    report = pp.integration_ledger_report(d, ["wstruct1", "wsent5"], False)
+    check("F18 a missing wstruct1 is reported next to wsent5", report["donors_absent"] == ["wstruct1"],
           str(report["donors_absent"]))
 
 

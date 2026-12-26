@@ -80,10 +80,9 @@ AUDIT_BOTH_JUDGED_APPLICABLE = frozenset({
     "champion_audit", "revision_audit_chain", "template_audit",
     "rewrite_audit", "integrate_audit",
 })
-# Pair panels currently implemented: the champion audit's existing pre/post
-# panel and the revision audit's derived a{k}/a{k}r panel. The other applicable
-# stages record a named gap rather than pretending a panel ran.
-AUDIT_BOTH_JUDGED_IMPLEMENTED = frozenset({"champion_audit", "revision_audit_chain"})
+# Pair panels implemented for every applicable audit: the champion and revision
+# panels, plus the report-only rewrite/integrate/conform panels.
+AUDIT_BOTH_JUDGED_IMPLEMENTED = frozenset(AUDIT_BOTH_JUDGED_APPLICABLE)
 ALL_AUDIT_CONFIG_KEYS = (
     "champion_audit", "revision_audit_chain", "concern_audit", "response_audit",
     "config_audit", "add_venue_audit", "template_audit",
@@ -1568,6 +1567,27 @@ def _register_quality_chain(sb: Path, rec: dict, quality: Path, chain: dict) -> 
             })
 
 
+def _write_quality_audit_pair_enabled(ctx, rec: dict) -> bool:
+    """Does this writer audit run the report-only pre/post pair panel?
+
+    Only the stages whose policy is `on-with-both-judged` keep a pre-repair
+    snapshot. The writer's own recorded policy is authoritative when present;
+    the root config is the fallback (a resumed attempt).
+    """
+    kind = str((rec or {}).get("kind") or "")
+    if kind not in CANDIDATE_PRODUCER_KINDS and kind != "template-rewrite":
+        return False
+    raw = (rec or {}).get("write_audit")
+    if raw is None and ctx is not None:
+        key = WRITE_AUDIT_CONFIG_KEYS.get(kind)
+        if key:
+            try:
+                raw = write_audit_policy(ctx, None, key)
+            except Exception:                                     # noqa: BLE001
+                raw = None
+    return str(raw or "").strip().lower() in _WRITE_AUDIT_BOTH
+
+
 def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                        output_rel: str = None, verify_only: bool = False,
                        repair: bool = True, *, selected=None, ctx=None) -> dict:
@@ -1954,7 +1974,16 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
             # Install only the independently verified, bounded result. A
             # withheld candidate leaves the pre-repair artifact in place.
             candidate = repair / "artifact"
+            _pair_snapshot = None
             if not _withheld and _write_owned_digest(candidate) != current_digest:
+                if _write_quality_audit_pair_enabled(ctx, rec):
+                    # Preserve the exact pre-repair bytes for the separate
+                    # report-only pair panel. The snapshot is bookkeeping: it
+                    # lives under write_quality/ and never enters the corpus.
+                    _pair_snapshot = quality / "prerepair"
+                    if _pair_snapshot.exists() or _pair_snapshot.is_symlink():
+                        rmtree_force(_pair_snapshot, ignore_errors=True)
+                    _write_copy(original, _pair_snapshot)
                 incoming = unique_path(quality / "installation")
                 _write_copy(candidate, incoming)
                 # If this is a second accepted repair, preserve both the
@@ -1973,6 +2002,16 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                                      if p.name not in (WRITE_QUALITY_DIR, output_rel)
                                      and not p.name.startswith("_")},
                       audited_digest=original_digest, checked_at=utcnow())
+        if (locals().get("_pair_snapshot") is not None
+                and not result.get("withheld_candidate")):
+            try:
+                result["audit_prerepair"] = {
+                    "snapshot": _pair_snapshot.relative_to(sb).as_posix(),
+                    "digest": _write_digest(_pair_snapshot),
+                    "recorded_at": utcnow(),
+                }
+            except (OSError, ValueError) as exc:
+                result["audit_prerepair_error"] = f"{type(exc).__name__}: {exc}"
     except (OSError, ValueError, TypeError) as exc:
         result["error"] = str(exc)
     if selected is not None and result.get("status") != "done":

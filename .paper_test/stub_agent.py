@@ -81,7 +81,7 @@ def np_aux(path: Path) -> bool:
     paper_refine_pipeline.TRACKING_AUX_NAME_RE): *.tracking-<token>.<ext> and its
     *.logging-<token>.<ext> fallback, with <token> naming the baseline. <ext>
     covers docx/tex/bib plus the compiled .pdf of a tracking .tex root."""
-    return re.search(r"\.(?:tracking|logging)-(?:original|winner[0-9]+|[awi][0-9]+)"
+    return re.search(r"\.(?:tracking|logging)-(?:original|winner[0-9]+|a[0-9]+r?|i[0-9]+|w(?:struct|sent)[0-9]+)"
                      r"\.(?:docx|tex|bib|pdf)$", path.name, re.IGNORECASE) is not None
 
 
@@ -1412,7 +1412,7 @@ def main(prompt_text: str = None) -> int:
         return do_review(sb, name, round_no)
     if name.endswith("_audit") or name.endswith("_review_finding_filtering"):
         return do_audit(sb, name, round_no)
-    if re.search(r"_w\d+$", name):
+    if re.search(r"_(?:wstruct|wsent)\d+$", name):
         return do_rewrite(sb, name, round_no, prompt)
     if re.search(r"_a\d+_revise$", name):
         return do_revision(sb, name, round_no, "revise")

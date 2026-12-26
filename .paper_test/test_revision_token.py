@@ -242,7 +242,7 @@ def test_payload_exclusions():
     (tmp / "REVISION_REPORT.md").write_text("more self-written text\n", encoding="utf-8")
     (tmp / "work" / "scratch.txt").write_text("different scratch\n", encoding="utf-8")
     (tmp / "ms-a.logging-a2.docx").write_bytes(b"another auxiliary")
-    (tmp / "ms-a.tracking-w1.docx").write_bytes(b"a third auxiliary")
+    (tmp / "ms-a.tracking-wstruct1.docx").write_bytes(b"a third auxiliary")
     (tmp / "ms-a.logging-winner3.bib").write_bytes(b"winner auxiliary")
     check("RT3 the token survives report/aux/scratch edits",
           script_token(tmp) == tok and nb.revision_token_for_dir(tmp)["token"] == tok)
@@ -582,8 +582,8 @@ def test_prompts():
     sb = Path(tempfile.mkdtemp(prefix="paper_rtok_prompt_"))
     TMPDIRS.append(sb)
     texts = {"revise": nb.revise_prompt(sb, "r1_a2_revise", 1),
-             "rewrite": nb.rewrite_prompt(sb, "r1_w1", 1),
-             "integrate": nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["w1"]),
+             "rewrite": nb.rewrite_prompt(sb, "r1_wstruct1", 1),
+             "integrate": nb.integrate_prompt(sb, "r1_i1", 1, "a1", ["wstruct1"]),
              "judge": nb.judge_prompt(sb, "r1_judge_t1_j1", 1, "t1", 1, 3, ["v1"])}
     for name in ("revise", "rewrite", "integrate"):
         t = " ".join(texts[name].split())

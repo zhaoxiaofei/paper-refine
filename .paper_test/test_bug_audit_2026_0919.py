@@ -305,7 +305,7 @@ def test_c09_token_tool_missing_dir():
 def test_c10_raw_scores_label():
     tmp = scratch("paper_audit_raw_")
     rec = {"id": "r1_judge_t_x_j1", "kind": "judge", "round": 1, "judge_index": 1,
-           "target_id": "a1", "label_map": {"v1": "w1"},
+           "target_id": "a1", "label_map": {"v1": "wstruct1"},
            "scores": {"comparisons": [{"opponent_label": "V1", "score": 1}]}}
 
     class FakeCtx:
@@ -320,7 +320,7 @@ def test_c10_raw_scores_label():
     with open(path, newline="", encoding="utf-8") as fh:
         rows = list(_csv.DictReader(fh))
     check("C10 a case-slipped judge label still maps to its version id",
-          rows and rows[0]["opponent_id"] == "w1" and rows[0]["opponent_label"] == "V1",
+          rows and rows[0]["opponent_id"] == "wstruct1" and rows[0]["opponent_label"] == "V1",
           str(rows))
 
 

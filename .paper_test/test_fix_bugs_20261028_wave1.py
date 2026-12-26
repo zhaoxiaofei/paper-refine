@@ -305,9 +305,9 @@ def test_f09_f13_f16() -> None:
     row = {"defect_prefix_census": (0,), "median": 1.0, "mean": 1.0, "iqr": 0.0,
            "digest": "abc"}
     check("F13 the ranking key ends at the digest (no id label)",
-          pp.champion_sort_key(dict(row, id="w1"))
+          pp.champion_sort_key(dict(row, id="wstruct1"))
           == pp.champion_sort_key(dict(row, id="a2")),
-          pp.champion_sort_key(dict(row, id="w1")))
+          pp.champion_sort_key(dict(row, id="wstruct1")))
     check("F13 the reported tiebreak list no longer names an id rung",
           "id" not in doc["tiebreaks"], doc["tiebreaks"])
     rows = pp._open_item_rows({"status": "complete",

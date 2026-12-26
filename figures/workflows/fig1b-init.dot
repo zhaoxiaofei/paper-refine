@@ -47,7 +47,7 @@ pool -> integrate [label="whole pool", style=dashed];
 pool -> field [label=""];
 integrate -> field [label="", style=dashed];
 judges [label="Independent judge sessions", fillcolor="#DCFCE7"];
-diagnostics [label="Panel conflict / defect auditors\noptional diagnostics", fillcolor="#DCFCE7"];
+diagnostics [label="Panel conflict / defect triagers\noptional diagnostics", fillcolor="#DCFCE7"];
 selection [label="Code selection + pin\nrepeat round if scheduled", fillcolor="#F1F5F9"];
 field -> judges [label=""];
 judges -> selection [label=""];

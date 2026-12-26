@@ -719,13 +719,13 @@ def test_static_batch():
     p12 = (WS / "paper_pipeline_parts/p12_conflicts_decide.py").read_text(encoding="utf-8")
     check("F29 the final problems list also receives the guideline override",
           "problems = apply_guideline_to_gate_problems(ctx, problems)" in p12)
-    p11 = (WS / "paper_pipeline_parts/p11_defect_audit.py").read_text(encoding="utf-8")
+    p11 = (WS / "paper_pipeline_parts/p11_defect_triage.py").read_text(encoding="utf-8")
     check("F31 an unavailable audit backend is recorded as unavailable",
-          'audit_state = "unavailable" if unavailable else "off"' in p11)
-    # F139 is NOT_A_BUG: `resolve_defect_audit_cmd`'s own docstring and
-    # test_defect_audit document reusing the recorded backend. The static check
+          'triage_state = "unavailable" if unavailable else "off"' in p11)
+    # F139 is NOT_A_BUG: `resolve_defect_triage_cmd`'s own docstring and
+    # test_defect_triage document reusing the recorded backend. The static check
     # pins that documented contract so a later change cannot silently drop it.
-    check("F139 the recorded defect-audit backend remains the documented reuse path",
+    check("F139 the recorded defect-triage backend remains the documented reuse path",
           'return [str(x) for x in recorded_cmd], "recorded"' in p11
           and '"judge-backend"' not in p11)
     p03 = (WS / "paper_docx_format_parts/p03_report_cli.py").read_text(encoding="utf-8")

@@ -252,7 +252,7 @@ def test_judge_views_are_anonymous():
     print("== B. judge views carry no name or path information ==")
     tmp = scratch("paper_anon_b_")
     ctx, src = build_round_root(tmp)
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         register_fresh(ctx, vid, f"# {vid}\n\nbody {vid}\n")
     sb = judge_sandbox(ctx)
     corpus = nb.corpus_files_for_view(ctx, 1, "a1")
@@ -335,7 +335,7 @@ def test_by_products_never_reach_a_view():
     print("== B. build by-products never reach a judge view ==")
     tmp = scratch("paper_anon_byprod_")
     ctx, _src = build_round_root(tmp, by_products=True)
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         register_fresh(ctx, vid, f"# {vid}\n\nbody {vid}\n")
     sb = judge_sandbox(ctx)
     areas = [sb / "target"] + sorted((sb / "field").iterdir())
@@ -462,7 +462,7 @@ def test_each_view_gets_its_own_mapping():
     print("== B. every view is permuted separately (no cross-view correlation) ==")
     tmp = scratch("paper_anon_seeds_")
     ctx, _src = build_round_root(tmp, rewrites=1, revises=1, judges=1)
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         register_fresh(ctx, vid, f"# {vid}\n")
     seeds = []
     real = nb.ensure_judge_view
@@ -490,7 +490,7 @@ def test_judge_metadata_is_uniform():
     print("== B. judge views share one timestamp/mode and carry no attributes ==")
     tmp = scratch("paper_anon_meta_")
     ctx, src = build_round_root(tmp)
-    for vid in ("w1", "a2", "i1", "i2", "i3"):
+    for vid in ("wstruct1", "a2", "i1", "i2", "i3"):
         register_fresh(ctx, vid, f"# {vid}\n")
     sb = judge_sandbox(ctx)
     entries = [p for area in ("target", "field")
@@ -565,7 +565,7 @@ def test_non_judged_copies_preserve_metadata():
     tmp = scratch("paper_anon_keep_")
     ctx, src = build_round_root(tmp)
     old = time.time() - 300 * 86400
-    rec = register_fresh(ctx, "w1", "# rewritten\n", mode=0o600, mtime=old)
+    rec = register_fresh(ctx, "wstruct1", "# rewritten\n", mode=0o600, mtime=old)
     sb = ctx.sandbox_of(rec)
     kept = sb / "rewritten" / "manuscript-p.md"
     check("the sandbox keeps the agent's own file name and mode",
@@ -578,20 +578,20 @@ def test_non_judged_copies_preserve_metadata():
     check("the pristine copy preserves the source executable bit",
           stat.S_IMODE((ctx.pristine / "code" / "analysis.py").stat().st_mode) == 0o755)
     # pin + published winner preserve them too (they are NOT judge views)
-    rank_row = {"id": "w1", "rep": "w1", "is_base": False, "n": 10, "median": 1.0,
+    rank_row = {"id": "wstruct1", "rep": "wstruct1", "is_base": False, "n": 10, "median": 1.0,
                 "mean": 1.0, "iqr": 0.0, "vs_original": 1.0, "vs_base": 1.0,
                 "critical_remaining": 0, "manual_steps": 0, "author_placeholders": 0,
                 "captions": None}
-    agg = {"round": 1, "field": ["orig", "w1"], "field_size": 2, "scores_per_version": 2,
-           "stats": {"w1": {"n": 2, "expected_n": 2, "complete": True, "median": 1.0,
+    agg = {"round": 1, "field": ["orig", "wstruct1"], "field_size": 2, "scores_per_version": 2,
+           "stats": {"wstruct1": {"n": 2, "expected_n": 2, "complete": True, "median": 1.0,
                             "mean": 1.0, "iqr": 0.0, "vs_original": 1.0, "vs_base": 1.0,
                             "anti_regression_ok": True, "author_placeholders": 0,
                             "caption_gate_ok": True, "caption_note": "", "captions": None}},
            "diagnostics": {}, "base_id": "a1", "base_rep": "orig",
            "generated": nb.utcnow()}
-    sel = {"champion": "w1", "champion_rep": "w1", "eligible": ["w1"], "ranking": [rank_row],
+    sel = {"champion": "wstruct1", "champion_rep": "wstruct1", "eligible": ["wstruct1"], "ranking": [rank_row],
            "trace": []}
-    pin = nb.pin_champion(ctx, 1, "w1", agg)
+    pin = nb.pin_champion(ctx, 1, "wstruct1", agg)
     pinned = ctx.pins_dir / pin["id"] / "documents" / "manuscript-p.md"
     check("the pinned copy keeps the file name", pinned.is_file(),
           str(sorted(p.name for p in (ctx.pins_dir / pin["id"] / "documents").rglob("*"))))
@@ -601,7 +601,7 @@ def test_non_judged_copies_preserve_metadata():
     check("the pinned copy keeps the agent's permission bits",
           stat.S_IMODE(pinned.stat().st_mode) == 0o600,
           oct(stat.S_IMODE(pinned.stat().st_mode)))
-    nb.publish_winner(ctx, 1, "w1", pin, agg)
+    nb.publish_winner(ctx, 1, "wstruct1", pin, agg)
     winner = ctx.root / nb.WINNER_DIR_FMT.format(r=1) / "manuscript-p.md"
     check("the published winner keeps the same name/time/mode",
           winner.is_file() and round(winner.stat().st_mtime) == round(old)

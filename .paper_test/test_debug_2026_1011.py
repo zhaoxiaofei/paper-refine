@@ -359,9 +359,9 @@ def test_judge_discovery_vocabulary():
     head = ("| # | candidate | disposition |\n|---|---|---|\n")
     rows = "".join(
         f"| {i} | check class {i} | no anomalies — checked: p{i} |\n" for i in range(1, 7))
-    for side in ("target", "w1"):
+    for side in ("target", "wstruct1"):
         (dd / f"{side}.md").write_text(head + rows, encoding="utf-8")
-    errs, warns = pp.judge_discovery_problems(sb, {"label_map": {"w1": 1}})
+    errs, warns = pp.judge_discovery_problems(sb, {"label_map": {"wstruct1": 1}})
     check("the review skill's `no anomalies` closure is a disposition",
           not any("no disposition cell" in w for w in warns), str(warns)[:200])
     check("a fully spelled-out clean pass carries no errors", errs == [], str(errs)[:200])
@@ -369,9 +369,9 @@ def test_judge_discovery_vocabulary():
     # a probe closed "no anomalies" with nothing named, so the judge pass must
     # at least warn.
     bare = "".join(f"| {i} | check class {i} | clean |\n" for i in range(1, 7))
-    for side in ("target", "w1"):
+    for side in ("target", "wstruct1"):
         (dd / f"{side}.md").write_text(head + bare, encoding="utf-8")
-    _errs, warns = pp.judge_discovery_problems(sb, {"label_map": {"w1": 1}})
+    _errs, warns = pp.judge_discovery_problems(sb, {"label_map": {"wstruct1": 1}})
     check("a `clean` row with no checked locations warns",
           any("without naming the checked locations" in w for w in warns), str(warns)[:200])
 

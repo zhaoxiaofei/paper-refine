@@ -102,8 +102,8 @@ def test_integrate_preflight_parity() -> None:
     write(out / "DIFF_LEDGER.md",
           "| donor | artifact | size | verdict | finding effect | revalidated |\n"
           "|---|---|---|---|---|---|\n"
-          "| w2 | work/diffs/a.md | small | port | preserves F-001 |  |\n")
-    rep = pp.integration_ledger_report(out, ["w2"], False)
+          "| wsent1 | work/diffs/a.md | small | port | preserves F-001 |  |\n")
+    rep = pp.integration_ledger_report(out, ["wsent1"], False)
     _ok, errs, _warns = pp.sandbox_selfcheck(sb, "integrate", "r1_i1", 1)
     check("F127 the postcheck's own detector flags the unverified port",
           bool(rep["invalid_ports"]), str(rep))

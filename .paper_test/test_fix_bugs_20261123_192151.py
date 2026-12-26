@@ -176,7 +176,7 @@ def test_repair_regressions() -> None:
           and pipe._coverage_disposition_ok("clean -- basis: all checks passed") is False
           and pipe._audit_disposition_ok("clean -- basis: no problems found") is False
           and pipe._is_recorded_reason("no problems found") is False
-          and pipe._defect_audit_reason_ok("no problems found") is False)
+          and pipe._defect_triage_reason_ok("no problems found") is False)
     check("R03 named count-form reasons still pass",
           pipe._coverage_disposition_ok("0 findings -- artifacts/M1_acronyms.md")
           and pipe._coverage_disposition_ok("3 findings; none critical"))
@@ -219,13 +219,13 @@ def test_pipeline_gates() -> None:
           and pipe.disposition_artifact_problems(
               [{"disposition": "OK — lorem ipsum dolor sit"}])
           and pipe._is_recorded_reason("lorem ipsum dolor sit amet") is False
-          and pipe._defect_audit_reason_ok("lorem ipsum dolor sit amet") is False
+          and pipe._defect_triage_reason_ok("lorem ipsum dolor sit amet") is False
           and pipe._audit_disposition_ok("0 findings -- lorem ipsum") is False)
     check("F12 named reasons still pass",
           pipe._coverage_disposition_ok("clean -- basis: artifacts/M1_acronyms.md")
           and pipe.disposition_artifact_problems(
               [{"disposition": "OK — checked the table"}]) == []
-          and pipe._defect_audit_reason_ok("base/main.md:12 quotes the sentence"))
+          and pipe._defect_triage_reason_ok("base/main.md:12 quotes the sentence"))
     check("F12/F01 a count tail is read the same way by the coverage and audit gates",
           pipe._audit_disposition_ok("0 findings; lorem ipsum") is False
           and pipe._coverage_disposition_ok("0 findings; lorem ipsum") is False

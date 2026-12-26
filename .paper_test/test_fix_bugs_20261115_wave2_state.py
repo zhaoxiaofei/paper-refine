@@ -153,19 +153,19 @@ def test_f134() -> None:
     write(outside / "data.csv", "a,b\n")
     ctx = pp.Ctx(root)
     ctx.state = {"judge_salt": "s" * 32, "runs": {}}
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     write(sb / "rewritten" / "ms.tex", "main\n")
     os.symlink(outside, sb / "code")
-    ctx.state["runs"]["r1_w1"] = rec("r1_w1", "rewrite", produces="w1")
+    ctx.state["runs"]["r1_wstruct1"] = rec("r1_wstruct1", "rewrite", produces="wstruct1")
 
-    man = pp.corpus_manifest(ctx, 1, "w1")
+    man = pp.corpus_manifest(ctx, 1, "wstruct1")
     check("F134 the digest never descends through a symlinked source root",
           not [k for k in man["files"] if k.startswith("code/")], str(man["files"]))
     check("F134 the judge-view file list never descends through it",
-          not [k for k, _p in pp.corpus_files_for_view(ctx, 1, "w1")
+          not [k for k, _p in pp.corpus_files_for_view(ctx, 1, "wstruct1")
                if k.startswith("code/")])
     dst = scratch("w2state-f134-pin-")
-    pp.build_corpus_dir(ctx, 1, "w1", dst)
+    pp.build_corpus_dir(ctx, 1, "wstruct1", dst)
     pin_files = sorted(p.relative_to(dst).as_posix()
                        for p in dst.rglob("*") if p.is_file())
     check("F134 the pin materializes exactly the recorded corpus",
@@ -179,11 +179,11 @@ def test_f134() -> None:
     root2.mkdir()
     write(root2 / "non-revised" / "raw-data" / "d.csv", "a,b\n")
     ctx2 = pp.Ctx(root2)
-    write(root2 / "runs" / "r1_w1" / "rewritten" / "ms.tex", "m\n")
+    write(root2 / "runs" / "r1_wstruct1" / "rewritten" / "ms.tex", "m\n")
     os.symlink(root2 / "non-revised" / "raw-data",
-               root2 / "runs" / "r1_w1" / "rewritten" / "raw-data")
-    ctx2.state = {"runs": {"r1_w1": rec("r1_w1", "rewrite", produces="w1")}}
-    man2 = pp.corpus_manifest(ctx2, 1, "w1")
+               root2 / "runs" / "r1_wstruct1" / "rewritten" / "raw-data")
+    ctx2.state = {"runs": {"r1_wstruct1": rec("r1_wstruct1", "rewrite", produces="wstruct1")}}
+    man2 = pp.corpus_manifest(ctx2, 1, "wstruct1")
     check("F134 the canonical evidence-area link is still followed",
           "raw-data/d.csv" in man2["files"], str(sorted(man2["files"])))
 
@@ -207,13 +207,13 @@ def test_f135() -> None:
     root.mkdir()
     ctx = pp.Ctx(root)
     ctx.state = {"judge_salt": "s" * 32, "runs": {}}
-    sb = root / "runs" / "r1_w1"
+    sb = root / "runs" / "r1_wstruct1"
     write(sb / "rewritten" / "ms.rtf", rtf.decode("latin-1"))
     (sb / "rewritten" / "ms.doc").write_bytes(
         b"\xd0\xcf\x11\xe0Author: Alice Example; Company: Secret Corp")
-    ctx.state["runs"]["r1_w1"] = rec("r1_w1", "rewrite", produces="w1")
+    ctx.state["runs"]["r1_wstruct1"] = rec("r1_wstruct1", "rewrite", produces="wstruct1")
     view = scratch("w2state-f135-view-")
-    pp.build_judge_view(ctx, 1, "w1", view, 1234.0, "seed|target")
+    pp.build_judge_view(ctx, 1, "wstruct1", view, 1234.0, "seed|target")
     files = {p.suffix.lower(): p for p in view.rglob("*") if p.is_file()}
     rtf_bytes = files[".rtf"].read_bytes()
     check("F135 the judge view's RTF carries no author/company/title",
@@ -338,8 +338,8 @@ def build_integration_fixture(tmp: Path, *, with_review: bool = True):
                  "log": [], "source_manifest": pp.hash_manifest(root / "non-revised")}
     write(root / "runs" / "r1_a1" / "base" / "ms.tex", "X\n")
     ctx.state["runs"]["r1_a1"] = rec("r1_a1", "a1")
-    write(root / "runs" / "r1_w1" / "rewritten" / "ms.tex", "w1\n")
-    ctx.state["runs"]["r1_w1"] = rec("r1_w1", "rewrite", produces="w1")
+    write(root / "runs" / "r1_wstruct1" / "rewritten" / "ms.tex", "wstruct1\n")
+    ctx.state["runs"]["r1_wstruct1"] = rec("r1_wstruct1", "rewrite", produces="wstruct1")
     a2_rid = pp.rid_for_fresh(1, "a2")
     write(root / "runs" / a2_rid / "revised" / "ms.tex", "a2\n")
     ctx.state["runs"][a2_rid] = rec(a2_rid, "revise", produces="a2")
@@ -351,7 +351,7 @@ def build_integration_fixture(tmp: Path, *, with_review: bool = True):
               '{"findings": [{"id": "X-901", "location": "l", "explanation": "e"}]}')
         ctx.state["runs"]["r1_guided_review"] = rec("r1_guided_review", "guided_review")
     isb = root / "runs" / "r1_i2"
-    write(isb / "self" / "ms.tex", "w1\n")
+    write(isb / "self" / "ms.tex", "wstruct1\n")
     write(isb / "others" / "a1" / "ms.tex", "X\n")
     write(isb / "others" / "a2" / "ms.tex", "a2\n")
     shutil.copytree(root / "non-revised", isb / "non-revised")
@@ -361,7 +361,7 @@ def build_integration_fixture(tmp: Path, *, with_review: bool = True):
                                   {"files": {"findings_extra.json": "OLD"}}}}
              if with_review else {})
     ctx.state["runs"]["r1_i2"] = rec(
-        "r1_i2", "integrate", self_id="w1", other_ids=["a1", "a2"],
+        "r1_i2", "integrate", self_id="wstruct1", other_ids=["a1", "a2"],
         produces="i2", **extra)
     return ctx
 
@@ -397,15 +397,15 @@ def test_f138() -> None:
 def test_f139() -> None:
     print("\n== F139 the self integration is a dependent of its pool member ==")
     ctx = build_integration_fixture(scratch("w2state-f139-"), with_review=False)
-    # Give the round's rewrite its base, then break it so w1 is stale.
-    write(ctx.root / "runs" / "r1_w1" / "base" / "ms.tex", "X\n")
+    # Give the round's rewrite its base, then break it so wstruct1 is stale.
+    write(ctx.root / "runs" / "r1_wstruct1" / "base" / "ms.tex", "X\n")
     i2 = ctx.state["runs"]["r1_i2"]
     pre = pp._input_freshness_problems(ctx, i2)
     check("fixture: the integrator is fresh before the reset", pre == [], str(pre))
-    write(ctx.sandbox_of(ctx.state["runs"]["r1_w1"]) / "base" / "ms.tex", "CHANGED\n")
+    write(ctx.sandbox_of(ctx.state["runs"]["r1_wstruct1"]) / "base" / "ms.tex", "CHANGED\n")
     reset = pp.revalidate_round_inputs(ctx, 1)
     check("F139 the integration whose self is the reset member is reset",
-          "r1_i2" in reset and "r1_w1" in reset, str(reset))
+          "r1_i2" in reset and "r1_wstruct1" in reset, str(reset))
 
 
 # ---------------------------------------------------------------------------

@@ -11,8 +11,9 @@ execute bits are preserved. The protected paths are:
 
 * `<root>/non-revised/raw-data/`, `<root>/non-revised/human-review-feedback/` and
   `<root>/non-revised/llm-review-feedback/` — the canonical evidence areas of the root's pristine
-  copy (`PRISTINE_DIR`). Only the areas the corpus actually carries exist; an `<area>.disabled` or
-  `<area>.off` directory is inert and outside this list. A source's pre-rename `raw_data/` is
+  copy (`PRISTINE_DIR`). Setup creates an absent documented evidence area EMPTY, so an empty
+  canonical area may still exist and is protected; an `<area>.disabled` or `<area>.off` directory
+  is inert and outside this list. A source's pre-rename `raw_data/` is
   renamed by `setup` inside the root's pristine copy; after setup the area exists only as
   `<root>/non-revised/raw-data/`, and no command or skill resolves the old spelling.
 * Enabled evidence areas staged for a session. Where the materializer creates a symlink, it
