@@ -315,9 +315,13 @@ def test_scoped_setup_chain_key():
     on = cli("setup", "--source", src, "--root", tmp / "on", "--rounds", 1,
              "--judges", 1, "--integrators", 0, "--revision-mode", "major")
     cfg_on = json.loads((tmp / "on" / "pipeline_config.json").read_text(encoding="utf-8"))
-    check("F14 the default scoped setup records the chain ON",
-          on.returncode == 0 and cfg_on.get("revision_audit_chain") == "on",
+    check("F14 the default scoped setup records the chain on-with-both-judged",
+          on.returncode == 0
+          and cfg_on.get("revision_audit_chain") == "on-with-both-judged",
           (on.stdout + on.stderr)[-200:])
+    check("F14 the scoped setup does not report the enabled chain as OFF",
+          "revision audit OFF" not in (on.stdout + on.stderr),
+          (on.stdout + on.stderr)[-240:])
     off = cli("setup", "--source", src, "--root", tmp / "off", "--rounds", 1,
               "--judges", 1, "--integrators", 0, "--revision-mode", "major",
               "--no-revision-audit")

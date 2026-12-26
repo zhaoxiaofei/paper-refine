@@ -2,7 +2,9 @@
 """Champion audit -> bounded repair -> pre/post champion judge chain."""
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -108,6 +110,23 @@ class ChampionAuditTests(unittest.TestCase):
             (self.ctx.sandbox_of(post) / "champion_postrepair" / "m.md").read_text(),
             "# T\n\nRepaired body\n")
         self.assertIsNotNone(pp.recorded_version_digest(self.ctx, 1, "cr"))
+
+    def test_empty_audit_plan_says_no_bounded_repair_triggered(self):
+        def fake_empty(sb, rec, cmd, timeout, *args):
+            if str(sb).endswith("/audit"):
+                pp.write_json_atomic(sb / "AUDIT.json", {"rows": [], "blocked": []})
+            return {"rc": 0, "dur": 0, "error": None}
+
+        out = io.StringIO()
+        with patch.object(pp, "_execute_attempt_raw", side_effect=fake_empty):
+            with contextlib.redirect_stdout(out):
+                result = pp.champion_audit_chain(
+                    self.ctx, 1, "a2", cmd=["stub"], timeout=1, retries=0,
+                    retry_backoff=0, retry_backoff_max=0)
+        self.assertIsNone(result["post_champion"])
+        self.assertIn("no bounded repair triggered", out.getvalue())
+        self.assertIn("r1_champion_audit", out.getvalue())
+        self.assertIn("audit plan is empty", out.getvalue())
 
     def test_pre_post_judges_and_head_to_head_selection(self):
         with patch.object(pp, "_execute_attempt_raw", side_effect=self._fake_writer):
@@ -353,6 +372,7 @@ class ChampionAuditTests(unittest.TestCase):
         auto = parser.parse_args(["setup", "--source", "x", "--all-audit", "auto"])
         self.assertEqual(auto.all_audit, "auto")
         self.assertEqual(auto.champion_audit, "on-with-both-judged")
+        self.assertEqual(auto.revision_audit_chain, "on-with-both-judged")
         self.assertEqual(auto.template_audit, "off")
         auto_reset = parser.parse_args(["setup", "--source", "x", "--all-audit", "off",
                                         "--revision-audit", "ON", "--all-audit", "auto"])
@@ -377,7 +397,7 @@ class ChampionAuditTests(unittest.TestCase):
         parser = pp.build_parser()
         a = parser.parse_args(["setup", "--source", "x", "--judges", "2"])
         self.assertEqual(a.audit, "on")                    # review finding filter
-        self.assertEqual(a.revision_audit_chain, "on")     # revision audit
+        self.assertEqual(a.revision_audit_chain, "on-with-both-judged")  # revision audit
         self.assertEqual(a.champion_audit, "on-with-both-judged")  # champion audit
         for name in pp.WRITE_AUDIT_CONFIG_KEYS:
             expected = ("on-with-both-judged"
@@ -386,6 +406,8 @@ class ChampionAuditTests(unittest.TestCase):
                                                    pp.WRITE_AUDIT_CONFIG_KEYS[name]),
                              expected, name)
         self.assertEqual(pp.write_audit_policy(None, {}, "champion_audit"),
+                         "on-with-both-judged")
+        self.assertEqual(pp.write_audit_policy(None, {}, "revision_audit_chain"),
                          "on-with-both-judged")
         self.assertEqual(pp.round_post_repair_judges(self.ctx, 1), 1)
 

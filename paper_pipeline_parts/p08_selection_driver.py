@@ -911,7 +911,7 @@ def _missing_count(v) -> bool:
 
 
 def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
-                            champ_rep: str) -> list:
+                            champ_rep: str, single_candidate: bool = False) -> list:
     """The run's per-member summary table (header row, then one row per member).
 
     Every member gets its three evidence columns filled from the round's own
@@ -920,7 +920,10 @@ def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
     review for the rows that have no producing session to self-report it (the
     pristine original, the round's base), then to the producing run's own marker
     for an arm the ranking did not admit. A '-' therefore means "this root
-    genuinely has no record", not "this member was not ranked".
+    genuinely has no record", not "this member was not ranked". With
+    ``single_candidate`` (a content-deduplicated one-member field), the judging
+    cells are rendered ``N/A`` and the note states that the sole candidate was
+    not judged.
     """
     st = agg["stats"]
     ranking_by_id = {row["id"]: row for row in (sel.get("ranking") or [])}
@@ -995,6 +998,14 @@ def round_member_table_rows(ctx: Ctx, r: int, field: list, agg: dict, sel: dict,
                      f"{s['vs_base']:g}" if s.get("vs_base") is not None else "-",
                      severity_cell, _count_cell(writing),
                      f"{s.get('author_placeholders') or 0}", note])
+    if single_candidate:
+        # A content-deduplicated one-member field has NO judged scores: the
+        # member table still names the candidate and its package evidence, but
+        # every judging cell is explicitly N/A rather than a misleading 0 or '-'.
+        for row in rows[1:]:
+            row[1] = row[2] = row[3] = row[4] = "N/A"
+            row[6] = row[7] = row[8] = row[9] = "N/A"
+            row[12] = "CHAMPION — ONLY CANDIDATE, NOT JUDGED"
     return rows
 
 
@@ -7400,8 +7411,12 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
         # complete; the champion falls back to the base, which is the documented
         # "no demonstrable progress" outcome).
         judge_ids = []
-        print(f"[run] r{r} field has a single member after content deduplication; "
-              f"skipping the judge wave (no opponents to judge)")
+        if len(field) == 1:
+            print(f"[run] r{r}: ONLY ONE CANDIDATE is left for judging after content "
+                  f"deduplication ({field[0].get('id')}); the judge wave is skipped (no "
+                  f"opponents). The member table below reports N/A for the judging cells.")
+        else:
+            print(f"[run] r{r}: no candidate is left for judging; the judge wave is skipped")
     ctx.save_state()
     _enabled_note = judges_enabled_spec(ctx, r)
     print(f"[run] r{r} final stage: {len(judge_ids)} judge session(s) "
@@ -7645,7 +7660,11 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
     finalize_round(ctx, r, field, dropped, agg, sel, pin)
     ctx.save_state()
     champ_rep = sel.get("champion_rep") or sel["champion"]
-    rows = round_member_table_rows(ctx, r, field, agg, sel, champ_rep)
+    if len(field) == 1:
+        rows = round_member_table_rows(ctx, r, field, agg, sel, champ_rep,
+                                       single_candidate=True)
+    else:
+        rows = round_member_table_rows(ctx, r, field, agg, sel, champ_rep)
     print()
     print(_tbl(rows[1:], rows[0]))
     # The audited member table is a DIAGNOSTIC view: the same score columns and
@@ -7653,8 +7672,13 @@ def drive_round(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: int,
     # auditor's TP rows.  The champion selection above never reads it.
     if defect_audit.get("ok") and defect_audit.get("audited"):
         try:
-            arows = round_member_table_rows(ctx, r, field, defect_audit["audited"],
-                                            audited_table_sel(sel), champ_rep)
+            if len(field) == 1:
+                arows = round_member_table_rows(ctx, r, field, defect_audit["audited"],
+                                                audited_table_sel(sel), champ_rep,
+                                                single_candidate=True)
+            else:
+                arows = round_member_table_rows(ctx, r, field, defect_audit["audited"],
+                                                audited_table_sel(sel), champ_rep)
             print()
             print(f"[run] r{r} member table -- LLM-audited defects (TP-only; "
                   f"diagnostic; the champion row above is unchanged)")

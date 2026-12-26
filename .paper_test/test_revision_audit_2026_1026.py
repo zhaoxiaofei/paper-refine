@@ -236,6 +236,9 @@ def test_empty_plan():
     audit = _run_rec(root, "r1_a2_audit").get("revision_audit") or {}
     check("the audit ran", audit.get("status") == "done", str(audit))
     check("the plan is empty", audit.get("rows") == 0, str(audit))
+    check("the empty audit plan announces no bounded repair",
+          "no bounded repair triggered" in (r.stdout or ""),
+          (r.stdout or "")[-400:])
     check("the repair step is skipped",
           _run_rec(root, "r1_a2r_repair").get("status") == "skipped")
     check("the verification step is skipped",

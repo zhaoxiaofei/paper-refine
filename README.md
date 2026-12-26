@@ -969,8 +969,8 @@ manuscript stays the root's read-only evidence (`non-revised/`). `--no-template-
 fallback, so non-Word sources are conformed in their own format; the stage is skipped only by
 `--no-template-stage` (or when the mode does not stage it).
 
-**The bounded write repair corrects visible text only.** The champion audit (default
-`on-with-both-judged`), the revision audit and review-finding filtering are **on by default**;
+**The bounded write repair corrects visible text only.** The champion audit and the revision
+audit (both default `on-with-both-judged`) and review-finding filtering are **on by default**;
 every other write-stage audit is **off by default** and enabled by its own
 `--<stage>-audit on|off|on-with-both-judged` option (`--conform-audit`,
 `--add-venue-audit`, `--config-fill-audit`, `--response-self-audit`, `--response-draft-audit`,
@@ -1264,12 +1264,13 @@ exceeds it, so a long-horizon stage still has a bound),
 (enable the defect audit with `--defect-audit <backend>` or `--defect-audit-cmd JSON`).
 Setup-time policy flags:
 `--review-finding-filtering {off,on}` controls the earlier finding-disposition stage;
-`--champion-audit` defaults to `on-with-both-judged`, and
+`--champion-audit` and `--revision-audit` both default to `on-with-both-judged`, and
 `--post-repair-judge N` sets the pre/post champion comparison panel (default: the round's
 `--judges` value).
 The setup option below also applies to major/minor revisions.
 `--revision-audit {on,off,on-with-both-judged}` / `--no-revision-audit` (the post-revise
-chain; **on by default**, or `on-with-both-judged` for a separate pre/post pair panel): `--no-revision-audit` disables the revision audit
+chain; **on-with-both-judged by default**, including the separate pre/post pair panel in
+judged rounds): `--no-revision-audit` disables the revision audit
 and its bounded repair and verification. The original revised candidate remains available.
 Independent rewrites, integration and judging still follow the configured plan. The opt-out is recorded as a named gap in
 `pipeline_config.json`, the setup summary and `reports/NAMED_GAPS.md`; the
@@ -2853,8 +2854,8 @@ agent options. The check reuses its verified upstream data. Resume the owning
 workflow to accept the output after all required checks pass.
 
 Setup accepts `--revision-audit off` or `--no-revision-audit` and records the gap.
-The revision audit, the champion audit (default `on-with-both-judged`) and review-finding
-filtering are on by default. The other writer-audit switches follow the same
+The revision audit and the champion audit (both default `on-with-both-judged`) and
+review-finding filtering are on by default. The other writer-audit switches follow the same
 `--<stage>-audit on|off|on-with-both-judged` form and default to `off`:
 `--config-fill-audit`, `--add-venue-audit`, `--conform-audit`,
 `--response-self-audit`, `--response-audit`, `--response-draft-audit`, `--feedback-audit`,

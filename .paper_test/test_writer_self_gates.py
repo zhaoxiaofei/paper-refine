@@ -219,6 +219,20 @@ def test_stage_map_and_audit_flags():
           all("gate-on" in attrs for attrs, _text in default_cells),
           str([(attrs, text) for attrs, text in default_cells
                if "gate-on" not in attrs][:3]))
+    check("the stage map makes the champion and revision audits the both-judged defaults",
+          "champion audit and the revision audit are the two stages whose default is" in stage_map
+          and "--all-audit on|off|on-with-both-judged|auto" in stage_map)
+    check("the stage map shows feedback before the rewrite/guided review wave",
+          "FEEDBACK<small>non-scoped; when present</small>" in stage_map
+          and "COLD-START REVIEW<small>reads the bare base</small>" in stage_map
+          and "REWRITE ×M<small>candidate branch" in stage_map)
+    check("the stage map records the scoped and auto-promotion skips",
+          "no judge panel, no integration arm and no champion audit" in stage_map
+          and "--champion-select revise|integrate" in stage_map)
+    check("the stage map records the post-repair judge default and response verification",
+          "--post-repair-judge" in stage_map
+          and "only after an accepted repair" in stage_map
+          and "verify-only write-quality audit" in stage_map)
     agents = (WS / "AGENTS.md").read_text(encoding="utf-8")
     check("AGENTS.md makes an out-of-sync stage map a bug",
           "Any inconsistency between that page and code behavior is a bug" in agents)

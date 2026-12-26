@@ -65,9 +65,9 @@ rather than accepting an unaudited `profile-default` such as `research-article` 
 single-type profile with no successful venue inference (or no inference command) may select its
 sole type deterministically. An operator-supplied article type is never reconciled and an
 invalid one remains refused. The champion audit, revision audit and review-finding filtering run
-by default (the champion audit defaults to `on-with-both-judged`); every other write-stage audit
-is opt-in with its own `--<stage>-audit on|off|on-with-both-judged` option. An explicit `off` is a
-named gap.
+by default (the champion audit and revision audit default to `on-with-both-judged`); every other
+write-stage audit is opt-in with its own `--<stage>-audit on|off|on-with-both-judged` option. An
+explicit `off` is a named gap.
 
 ## Rule 4.
 

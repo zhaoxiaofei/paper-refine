@@ -50,9 +50,10 @@ preserves the order of the binding rules.
   re-verification is not applicable only where no finding/donor/repair list is
   handed over; grounding still applies. Follow the writer-specific audit,
   bounded repair, and final verification requirements. By default the champion
-  audit (`--champion-audit` defaults to `on-with-both-judged`), the revision
-  audit and review-finding filtering run; every other writer audit is opt-in
-  through its own `--<stage>-audit on|off|on-with-both-judged` option. An
+  audit (`--champion-audit` defaults to `on-with-both-judged`) and the revision
+  audit (`--revision-audit` defaults to `on-with-both-judged`) run, along with
+  review-finding filtering; every other writer audit is opt-in through its own
+  `--<stage>-audit on|off|on-with-both-judged` option. An
   explicit `off` is recorded as a named gap. Record the setup revision-audit
   opt-out as a named gap.
 - Preserve the source and pristine copy, raw data, and external review feedback
@@ -119,9 +120,9 @@ preserves the order of the binding rules.
 - `docs/agent-stages.html` maps every LLM agent/stage, its read/write properties, its
   writer-side gates, its independent audit/gate and the stage relationships. It must stay in
   sync with the code's current stage names, canonical `<stage>-audit` switches, default states
-  and relationships. Any inconsistency between that page and code behavior is a bug, and this
-  guide governs how it is resolved; a change to any of those properties updates the page in the
-  same change.
+  and relationships. Any inconsistency between that page and code behavior is a bug:
+  **an out-of-sync `docs/agent-stages.html` is a BUG.** This guide governs how it is resolved;
+  a change to any of those properties updates the page in the same change.
 
 ## Setup and verification
 

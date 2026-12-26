@@ -3106,6 +3106,8 @@ def postcheck_revision_audit(ctx: Ctx, rec: dict):
     res = {"rc": 0, "dur": float(rec.get("last_duration") or 0.0), "error": ""}
     audit_rec = revision_audit_result(rec, sb, res, before, rows)
     rec["revision_audit"] = audit_rec
+    if audit_rec["status"] == "done" and not audit_rec.get("rows"):
+        announce_no_bounded_repair(rec, "audit plan is empty (0 repairable rows)")
     if audit_rec["status"] != "done":
         errs.append(audit_rec["error"])
     return (not errs), errs, warns, None

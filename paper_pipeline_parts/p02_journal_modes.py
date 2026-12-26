@@ -3444,7 +3444,8 @@ def revision_chain_enabled(ctx) -> bool:
     disable the chain, matching every sibling audit switch.
     """
     cfg = getattr(ctx, "cfg", None)
-    raw = cfg.get("revision_audit_chain", "on") if isinstance(cfg, dict) else "on"
+    raw = cfg.get("revision_audit_chain", "on-with-both-judged") \
+        if isinstance(cfg, dict) else "on-with-both-judged"
     if raw is None:
         return True
     if isinstance(raw, bool):

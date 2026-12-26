@@ -1140,13 +1140,16 @@ def build_parser() -> argparse.ArgumentParser:
                     help="disable the champion audit and its bounded repair")
     ps.add_argument("--revision-audit", dest="revision_audit_chain",
                     action=_AuditSwitchAction,
-                    choices=list(AUDIT_SWITCH_CHOICES), default="on",
+                    choices=list(AUDIT_SWITCH_CHOICES),
+                    default="on-with-both-judged",
                     help="the independent post-revise chain (audit -> one bounded repair -> "
-                         "verification) in every mode, including major/minor. ON by default; "
-                         "--no-revision-audit disables the audit AND every run after it, so "
-                         "only the revised candidate competes (the skip is recorded and the "
-                         "round is never reported clean). --no-review-finding-filtering "
-                         "controls only the earlier review-disposition stage")
+                         "verification) in every mode, including major/minor. Default: "
+                         "on-with-both-judged (audit/repair plus the separate pre/post pair "
+                         "panel in judged rounds); --no-revision-audit disables the audit AND "
+                         "every run after it, so only the revised candidate competes (the skip "
+                         "is recorded and the round is never reported clean). "
+                         "--no-review-finding-filtering controls only the earlier "
+                         "review-disposition stage")
     ps.add_argument("--no-revision-audit", dest="revision_audit_chain",
                     action=_AuditOffAction,
                     help="disable the post-revise audit and all subsequent runs")

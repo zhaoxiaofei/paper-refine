@@ -873,6 +873,10 @@ def postcheck_concern_audit(ctx: Ctx, rec: dict):
                 warns.append(f"the concern audit dropped {rec['concern_audit']['dropped']} "
                              f"generated concern(s); the repair will remove them unless it "
                              f"independently rejects the drop")
+            elif not rec["concern_audit"]["defective"]:
+                announce_no_repairable_rows(
+                    rec, "concern audit found 0 defective and 0 dropped rows; the concern "
+                         "repair has nothing to change (no-op)")
     if not (sb / CONCERN_AUDIT_MD_REL).is_file():
         warns.append(f"{CONCERN_AUDIT_MD_REL} (the human-readable disposition record) is "
                      f"missing")
@@ -1950,6 +1954,13 @@ def postcheck_response_audit(ctx: Ctx, rec: dict):
                 warns.append(f"the response audit found {rec['response_audit']['defective']} "
                              f"defective response row(s); the repair will re-validate and "
                              f"apply only confirmed defects")
+            elif journal_is_scoped(ctx):
+                announce_no_repairable_rows(
+                    rec, "response audit found 0 defective rows; the scheduled response "
+                         "repair has nothing to change (no-op)")
+            else:
+                announce_no_bounded_repair(
+                    rec, "response audit found 0 defective rows; response repair is skipped")
     if not (sb / RESPONSE_AUDIT_MD_REL).is_file():
         warns.append(f"{RESPONSE_AUDIT_MD_REL} is missing")
     unresolved = sb / RESPONSE_AUDIT_UNRESOLVED_REL

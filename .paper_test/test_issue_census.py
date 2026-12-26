@@ -364,6 +364,15 @@ def test_member_table_columns(tmp, ctx, agg):
     check("no evidence cell is a bare '-' for a member the round has records for",
           all(by[v]["burden"] != "-" and by[v]["severity totals crit/maj/min"] != "-"
               and by[v]["writing*"] != "-" for v in FIELD), str(by))
+    single = np.round_member_table_rows(
+        ctx, 2, [{"id": "orig"}], agg, sel, "orig", single_candidate=True)
+    srow = dict(zip(single[0], single[1]))
+    judged = ("burden", "median", "mean", "IQR", "n/expected", "vs_orig", "vs_base",
+              "severity totals crit/maj/min")
+    check("a single-candidate member table reports N/A for every judging cell",
+          all(srow[col] == "N/A" for col in judged)
+          and srow["digest"] != "N/A"
+          and "NOT JUDGED" in srow["note"], str(srow))
 
 
 def test_census_file_and_table(tmp, ctx, agg):

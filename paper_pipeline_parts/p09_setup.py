@@ -2964,8 +2964,9 @@ def cmd_setup(args) -> None:
                "audit": str(getattr(args, "audit", DEFAULT_REVIEW_FINDING_FILTERING)
                             or DEFAULT_REVIEW_FINDING_FILTERING),
                "champion_audit": write_audit_policy(None, args, "champion_audit"),
-                "revision_audit_chain": str(getattr(args, "revision_audit_chain", "on")
-                                            or "on").lower(),
+                "revision_audit_chain": str(
+                    getattr(args, "revision_audit_chain", "on-with-both-judged")
+                    or "on-with-both-judged").lower(),
                 "cold_start_review": str(getattr(args, "cold_start_review", COLD_START_REVIEW_DEFAULT)
                                     or COLD_START_REVIEW_DEFAULT).lower(),
                 **_saved_plan,
@@ -2984,13 +2985,17 @@ def cmd_setup(args) -> None:
             # claim the chain is ON while `revision_chain_enabled` (which reads
             # `revision_audit_chain` only) records OFF. Use ONE source of truth
             # for both keys and report what is actually recorded.
-            _scoped_chain = ("off" if str(getattr(args, "revision_audit_chain", "on")
-                                          or "on").lower() == "off" else "on")
+            _revision_policy = str(getattr(args, "revision_audit_chain",
+                                           "on-with-both-judged")
+                                   or "on-with-both-judged").strip().lower()
+            _scoped_chain = ("off" if _revision_policy == "off"
+                             else ("on-with-both-judged"
+                                   if _revision_policy == "on-with-both-judged" else "on"))
             args.revision_audit = _scoped_chain
             args.revision_audit_chain = _scoped_chain
-            if _scoped_chain == "on":
-                forced.append("revision audit on (mandatory concern-scoped post-write "
-                              "verification)")
+            if _scoped_chain != "off":
+                forced.append(f"revision audit {_scoped_chain} (mandatory concern-scoped "
+                              "post-write verification)")
             else:
                 forced.append("revision audit OFF (operator --no-revision-audit; the scoped "
                               "round is recorded as a named gap)")
@@ -3789,8 +3794,9 @@ def cmd_setup(args) -> None:
     # this never refuses or silently raises the configured count. Computed
     # HERE, on the FINAL per-round list (the scoped modes truncate it above),
     # so the warning never names a round the plan dropped.
-    _chain_on = (str(getattr(args, "revision_audit_chain", "on") or "on")
-                 .strip().lower() != "off")
+    _chain_on = (str(getattr(args, "revision_audit_chain",
+                             "on-with-both-judged")
+                     or "on-with-both-judged").strip().lower() != "off")
     _judge_gap = single_judge_resolution_gap(judges_list, _chain_on, revise_counts=revises)
     if _judge_gap:
         print(f"[setup] WARNING: {_judge_gap}")
@@ -3847,13 +3853,14 @@ def cmd_setup(args) -> None:
                "audit": str(getattr(args, "audit", DEFAULT_REVIEW_FINDING_FILTERING)
                             or DEFAULT_REVIEW_FINDING_FILTERING),
                "champion_audit": write_audit_policy(None, args, "champion_audit"),
-               # The REVISION AUDIT's recorded policy: "on" (default) audits the
-               # revised package and runs one bounded repair when the plan is
-               # non-empty; "off" (--no-revision-audit) disables the audit and
-               # every run after it. The legacy `revision_audit` key and the
-               # environment opt-outs are deliberately ignored.
-               "revision_audit_chain": str(getattr(args, "revision_audit_chain", "on")
-                                           or "on").lower(),
+               # The REVISION AUDIT's recorded policy: "on-with-both-judged"
+               # (default) audits the revised package and runs one bounded repair
+               # when the plan is non-empty; "off" (--no-revision-audit) disables
+               # the audit and every run after it. The legacy `revision_audit` key
+               # and the environment opt-outs are deliberately ignored.
+               "revision_audit_chain": str(
+                   getattr(args, "revision_audit_chain", "on-with-both-judged")
+                   or "on-with-both-judged").lower(),
                # The concern ledger and the response-to-reviewers letter are
                # LLM-written deliverables: each gets an independent audit and a
                # one-pass repair. Both are OFF by default (enabled by
@@ -4461,7 +4468,8 @@ def cmd_setup(args) -> None:
             print(f"[setup] content edits: {_edit_note}; the revise/rewrite/integrate prompts "
                   f"forbid the disabled change and the postcheck rejects a package that "
                   f"inserts/deletes a content unit")
-    if str(getattr(args, "revision_audit_chain", "on") or "on").lower() == "off":
+    if str(getattr(args, "revision_audit_chain",
+                   "on-with-both-judged") or "on-with-both-judged").lower() == "off":
         print("[setup] WARNING: --no-revision-audit: the post-revise chain (audit -> bounded "
               "repair -> verification) is DISABLED. Every revision arm is accepted unaudited "
               "and only the revised candidate competes; the round is recorded as a NAMED GAP "
@@ -7497,10 +7505,12 @@ def cmd_set_revision_mode(args) -> None:
                     "audit": str(ctx.cfg.get("audit", DEFAULT_AUDIT) or DEFAULT_AUDIT),
                     # The chain reader uses this key, and an explicit `off` is
                     # the operator's opt-out. Omitting it from the snapshot made
-                    # the restore branch re-enable the chain with its `or "on"`
+                    # the restore branch re-enable the chain with its default
                     # fallback, silently overriding that decision (F23).
                     "revision_audit_chain": str(
-                        ctx.cfg.get("revision_audit_chain", "on") or "on").lower(),
+                        ctx.cfg.get("revision_audit_chain",
+                                    "on-with-both-judged")
+                        or "on-with-both-judged").lower(),
                     # Record the RAW policy (None when the root predates the key):
                     # a legacy root must get the key back as ABSENT, not as the
                     # current default `on` (F23).
@@ -7590,8 +7600,12 @@ def cmd_set_revision_mode(args) -> None:
             # legacy `revision_audit` key alone was ignored, so the mandatory
             # audit stayed off for a scoped mode entered this way. An explicit
             # setup opt-out (`revision_audit_chain: off`) stays recorded.
-            _chain_key = str(ctx.cfg.get("revision_audit_chain", "on") or "on").lower()
-            _mode_chain = "off" if _chain_key == "off" else "on"
+            _chain_key = str(ctx.cfg.get("revision_audit_chain",
+                                         "on-with-both-judged")
+                             or "on-with-both-judged").strip().lower()
+            _mode_chain = ("off" if _chain_key == "off"
+                           else ("on-with-both-judged"
+                                 if _chain_key == "on-with-both-judged" else "on"))
             ctx.cfg["revision_audit_chain"] = _mode_chain
             forced.append(f"revision_audit_chain={_mode_chain} (mandatory concern-scoped "
                           f"post-write audit)")
@@ -7654,7 +7668,7 @@ def cmd_set_revision_mode(args) -> None:
             # to it let a pre-key restore record resurrect an opt-out and
             # disable the mandatory chain.
             ctx.cfg["revision_audit_chain"] = str(
-                saved.get("revision_audit_chain") or "on").lower()
+                saved.get("revision_audit_chain") or "on-with-both-judged").lower()
             forced.append(f"revision_audit_chain={ctx.cfg['revision_audit_chain']} "
                           f"(restored)")
             _saved_cold = saved.get("cold_start_review", COLD_START_REVIEW_DEFAULT)

@@ -8,6 +8,21 @@
 
 from __future__ import annotations
 
+
+def announce_no_bounded_repair(rec: dict, reason: str) -> None:
+    """Say, on stdout and therefore in the run log, that no repair was triggered."""
+    rid = str((rec or {}).get("id") or "write-quality")
+    kind = str((rec or {}).get("kind") or "writer")
+    print(f"[audit] {rid} ({kind}): no bounded repair triggered — {reason}")
+
+
+def announce_no_repairable_rows(rec: dict, reason: str) -> None:
+    """Say the audit left no row to repair (a scheduled repair is a no-op)."""
+    rid = str((rec or {}).get("id") or "write-quality")
+    kind = str((rec or {}).get("kind") or "writer")
+    print(f"[audit] {rid} ({kind}): no repairable rows — {reason}")
+
+
 WRITE_ARTIFACTS = {"response": "response", "response_draft": "response",
                    "template-rewrite": "out", "add-venue": "store",
                    "config-fill": "config", "feedback": "concerns",
@@ -57,7 +72,7 @@ _WRITE_AUDIT_OFF = {"off", "0", "no", "false", "none"}
 _WRITE_AUDIT_BOTH = {"on-with-both-judged"}
 _WRITE_AUDIT_DEFAULT_ON = frozenset({"champion_audit", "revision_audit_chain",
                                      "review_finding_filtering"})
-_WRITE_AUDIT_DEFAULT_BOTH = frozenset({"champion_audit"})
+_WRITE_AUDIT_DEFAULT_BOTH = frozenset({"champion_audit", "revision_audit_chain"})
 # Audits whose pre/post artifacts are both judgeable manuscript/package
 # versions. Every other audit accepts `on-with-both-judged` in the CLI grammar
 # but records a named gap instead of pretending a pair panel exists.
@@ -1662,6 +1677,20 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
         if _carried_notes:
             result["author_work_advisory"] = _verification_blocked_items(
                 [], _carried_notes)
+        if not verify_only and (
+                not rows or selected == "audit" or not repair):
+            if not rows:
+                _why = "audit plan is empty (0 repairable rows)"
+                _nonrep = len(blocked or []) + len(_carried_notes or [])
+                if _nonrep:
+                    _why += f"; {_nonrep} blocked/author-work item(s) recorded"
+            elif selected == "audit":
+                _why = (f"audit plan has {len(rows)} repairable row(s), but only the "
+                        f"audit stage was selected in this invocation")
+            else:
+                _why = (f"audit plan has {len(rows)} repairable row(s), but bounded "
+                        f"repair is disabled for this audit call")
+            announce_no_bounded_repair(rec, _why)
         if blocked and not rows:
             if _advisory_blocked:
                 # A candidate producer or the champion-audit chain is not the

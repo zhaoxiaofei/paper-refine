@@ -309,8 +309,8 @@ every other write-stage audit is OFF by default with its own
 `--<stage>-audit on|off|on-with-both-judged` option**
 (`--config-fill-audit`, `--add-venue-audit`, `--conform-audit`,
 `--response-self-audit`, `--response-audit`, `--response-draft-audit`, `--feedback-audit`,
-`--rewrite-audit`, `--integrate-audit`, `--concerns-audit`). `--champion-audit` defaults to
-`on-with-both-judged`; `--revision-audit` is on by default;
+`--rewrite-audit`, `--integrate-audit`, `--concerns-audit`). Both `--champion-audit` and
+`--revision-audit` default to `on-with-both-judged`;
 `--review-finding-filtering` is the review-disposition stage. `on-with-both-judged` performs the
 audit and repair and judges both the pre- and post-repaired versions in a separate blinded pair
 panel; it is applicable only where both artifacts are judgeable manuscript/package versions
