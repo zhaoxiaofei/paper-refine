@@ -13,9 +13,11 @@ role that owns it.
   resolved in the rewrite and never treated as a finding. It edits no input and is judged like any
   other candidate. Its output is optionally audited and bounded-repaired with
   `--rewrite-audit on`; the default is off and records the unaudited candidate as a named gap.
-* GUIDED REVIEW (the checklist pass; run kind `guided_review`, directory `guided_review/`) — runs
-  the round's selected review surface (rule 8): the adopted sweeps and judgment passes (M1–M36,
-  J1–J5) plus, in a full-scope review, the discovery round (D0–D5) over the round's base. The review
+* GUIDED REVIEW (the checklist pass; run kind `guided_review`, directory `guided_review/`) — when
+  the round has at least one revision arm and the mode stages the guided review (it is enabled and
+  not replaced by a journal mode), runs the round's selected review surface (rule 8): the adopted
+  sweeps and judgment passes (M1–M36, J1–J5) plus,
+  in a full-scope review, the discovery round (D0–D5) over the round's base. The review
   is OPEN-ENDED within that surface: the checklist is a floor, not a ceiling. A full-scope review
   must surface every problem the submission has, including prose quality, clarity, register,
   structure and every issue a rewrite could fix; a scoped review must surface every problem inside
@@ -27,13 +29,14 @@ role that owns it.
   list and reads the prior audit's `prior_audit/UNRESOLVED.md` observations (rule 8). It supplies F-* and X-* rows. The orchestrator freezes the combined list after
   collecting the enabled reviews, reserving X-9xx for cold-start findings;
   identification only, nothing edited, nothing scored.
-* COLD-START REVIEW — in a full-scope review not replaced by a journal mode, when enabled, reads
-  the same corpus cold and unanchored (no checklist, no class list, no finding list, no review
-  artifact, no seeded candidate inventory and no scope restriction) and
+* COLD-START REVIEW — in a full-scope review not replaced by a journal mode, when enabled and the
+  round has at least one revision arm, reads the same corpus cold and unanchored (no checklist,
+  no class list, no finding list, no review artifact, no seeded candidate inventory and no scope
+  restriction) and
   files ANY problem it judges defensible, on its own judgment and by any method it chooses, as
   X-9xx with a free-form class label. Its X-9xx rows join the reviewer's in the frozen list for
   the auditor's disposition; its independence from the checklist is the point.
-* REVIEW FINDING FILTERING (the stage `review_finding_filtering`; legacy `review_audit` / `audit` spellings are aliases) — disposes every frozen finding
+* REVIEW FINDING FILTERING (the stage `review_finding_filtering`; legacy `review_audit` / `audit` spellings are aliases) — when the round has at least one revision arm and is outside concern-scoped rounds, disposes every frozen finding
   (confirm, or drop with evidence: silence is not allowed) and attacks boilerplate closures and
   coverage gaps. It GENERATES NO NEW FINDINGS. A gap record (`unable — <gap>`, rule 1's
   guided-review-off case) is a coverage row, not a finding: the auditor does not confirm or drop it,
@@ -194,7 +197,8 @@ revise prompts and `pipeline_config.json` carry the same gap statement (the conf
 guided-review gap), not a per-check copy of those rows. Those rows are gap records, not findings. Nothing may
 report such a round as clean. `setup` refuses that configuration with a concern-scoped revision mode
 (which replaces the guided review with the concerns ledger), with a feedback-consuming mode (`transfer`, `resubmit`, `llm`), or with `--review-split`.
-Cold-start alone requires full scope and at least one revision arm in every round. Explicitly
+Guided review, cold-start review and review-finding filtering require at least one revision arm in
+every round; the cold-start-alone configuration also requires full scope. Explicitly
 disabling both reviews at setup requires at least one configured rewrite arm. Setup sets revision
 counts to zero and records the missing revision pipeline as a named gap. The incumbent and any
 eligible rewrite and integration candidates can still compete. Each refusal names the review or capability that configuration requires.
@@ -319,7 +323,8 @@ There is at most ONE bounded-repair PASS per accepted writer attempt: one bounde
 against the same confirmed rows at most a fixed number of times, never re-planned by the repairer.
 **The champion audit, the revision audit and review-finding filtering are ON by default in the
 modes that stage them (the champion audit only where the round has a judged champion field;
-review-finding filtering only outside a concern-scoped round); every other write-stage audit is OFF by
+review-finding filtering only outside a concern-scoped round and only when the round has at least
+one revision arm); every other write-stage audit is OFF by
 default with its own
 `--<stage>-audit on|off|on-with-both-judged` option**
 (`--config-fill-audit`, `--add-venue-audit`, `--conform-audit`,

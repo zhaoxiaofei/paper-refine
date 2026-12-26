@@ -89,9 +89,10 @@ preserves the order of the binding rules.
   eligible bytes. Apply the explicit provisional rules when an operator requests
   auto-promotion.
 - Keep each review within its defined object and record coverage gaps with the
-  prerequisites for inspecting them. In a full-scope review not replaced by a
-  journal mode, the two review roles are OPEN-ENDED: the guided review surfaces
-  every problem (including prose quality and every issue a rewrite can fix), its
+  prerequisites for inspecting them. In a full-scope review that has at least one
+  revision arm and is not replaced by a journal mode, the two review roles are
+  OPEN-ENDED: the guided review surfaces every problem (including prose quality
+  and every issue a rewrite can fix), its
   checklist is a floor rather than a ceiling, and its discovery round is an
   open-ended second sweep that may read the review's own artifacts and file any
   remaining defect under a free-form class. The cold-start review receives no
@@ -99,7 +100,8 @@ preserves the order of the binding rules.
   problem on its own judgment. A scoped review surface narrows the object, records
   its exclusions, and runs no split review B or cold-start review; a journal mode
   that replaces the general review uses
-  the admitted concern ledger. An audit
+  the admitted concern ledger. A round with no revision arm plans no guided,
+  cold-start or review-finding-filtering stage. An audit
   disposes findings against the mandate of the producer that generated them and
   never drops a finding merely because no recorded rule or check id names it.
   Every downstream consumer (review-finding filtering, revise, integrate, the

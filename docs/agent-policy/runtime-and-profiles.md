@@ -151,8 +151,11 @@ necessary to stop the repeat; the task's fixed read-only/evidence constraints st
   audit, and a concern-scoped round and `revise` mode also plan no integration arm (Rules 1 and
   5). A field with fewer than two deduplicated candidates also skips the judge wave and
   champion audit (Rules 1 and 7). In a non-scoped feedback mode, the optional feedback stage
-  depends on the base and feeds the rewrites, guided review and response draft; the cold-start
-  review still starts from the base, and journal-mode concern/response stages follow Rule 1.
+  depends on the base and feeds the rewrites; where a review is planned, it also feeds the guided
+  review and the response draft. The cold-start review still starts from the base when planned,
+  and journal-mode concern/response stages follow Rule 1.
+  Guided review, cold-start review and review-finding filtering require at least one revision
+  arm; a round with none plans no guided, cold-start or review-finding-filtering stage.
   The `deps_settled` edge into integration lets integration use available repaired donors once
   the chain settles. There is
   no in-place (nested) chain: `revision_chain` accepts only `linear`, and any other value is
