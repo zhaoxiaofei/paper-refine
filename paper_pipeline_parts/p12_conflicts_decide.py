@@ -837,7 +837,7 @@ def _pkg3_prose_document(rel: str) -> bool:
     if not name.lower().endswith((".docx", ".tex", ".ltx", ".pdf",
                                    ".md", ".markdown", ".txt")):
         return False
-    role = docx_document_role(base)
+    role = package_document_role(base)
     if role in ("main", "cover"):
         return True
     return bool(PKG3_PROSE_NAME_RE.search(base))
@@ -1954,12 +1954,12 @@ def scan_form_software_coverage(root: Path, limit: int = 12) -> list:
         if ("reporting" in low and "summary" in low) and p.suffix.lower() in (
                 ".pdf", ".docx", ".doc"):
             forms.append(p)
-        elif p.suffix.lower() == ".docx" and docx_document_role(p.name) == "main" \
-                and "supp" not in low and not ("reporting" in low and "summary" in low):
+        elif p.suffix.lower() == ".docx" and package_document_role(p.name) == "main" \
+                and not ("reporting" in low and "summary" in low):
             mains.append(p)
         elif p.suffix.lower() in (".pdf", ".tex", ".ltx", ".md", ".txt") \
-                and docx_document_role(p.name) == "main" \
-                and "supp" not in low and not ("reporting" in low and "summary" in low):
+                and package_document_role(p.name) == "main" \
+                and not ("reporting" in low and "summary" in low):
             # A LaTeX/PDF/Markdown main text carries the Software paragraph
             # this check compares against, but the DOCX-only reader cannot
             # parse it. Remember it so the class is recorded as UNEXAMINED
@@ -2214,7 +2214,7 @@ def scan_form_method_conflicts(root: Path, texts=None, limit: int = 8) -> list:
              if "reporting" in rel.lower() and "summary" in rel.lower()]
     method_texts = [(rel, text) for rel, _paras, text in docs
                     if rel not in {f[0] for f in forms}
-                    and docx_document_role(Path(rel).name) == "main"]
+                    and package_document_role(Path(rel).name) == "main"]
     if not forms or not method_texts:
         return []
     rows = []
@@ -2541,7 +2541,7 @@ def scan_sd_estimator_ambiguity(root: Path, texts=None, limit: int = 6) -> list:
         return []
     uses = []
     for rel, paras, _t in docs:
-        if docx_document_role(Path(rel).name) != "main":
+        if package_document_role(Path(rel).name) != "main":
             continue
         for s in _sentences("\n".join(paras)):
             if re.search(r"(?i)\bSDs?\b", s) and not re.search(
@@ -2639,7 +2639,7 @@ def scan_cited_note_negations(root: Path, texts=None, limit: int = 8) -> list:
     root = Path(root)
     docs = _package_document_texts(root, texts)
     mains = [(rel, text) for rel, _p, text in docs
-             if docx_document_role(Path(rel).name) == "main"]
+             if package_document_role(Path(rel).name) == "main"]
     # "si" alone would match any file whose name contains it ("analysis.md"):
     # only the supplement's own documents are note surfaces.
     # `supp`/`note` as WORDS, never substrings: notebook.md, support.docx,
@@ -2875,7 +2875,7 @@ def scan_single_cell_citation_mismatch(root: Path, texts=None, limit: int = 8) -
     docs = _package_document_texts(root, texts)
     rows = _document_read_gap_rows(docs, "PKG-23", limit)
     for rel, paras, _text in docs:
-        if docx_document_role(Path(rel).name) != "main":
+        if package_document_role(Path(rel).name) != "main":
             continue
         if Path(rel).suffix.lower() != ".docx":
             rows.append({
@@ -3228,13 +3228,13 @@ def scan_prior_submission_disclosure(root: Path, submitted_docs=None, limit: int
     letters = []
     if submitted_docs is not None:
         letters = [rel for rel in submitted_docs
-                   if docx_document_role(Path(rel).name) in ("cover", "main")]
+                   if package_document_role(Path(rel).name) in ("cover", "main")]
     if not letters:
         letters = [p.relative_to(root).as_posix() for p in _iter_tree_files(root)
                    if p.is_file() and p.suffix.lower() in (
                        ".docx", ".tex", ".ltx", ".pdf", ".md", ".markdown", ".txt",
                        ".rst", ".rtf", ".doc", ".odt")
-                   and docx_document_role(p.name) in ("cover", "main")]
+                   and package_document_role(p.name) in ("cover", "main")]
     rows = []
     for rel in sorted(letters):
         p = root / rel
@@ -5495,7 +5495,7 @@ def front_matter_gap_rows(ctx: Ctx, root: Path, limit: int = 8) -> list:
         rel = p.relative_to(root).as_posix()
         if is_evidence_rel(rel) or not _decl_is_submitted(rel) \
                 or _in_not_carried_areas(rel, _areas) \
-                or docx_document_role(p.name) != "main":
+                or package_document_role(p.name) != "main":
             continue
         paras = _docx_paragraphs(p)
         if paras is None:
@@ -8570,6 +8570,14 @@ def cmd_status(args) -> None:
         champ_rep = champ_rep if isinstance(champ_rep, str) else str(champ_rep)
         _stats = rr.get("stats")
         _stats = _stats if isinstance(_stats, dict) else {}
+        # A repaired champion's `cr` row lives in `post_repair.aggregate.stats`
+        # (the champion audit's post-repair panel), not in `rounds[r].stats`;
+        # merge it the same way the decision/report helpers do, or status
+        # printed '-' for a champion whose winner/pin records 1.0/1.0 (F40).
+        _merged_agg = merge_post_repair_agg(
+            {"field": list(_stats), "stats": dict(_stats)}, rr)
+        if isinstance(_merged_agg.get("stats"), dict):
+            _stats = _merged_agg["stats"]
         champ_stat = _stats.get(champ_rep)
         champ_stat = champ_stat if isinstance(champ_stat, dict) else {}
         med = champ_stat.get("median")

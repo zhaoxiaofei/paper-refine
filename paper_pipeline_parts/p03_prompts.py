@@ -3448,58 +3448,53 @@ def mcp_server_unusable_reason(name: str) -> str:
     the redline chain ask `mcp_server_configured`, while the manifests and the
     redline readme print this REASON, so an operator sees the actionable cause
     instead of a silent skip.
+
+    The entry is read with the SAME TOML parser as `mcp_server_spec` (F19/F20):
+    the old raw quote regex missed TOML escape sequences in the command and
+    treated ANY quoted absolute path in the entry body (args, comments,
+    multiline strings) as the server script, reporting a command-less entry as
+    configured.
     """
     cfg = codex_config_path()
     text = read_text_bounded(cfg)
     if text is None:
         return f"{name!r} is not configured in {cfg}"
     quoted = re.escape(name)
-    # A legal trailing comment (`[mcp_servers.x] # note`) does not unconfigure
-    # the server; `mcp_server_spec` accepts it, so this probe must too or the two
-    # probes contradict each other on the same config.
     header = re.compile(
         r"^\s*\[\s*mcp_servers\s*\.\s*(?:\"" + quoted + r"\"|'" + quoted + r"'|" + quoted +
         r")\s*\]\s*(?:#.*)?$", re.MULTILINE)
-    # A phantom `[mcp_servers.x]` inside a multiline string must not configure
-    # the probe, but a QUOTED real header (`[mcp_servers."x"]`) contains a
-    # string and must still be found: search the raw text and accept only a
-    # header whose `[` sits outside a string/comment (F221).
-    _masked = _toml_unquoted_mask(text)
-    m = next((cand for cand in header.finditer(text)
-              if _masked[cand.start()] != "\x00"), None)
+    m = _toml_header_search(header, text)
     if not m:
         return f"{name!r} is not configured in {cfg}"
-    rest = text[m.end():]
-    nxt = re.search(r"^\s*\[", rest, re.MULTILINE)
-    body = rest[:nxt.start()] if nxt else rest
-    # "configured" must also mean "startable": a cwd or data-file path that
-    # exists says nothing about the command the entry would run.
-    cm = re.search(r"^\s*command\s*=\s*[\"']([^\"']+)[\"']", body, re.MULTILINE)
-    if cm:
-        # An ABSOLUTE command value is the full path and may legitimately carry
-        # spaces (`/mnt/c/Program Files/node.exe`); splitting it truncated the
-        # path and reported an installed server as missing. A bare command keeps
-        # the old first-token reading, so `command = "node server.js"` still
-        # probes `node` on PATH.
-        raw = cm.group(1).strip()
-        exe = os.path.expanduser(raw) if raw else ""
-        if exe.startswith(("/", "~")):
-            if not Path(exe).exists():
-                return f"the command it names is not installed: {exe}"
-        elif exe:
-            first = exe.split()[0]
-            if first and not shutil.which(first):
-                return f"the command it names is not on PATH: {first}"
-    candidates = [c for c in re.findall(r"[\"']([^\"']+)[\"']", body)
-                  if c.startswith(("/", "~"))]
+    spec = mcp_server_spec(name)
+    raw = str((spec or {}).get("command") or "").strip()
+    if not raw:
+        return (f"{name!r} has no readable `command` in its MCP server entry "
+                f"({cfg})")
+    # The shared parser already decoded TOML escapes and multiline strings.
+    exe = os.path.expanduser(raw)
+    if exe.startswith(("/", "~")):
+        if not Path(exe).exists():
+            return f"the command it names is not installed: {exe}"
+    elif exe:
+        first = exe.split()[0]
+        if first and not shutil.which(first):
+            return f"the command it names is not on PATH: {first}"
+    # Server-script candidates come ONLY from the parsed command and args, not
+    # from arbitrary quoted strings in comments/multiline values (F20).
+    candidates = []
+    for cand in [raw] + [a for a in (spec.get("args") or []) if isinstance(a, str)]:
+        c = os.path.expanduser(str(cand).strip())
+        if c.startswith(("/", "~")):
+            candidates.append(c)
     if not candidates:
         return f"{name!r} names no absolute path for its server script"
     for cand in candidates:
-        path = Path(os.path.expanduser(cand))
+        path = Path(cand)
         if path.suffix.lower() in (".js", ".mjs", ".cjs", ".py", ".sh") and not path.exists():
             return f"the server script it names is gone: {path}"
     for cand in candidates:
-        path = Path(os.path.expanduser(cand))
+        path = Path(cand)
         if path.suffix.lower() in (".js", ".mjs", ".cjs") and path.is_file() \
                 and _node_server_missing_deps(path):
             return (f"its Node dependencies are not installed: run `npm install` in "
@@ -3507,15 +3502,16 @@ def mcp_server_unusable_reason(name: str) -> str:
     companion_pair = MCP_SERVER_COMPANIONS.get(name)
     if companion_pair:
         companion, env_var = companion_pair
-        server_scripts = [Path(os.path.expanduser(c)) for c in candidates
-                          if Path(os.path.expanduser(c)).suffix.lower()
-                          in (".js", ".mjs", ".cjs") and Path(os.path.expanduser(c)).is_file()]
+        server_scripts = [Path(c) for c in candidates
+                          if Path(c).suffix.lower() in (".js", ".mjs", ".cjs")
+                          and Path(c).is_file()]
         if server_scripts and _mcp_companion_missing(server_scripts[0], companion, env_var):
             return (f"the {companion} script its tool drives is missing: put it next to "
                     f"{server_scripts[0].name} (or in its parent directory) or on PATH")
-    if not any(Path(os.path.expanduser(c)).exists() for c in candidates):
+    if not any(Path(c).exists() for c in candidates):
         return f"none of the paths it names exists: {', '.join(candidates[:3])}"
     return ""
+
 
 
 def mcp_server_configured(name: str) -> bool:

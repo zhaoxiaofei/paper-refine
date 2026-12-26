@@ -3483,7 +3483,7 @@ def scan_lengths_in_sources(sources: list, profile=None) -> dict:
                 continue
             doc = prefix + rel
             ext = p.suffix.lower()
-            if docx_document_role(p.name, manuscript_names) == "supp":
+            if package_document_role(p.name, manuscript_names) == "supp":
                 skipped.append(doc)         # supplementary text is not under the article caps
                 continue
             lines, caption_spans, abstract_end = None, [], None
@@ -3596,7 +3596,7 @@ def mcp_server_spec(name: str) -> dict:
     # The header itself is a line of TOML STRUCTURE: a `[mcp_servers.x]` line
     # inside another entry's multi-line string does not configure a server. The
     # mask keeps every offset, so the body slice still indexes the real text.
-    m = header.search(_toml_unquoted_mask(text))
+    m = _toml_header_search(header, text)
     if not m:
         return {}
     rest = text[m.end():]
@@ -3678,7 +3678,7 @@ def mcp_server_spec(name: str) -> dict:
         # another entry's multi-line string is not read as a real subtable.
         # The mask keeps every offset, so the body slice below indexes the real
         # text (F119).
-        eh = env_header.search(_toml_unquoted_mask(text))
+        eh = _toml_header_search(env_header, text)
         if eh:
             rest_env = text[eh.end():]
             masked_env = _toml_unquoted_mask(rest_env)
@@ -4022,7 +4022,7 @@ def zotero_field_continuity_check(base_dir: Path, out_dir: Path, label: str,
     # the document-set/backfill layer, which restores the base bytes itself.
     for base in list(rest_base):
         exact = [o for o in rest_out if o.name.lower() == base.name.lower()]
-        role = docx_document_role(base.name)
+        role = package_document_role(base.name)
         # `docx_document_role` returns "main" for EVERY unrecognized name, so a
         # role of "main" cannot tell an explicit main manuscript from a deleted
         # `appendix.docx`. Pairing on it made a deletion look like a rename and
@@ -4030,7 +4030,7 @@ def zotero_field_continuity_check(base_dir: Path, out_dir: Path, label: str,
         # the sole-remainder fallback below.
         cands = exact or ([o for o in rest_out
                            if role and role != "main"
-                           and docx_document_role(o.name) == role] if role else [])
+                           and package_document_role(o.name) == role] if role else [])
         if len(cands) == 1:
             pairs.append((base, cands[0]))
             rest_out.remove(cands[0])
