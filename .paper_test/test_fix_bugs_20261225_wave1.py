@@ -564,7 +564,7 @@ def test_f26_f29_docs():
     line_a = next((l for l in html.splitlines() if "Champion audit</strong>" in l), "")
     line_r = next((l for l in html.splitlines() if "Champion repair</strong>" in l), "")
     check("F29 champion audit is documented as the write-quality audit+repair+verification chain",
-          "WRITE-ONLY" in line_a and "bounded repair" in line_a
+          "LLM-WRITE" in line_a and "bounded repair" in line_a
           and "verification" in line_a and "Writes an evidenced plan only" not in line_a,
           line_a[:220])
     check("F29 champion repair is documented as a published-version record, not a writer session",

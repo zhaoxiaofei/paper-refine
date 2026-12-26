@@ -10,8 +10,8 @@ optional independent write audits:
   * post-write: a scoped self-audit of the writer's own output before the
     completion marker, recorded in the final message.
 
-Read/report-only sessions are not LLM-WRITE agents and must not grow the
-post-write block just because they write a report.
+READ-ONLY and DISPOSITION sessions are not LLM-WRITE agents and must not grow
+the post-write block just because they write a report.
 
 Run:  python3 .paper_test/test_writer_self_gates.py
 """
@@ -79,11 +79,15 @@ def test_rendered_writers():
               and "The applicable pre-write check is grounding" in flat(texts[name]))
 
     read_only = (
-        "review", "review_split_a", "review_scoped", "cold_start_review", "audit",
-        "judge", "revision_audit", "repair_verify", "concern_audit", "response_audit",
+        "review", "review_split_a", "review_scoped", "cold_start_review", "judge",
+        "revision_audit", "repair_verify", "response_audit",
     )
     for name in read_only:
-        check(f"{name}: read/report-only session does not carry the writer self-audit",
+        check(f"{name}: READ-ONLY session does not carry the writer self-audit",
+              POST not in texts[name])
+    disposition = ("audit", "concern_audit")
+    for name in disposition:
+        check(f"{name}: DISPOSITION session does not carry the writer self-audit",
               POST not in texts[name])
 
 
@@ -213,12 +217,18 @@ def test_stage_map_and_audit_flags():
         check(f"the stage map does not advertise legacy flag {flag}", flag not in stage_map)
     default_cells = re.findall(
         r'<td([^>]*)>([^<]*default on[^<]*)</td>', stage_map)
+    check("the stage map no longer labels its writers WRITE-ONLY",
+          "WRITE-ONLY" not in stage_map)
     check("the stage map has default-on gate cells",
           len(default_cells) >= 3, str(len(default_cells)))
     check("every default-on gate cell is highlighted",
           all("gate-on" in attrs for attrs, _text in default_cells),
           str([(attrs, text) for attrs, text in default_cells
                if "gate-on" not in attrs][:3]))
+    check("the stage map defines the DISPOSITION class and labels filtering with it",
+          'pill disp">DISPOSITION' in stage_map
+          and 'Review-finding filtering</strong></td><td><span class="pill disp">DISPOSITION' in stage_map
+          and "authority class" in stage_map.lower())
     check("the stage map makes the champion and revision audits the both-judged defaults",
           "champion audit and the revision audit are the two stages whose default is" in stage_map
           and "--all-audit on|off|on-with-both-judged|auto" in stage_map)

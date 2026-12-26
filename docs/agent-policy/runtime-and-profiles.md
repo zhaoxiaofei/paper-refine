@@ -64,10 +64,12 @@ conflicts to the same instruction.
 (content failures default to at most three attempts/two retries; harness/transport failures to seven
 attempts/six retries; a deterministic credential refusal is not retried; each retry receives the
 previous failure except the blinded judge), and stages relate only by a recorded DAG.** A STAGE is
-one run of one role. Stages include guided review (split A/B are two), cold-start review,
-review-finding filtering, each revise arm, each revision audit, bounded repair, verification
-(`repair_verify`), each judge, each integration/rewrite arm, and journal-mode sessions. One role may
-run as several stages, each with its own sandbox, attempts and postcheck.
+one run of one role. Every session has one authority class (rule 1); a multi-session chain may
+contain sessions of different classes. Stages include guided review (split A/B are two), cold-start
+review, review-finding filtering (a `DISPOSITION` stage), each revise arm, each revision audit,
+bounded repair, verification (`repair_verify`), each judge, each integration/rewrite arm, and
+journal-mode sessions. One role may run as several stages, each with its own sandbox, attempts and
+postcheck.
 
 * **Self-contained.** One stage = one sandbox (`runs/<run-id>/`), one `PROMPT.md`, declared
   read-only inputs, one owned product, its own completion marker and postcheck. It never continues

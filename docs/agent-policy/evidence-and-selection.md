@@ -115,9 +115,9 @@ sees another session's findings.
 
 ## Rule 7.
 
-**No role grades its own homework.** The writer does not score; audits neither score nor select; the
-bounded repair is a revision role and never selects; the scoring result selects the champion under
-rule 6. A candidate changed by bounded repair is a new artifact.
+**No role grades its own homework.** The writer does not score; audits and `DISPOSITION` sessions
+neither score nor select; the bounded repair is a revision role and never selects; the scoring
+result selects the champion under rule 6. A candidate changed by bounded repair is a new artifact.
 
 In a judged general round with at least two deduplicated candidates, one judge role is exercised by
 one or more independent judge sessions. The panel runs after bounded repair when a bounded repair
@@ -156,13 +156,13 @@ is recorded on the decision.
 `<instruction id="..." scope="..."><text>...</text><rationale>...</rationale></instruction>` items.
 `scope` is `manuscript`, `supplementary`, `cover_letter`, `submission` or `all`; `id` is unique;
 `rationale` is optional. Overlapping conflicting instructions use the later one. They are injected
-into review, revision, repair, integration, rewrite, audit and journal-response prompts, never
-blinded judges. Binding content instructions take precedence over every other instruction in these
-policies, including finding-only edit limits and preservation mandates; where one conflicts with a
-finding, reviewer comment or general recommendation, the author instruction controls. They may
-direct disclosure, emphasis or omission, but cannot authorize fabrication, source-data alteration,
-role/scope change, secret exposure or output-schema change. Every applied id is recorded in stage
-and decision reports.
+into review, revision, repair, integration, rewrite, audit, disposition and journal-response
+prompts, never blinded judges. Binding content instructions take precedence over every other
+instruction in these policies, including finding-only edit limits and preservation mandates; where
+one conflicts with a finding, reviewer comment or general recommendation, the author instruction
+controls. They may direct disclosure, emphasis or omission, but cannot authorize fabrication,
+source-data alteration, role/scope change, secret exposure or output-schema change. Every applied
+id is recorded in stage and decision reports.
 
 `<venue>`, `<journal>` and `<article-type>` are the author's own submission decision: read before
 inference and outranking the LLM choice, while CLI, environment and carried config precede them.

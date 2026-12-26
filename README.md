@@ -2826,18 +2826,20 @@ candidate.
 
 Rule 1C specifies the independent audit/repair gates for revision, response, conform and profile
 writers; its switches and defaults govern when each gate runs. **Writer-side gates are always on
-(rule 1D).** Every LLM-WRITE session — an LLM session that owns and writes a deliverable or record
-(authoring or repair), including finding-consuming and no-list writers; finding-generating review,
-audit, disposition and judge sessions are read-only — re-verifies its finding/donor/repair
-list before editing, or grounds every fact, quote, path, identifier, role and selection in its
-inputs when no such list is handed to it. After writing, it performs its own scoped post-write
-self-audit of the produced artifact before it finishes (before its completion marker where one
-is used). These gates are not controlled
+(rule 1D).** The three session authority classes are `LLM-WRITE` (owns and may change a target
+deliverable or target record), `READ-ONLY` (generates findings, scores, verdicts, audit/repair plans or
+reports without editing the target), and `DISPOSITION` (consumes an existing finding or concern inventory,
+writes only disposition records, and neither generates findings nor edits the target). Every
+LLM-WRITE session — including finding-consuming and no-list writers — re-verifies its
+finding/donor/repair list before editing, or grounds every fact, quote, path, identifier, role and
+selection in its inputs when no such list is handed to it. After writing, it performs its own
+scoped post-write self-audit of the produced artifact before it finishes (before its completion
+marker where one is used). These gates are not controlled
 by the independent-audit switches: an `off` audit records a named gap, not permission to skip the
 writer's own check. The writer self-audit is advisory and never replaces the independent audit.
 See [docs/agent-stages.html](docs/agent-stages.html) for the agent/stage map, their
-read/write properties, writer-side gates and relationships. That page must stay in sync with
-the code's current stage names, canonical `<stage>-audit` switches, defaults and relationships;
+authority classes, writer-side gates and relationships. That page must stay in sync with the
+code's current stage names, canonical `<stage>-audit` switches, defaults and relationships;
 any inconsistency with code behavior is a bug per AGENTS.md.
 The default linear revision chain schedules its audit after the original arm passes its own
 postcheck. Its repaired candidate has additional acceptance checks.

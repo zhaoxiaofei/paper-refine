@@ -526,6 +526,38 @@ def test_detection_repair_separation():
           and "DO NOT EDIT it in this pass" in flat_revise)
 
 
+def test_authority_classes():
+    print()
+    print("== the three session authority classes are explicit and disposition is not a writer ==")
+    guide = (WS / "AGENTS.md").read_text(encoding="utf-8")
+    roles = (WS / "docs/agent-policy/roles-and-audits.md").read_text(encoding="utf-8")
+    stages = (WS / "docs/agent-stages.html").read_text(encoding="utf-8")
+    flat_roles = " ".join(roles.split())
+    for phrase in ("LLM-WRITE", "READ-ONLY", "DISPOSITION", "three session authority classes",
+                   "class is not a second role"):
+        check(f"the role policy defines {phrase!r}", phrase in flat_roles)
+    check("AGENTS.md names all three authority classes",
+          "three authority classes" in guide
+          and "`LLM-WRITE`" in guide and "`READ-ONLY`" in guide
+          and "`DISPOSITION`" in guide)
+    check("Rule 1A assigns the writer class to finding-consuming writers",
+          "A finding-consuming writer is a write session acting on findings." in roles)
+    check("the old binary disposition wording is gone",
+          "disposition-only session is read-only" not in roles
+          and "finding-consuming session is a write session" not in roles)
+    check("Rule 1D applies only to LLM-WRITE",
+          "It applies only to `LLM-WRITE`" in flat_roles
+          and "a `DISPOSITION` session is target-read-only" in flat_roles)
+    check("REVIEW FINDING FILTERING and CONCERN AUDIT are DISPOSITION",
+          "REVIEW FINDING FILTERING" in roles and "**DISPOSITION.**" in roles
+          and "CONCERN AUDIT is **DISPOSITION**" in roles)
+    check("the stage map shows both disposition stages",
+          'Review-finding filtering</strong></td><td><span class="pill disp">DISPOSITION' in stages
+          and 'Concern audit</strong></td><td><span class="pill disp">DISPOSITION' in stages)
+    check("the stage map uses LLM-WRITE as the writer class label",
+          'pill write">LLM-WRITE' in stages and "WRITE-ONLY" not in stages)
+
+
 def main() -> int:
     try:
         test_shared_blocks_everywhere()
@@ -537,6 +569,7 @@ def main() -> int:
         test_defaults_and_flags()
         test_residual_gating_split()
         test_detection_repair_separation()
+        test_authority_classes()
     finally:
         cleanup()
     print()

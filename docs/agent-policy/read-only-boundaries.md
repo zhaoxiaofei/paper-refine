@@ -23,6 +23,9 @@ execute bits are preserved. Protected paths are:
 * `<root>` itself, as a directory entry: its write bit stays SET because children change, but it is
   never deleted, renamed or moved while a root. Its mutable children keep their own rules.
 
+The `DISPOSITION` authority class is target-read-only and does not weaken this rule or permit any
+write to a protected path.
+
 **Strict rule.** On the protected evidence paths and their contents, no write, modification,
 deletion or move is allowed — not by a command, stage script, test, agent session, hook, helper
 library or operator shortcut. For a protected directory entry, `rmdir`, rename or replacement is a

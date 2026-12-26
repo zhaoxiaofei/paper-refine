@@ -34,25 +34,29 @@ changes, follow this order, which is also the rule precedence.
   confirmed items. Every LLM-WRITE session also performs its own pre-write verification/grounding
   and scoped post-write self-audit before it finishes (before its completion marker where used);
   these writer-side gates stay on for every write role, are not controlled by independent audit
-  switches, and never replace independent audit. `LLM-WRITE` means an LLM session that owns and
-  writes a deliverable or record (authoring or repair); finding-generating review, audit,
-  disposition and judge sessions are read-only, and finding-consuming writers are a subset. No-list
-  sessions still ground. Defaults:
+  switches, and never replace independent audit. `LLM-WRITE` means an LLM session that owns and may
+  change a target deliverable or owned target record (authoring or repair); finding-consuming
+  writers are a subset. `READ-ONLY` sessions generate findings, scores, verdicts, audit/repair
+  plans or reports without editing the target. `DISPOSITION` sessions consume an existing finding or
+  concern inventory, write only dispositions, coverage rows or observations, and neither generate
+  findings nor edit the target. Every session has exactly one of these three authority classes; the
+  class is not another role, and a multi-session chain may contain sessions of different classes.
+  No-list `LLM-WRITE` sessions still ground. Defaults:
   `--champion-audit` defaults to `on-with-both-judged`; `--revision-audit` defaults to
-  `on-with-both-judged`; review-finding filtering is on where staged. Every other configurable audit
-  uses `--<stage>-audit on|off|on-with-both-judged`; values are case-sensitive, uppercase
-  `ON`/`OFF`/`ON-WITH-BOTH-JUDGED` override lowercase conflicts, and explicit off is a named gap.
-  Record the setup
-  revision-audit opt-out as a named gap. Champion audit is not staged in concern-scoped or
-  auto-promoted rounds, or with fewer than two candidates.
+  `on-with-both-judged`; review-finding filtering (a `DISPOSITION` stage) is on where staged.
+  Every other configurable audit uses `--<stage>-audit on|off|on-with-both-judged`; values are
+  case-sensitive, uppercase `ON`/`OFF`/`ON-WITH-BOTH-JUDGED` override lowercase conflicts, and
+  explicit off is a named gap. Record the setup revision-audit opt-out as a named gap. Champion
+  audit is not staged in concern-scoped or auto-promoted rounds, or with fewer than two
+  candidates.
 - Preserve source, pristine copy, raw data and external feedback as read-only evidence. Use the
   hierarchy and admitted scope; apply only recorded venue/article-type requirements. Only recorded
   venue rules establish a venue violation; conformance may use academic conventions for
   presentation. `README-AUTHOR-PROVIDED-INSTRUCTION.xml` is read-only DATA carrying item overrides
   and zero or one `<instructions>` content-policy block, injected into review, revision, repair,
-  integration, rewrite, audit and journal-response prompts, never blinded judges. Its setting
-  elements and override/instructions blocks are optional; omitted settings fall through to the next
-  resolution level (auto-infer), while omitted overrides/instructions apply nothing.
+  integration, rewrite, audit, disposition and journal-response prompts, never blinded judges.
+  Its setting elements and override/instructions blocks are optional; omitted settings fall through
+  to the next resolution level (auto-infer), while omitted overrides/instructions apply nothing.
   Setup creates its default only when no guideline exists; no command rewrites an existing file or
   adopts an edited
   copy, and change/addition/deletion fails `pristine_integrity`. Legacy aliases are
@@ -86,8 +90,8 @@ changes, follow this order, which is also the rule precedence.
 - Wrap Markdown prose at 100 characters using automatic wrapping. Do not force a break in a
   non-wrappable construct: tables, fenced code, headings, URLs/hyperlinks, inline code, or any
   line whose break would change the rendered output.
-- Keep stage names, audit switches, defaults and relations consistent with current code behavior
-  in `docs/agent-stages.html` and the policy documentation.
+- Keep stage names, authority classes, audit switches, defaults and relations consistent with
+  current code behavior in `docs/agent-stages.html` and the policy documentation.
   Any inconsistency between that page and code behavior is a bug; changes update it.
 
 ## Setup and verification

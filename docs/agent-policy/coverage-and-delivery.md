@@ -26,8 +26,8 @@ exclusions for scoped runs.
   cold-start review. A journal mode uses the admitted concern ledger and records gaps. A round with
   no revision arm plans no guided, cold-start or review-finding-filtering stage. Audits judge
   findings against the producer's mandate and never drop one for lacking a check id. Every
-  downstream consumer (filtering, revise, integrate, revision audits, champion audit) treats a
-  free-form-class X-* finding as first-class and reconciles it by id.
+  downstream consumer (the `DISPOSITION` filtering stage, revise, integrate, revision audits,
+  champion audit) treats a free-form-class X-* finding as first-class and reconciles it by id.
 * No rule may hide a defect by construction: a partial scan, trimmed reach or a filter that drops a
   class before review without recording it is a pipeline defect. An instruction may be PAGED (the
   `medium` profile writes it into `INSTRUCTIONS/PROFILE_RULES.md` in the session sandbox and points
@@ -51,7 +51,7 @@ exclusions for scoped runs.
   not yet a finding. An audit observation travels only as a read-only `prior_audit/UNRESOLVED.md`
   input.
 * Deterministic agreement between roles is required of the scale and evidence, NEVER of one
-  session's detection list. An auditor's agreement is a disposition (uphold or drop with evidence),
+  session's detection list. An auditor's agreement is a decision (uphold or drop with evidence),
   so a drop is legitimate; a judge's object is the comparison received. Silence from a role whose
   object lacked a defect is neither agreement nor contradiction. A session that reports nothing has
   not proven the package clean; no output may present a completed review, audit or panel as an
