@@ -1,3 +1,32 @@
+# Changelog
+
+## 0.38 — dynamic XFA form PDFs are narrowly editable (2026-12-27)
+
+- **E14: fillable dynamic XFA data edits.** The paper-revise skill may now copy a
+  fillable dynamic XFA form into `revised/` and edit only its live
+  `/Root` -> `/AcroForm` -> `/XFA` `datasets` packet. Ordinary/static PDFs, PDF/A,
+  AcroForm-only forms, figures and plots, compiled/tracking PDFs, and raw-data
+  PDFs remain read-only. The new stdlib-only `scripts/xfa_edit.py` lists fields,
+  gets and sets answer leaves, audits before/after with `diff`, writes an
+  incremental PDF update, and refuses plain, AcroForm-only, single-XDP,
+  encrypted, non-regular and over-budget inputs. It never flattens a form or
+  rewrites its pages.
+- **The edit is verified, not just serialized.** `xfa_edit.py` reopens its output
+  and requires the intended leaves to match, all other XFA packets to keep their
+  bytes, the physical page count to stay unchanged, and the PDF header to be at
+  least 1.7. The paper-revise rules require a before/after diff and warn that
+  browser, office, Poppler and workspace-preview fallbacks do not mean the XFA
+  is invalid; Acrobat Reader/Pro is the visual check.
+- **Skill and prompt sync.** R2, the Paths table, edit rules E1–E14, the generated
+  revise prompt and the standalone `address_issues.prompt.md` name the XFA-only
+  exception and keep every other PDF read-only. The edited XFA PDF remains a
+  binary payload under its submitted filename (not a text-document token rename),
+  matching the pipeline's handling of other read-only PDFs.
+- **Why.** Findings in a filled Reporting Summary were previously handed back as
+  manual because all PDFs were treated as non-editable. The working data packet
+  can now be corrected without touching the template, form, locale, XMP, page
+  content or any other submission file.
+
 ## 0.37 — the revision token is `0x` + 12 lowercase hex digits (2026-12-07)
 
 The manuscript revision token is now the 14-character string `0x` followed by
@@ -16,8 +45,6 @@ Applying the token remains stable because every exact `-0x[0-9a-f]{12}` token in
 file contents is removed before hashing, anywhere it appears except in an
 external URL; legacy `-a`/`_v2` markers are removed only in reference positions
 (including the second argument of `\import`/`\subimport` and `\inputminted`).
-
-# Changelog
 
 ## 0.36 — the offline Zotero refresh: the formatter repairs the fields (2026-10-11)
 

@@ -487,7 +487,8 @@ CODE-SIDE CHECKS (in addition to what the prompts ask the agents to do)
     * judge grounding     judge_review/ (inventory + sweep artifacts + the visual
                           record) is required before a sheet is accepted.
     * derived outputs     build by-products (.aux/.log/.out/.synctex.gz/.run.xml/
-                          .bbl/PDFs) are not editable documents, so leaving a
+                          .bbl/PDFs, except the E14 live-XFA-datasets form
+                          exception) are not editable documents, so leaving a
                           stale one out of the package never trips the
                           document-set check; the prompts make the same rule
                           explicit for the agents and the judges.

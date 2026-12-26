@@ -45,7 +45,7 @@ def maintained_sources() -> list:
     """
     skip = {".git", "__pycache__", "tmp", "debug_runs", "paper_rounds", "audit_data",
             ".pytest_cache", ".ruff_cache", "node_modules", ".paper_test", "media",
-            "uploads", "revision_history"}
+            "uploads", "revision_history", "pylibs", "vendor", "_vendor"}
     out = []
     for root, dirs, files in os.walk(WS):
         dirs[:] = sorted(d for d in dirs if d not in skip)

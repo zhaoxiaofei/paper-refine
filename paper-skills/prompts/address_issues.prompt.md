@@ -27,6 +27,8 @@ type -- use the profile and type of the run you are in.
   checkout; override or absent → manual instructions)
 - `ZOT_CLI` = `zot` (pyzotero-cli) and the `$zotero-use` skill — reference resolution and, under the
   operator's Zotero policy, guarded citation-field edits (rule E2)
+- `XFA_EDIT` = the bundled `scripts/xfa_edit.py` — the only permitted editor for the datasets packet
+  of a fillable dynamic XFA PDF (rule E14)
 
 If both findings files are missing AND no findings are in the current conversation:
 **STOP and ask the user to run paper-review (identify_issues) first.** Explicit paths the user gives
@@ -148,7 +150,9 @@ be aligned without inventing or deleting content.
   legend/table cell that carries the written claim can be aligned. not-found-in-source → discard,
   unless the text lives in a read-only/unparseable file → manual-required.
 - **R2 — Editable copies into `REVISED/`, ONE content-hash version token per package**
-  (doc/docx/tex/bib/md/txt/xlsx; never pdf/png). Copy every editable document into `REVISED/` and
+  (doc/docx/tex/bib/md/txt/xlsx; plus a fillable dynamic XFA PDF only as a data-layer exception
+  under E14; every other PDF and all PNGs are read-only). Copy every editable document into
+  `REVISED/` and
   give the whole package **one version token**: the 14-character `0x` + first-12-lowercase-hex
   content-hash printed by the bundled `scripts/revision_token.py REVISED/` (`0x` followed by the
   first 12 lowercase hex digits of SHA-256 over the sorted content digests of the payload files;
@@ -157,7 +161,10 @@ be aligned without inventing or deleting content.
   `*.logging-<baseline>.<ext>`) and `work/` are excluded; file names do not enter the hash, and
   every exact `-0x`+12-lowercase-hex token inside contents is removed before hashing (anywhere
   except in an external URL), so applying the token does not change it; legacy `-a`/`_v2` markers
-  are normalized only in reference positions). Apply the token to **every editable document**:
+  are normalized only in reference positions). A fillable dynamic XFA PDF edited under E14 is a
+  binary payload exception to this rename pass: copy it to `REVISED/` but keep its submitted
+  filename (including any source version token) and record that name; do not rename it with the
+  text-document token. Apply the token to **every other editable document**:
   REPLACE a trailing `-0x[0-9a-f]{12}` token (`main-0x0123456789ab.docx` → `main-0x<new>.docx`) or a
   legacy trailing version token (`-a.docx` → `-<token>.docx`, `manuscript_v2.tex` →
   `manuscript-<token>.tex`, `refs02-o.bib` → `refs02-<token>.bib`) or APPEND it when the basename
@@ -182,20 +189,24 @@ be aligned without inventing or deleting content.
   or the project's Makefile) if a toolchain exists; otherwise syntax/label sanity check, stated
   explicitly. Legacy `.doc` → convert to `.docx` inside REVISED/ (same basename, new extension;
   `_rev2` on collision), note the conversion and flag it for user confirmation in the final report —
-  do not block the run on it. Findings whose text lives in read-only files (pdf/png) cannot be
-  edited in this workflow: mark them `manual-required` in the ledger — UNLESS the finding is an
-  M25–M29 rewrite-parity finding whose EDITABLE counterpart (caption, main text, SI legend) can be
-  aligned instead (E11), or an M30 finding whose written side carries the wrong value (E12); the
-  read-only file then gets a regeneration/author-decision step in MANUAL_STEPS.md, not the finding.
+  do not block the run on it. Findings whose text lives in a read-only file (any PNG, and any PDF
+  that is not a fillable dynamic XFA form under E14) cannot be edited in this workflow: mark them
+  `manual-required` in the ledger — UNLESS the finding is an M25–M29 rewrite-parity finding whose
+  EDITABLE counterpart (caption, main text, SI legend) can be aligned instead (E11), or an M30
+  finding whose written side carries the wrong value (E12); the read-only file then gets a
+  regeneration/author-decision step in MANUAL_STEPS.md, not the finding. A fillable XFA PDF is
+  edited only under E14.
 - **R3 — Edit plan (A4)**, sequenced: (i) Critical factual/ethical/completeness → (ii) consistency
   propagation → (iii) logic/clarity/repetition → (iv) grammar/terminology → (v) formatting. If you
   cannot quote the before-text exactly, return to R1 — you have not located the finding.
-- **E — Apply edits** one at a time in plan order, under rules E1–E13 in `references/edit_rules.md`
+- **E — Apply edits** one at a time in plan order, under rules E1–E14 in `references/edit_rules.md`
   (precision, Zotero fields, missing items, plagiarism/AI content, difference-tracking auxiliary
   `.tracking-<baseline>.<ext>` / `.logging-<baseline>.<ext>`, scientific-judgement guard, **E11** —
   rewrite-parity findings: align the editable surface for M25–M29, scoped restructuring for J5 with
-  one `WORK/RESTRUCTURE_<id>.md` per finding — and **E12** — source-hierarchy findings: align the
-  WRITTEN side with the authoritative producer, rule C for a code fix, `raw-data/` read-only).
+  one `WORK/RESTRUCTURE_<id>.md` per finding — **E12** — source-hierarchy findings: align the
+  WRITTEN side with the authoritative producer, rule C for a code fix, `raw-data/` read-only — and
+  **E14** — the narrow datasets-only edit exception for a fillable dynamic XFA PDF; every other PDF
+  remains read-only).
 - **P — Propagation (A6).** Propagation order when a mismatched number/label/term/claim is corrected
   (it orders which occurrence you update first; the standing source hierarchy in E12 decides which
   value wins): supplementary tables > supplementary figures/notes > main figures & legends >
@@ -207,7 +218,7 @@ be aligned without inventing or deleting content.
   change analysis code merely to make outputs match manuscript numbers — details in
   `references/edit_rules.md`.
 - **V — Validate.** V0 final content token: recompute it over the FINAL payload after P and C,
-  re-apply it to every document name and every reference (A3/A5), and run
+  re-apply it to every R2 document name (not the E14 XFA PDF) and every reference (A3/A5), and run
   `revision_token.py --verify <token>` again. V1 round-trip integrity (artifact
   `WORK/roundtrip_check.md`) · V2 locality via diff log (A7: hunks inside a J5 scope are mapped
   through the finding id + `WORK/RESTRUCTURE_<id>.md`; every other hunk must map to a finding id) ·
@@ -422,7 +433,7 @@ task is not finished.
 
 ## APPENDIX: Edit rules (references/edit_rules.md)
 
-# Edit Rules E1–E13, Propagation P1, Code C — paper-revise
+# Edit Rules E1–E14, Propagation P1, Code C — paper-revise
 
 Applied during Step E (one edit at a time, in A4 plan order). Each rule
 exists because its violation is a documented failure mode of LLM-driven
@@ -1200,3 +1211,39 @@ exists.
 Removing a pointing sentence that carries a scientific fact is a preservation defect, not an
 acceptable repair: keep the fact and rewrite the pointer; if no honest rewrite exists, carry the
 sentence to `MANUAL_STEPS.md`. Record any pointer-only deletion in CHANGELOG.md.
+
+## E14 — Fillable dynamic XFA forms: a datasets-only exception
+
+A fillable **dynamic XFA PDF** is the only PDF this workflow may edit, and only in its live
+`datasets` packet. It is eligible only when the submission PDF's `/AcroForm` has an `/XFA` packet
+array whose live `datasets` stream exists (for example a Nature Portfolio Reporting
+Summary). Ordinary/static PDFs, PDF/A, AcroForm-only forms, figures and plots, compiled or
+tracking PDFs, and anything under `raw-data/` or another read-only area are **never** editable. A
+`.pdf` suffix or the presence of the string `XFA` is not enough. If the structure is uncertain, fail
+closed and record `manual-required`.
+
+* Copy the source PDF into `REVISED/` before editing; the original stays byte-identical. This is a
+  data-layer edit: do not flatten the form, rewrite pages, change AcroForm `/V` values, or run a
+  renderer/converter over it. Leave the submitted filename unchanged as the R2 PDF-payload rule
+  requires, and record that name in the report.
+* The answers are the leaves under `/Root` → `/AcroForm` → `/XFA` → `datasets`, not the `form` or
+  `template` packet and not a stale duplicate dataset packet. Use the bundled stdlib helper
+  `scripts/xfa_edit.py`: `list --nonempty` for exact paths, `set` for one logical edit per finding
+  (`--edits` JSON for long or multi-line values), and `diff` to audit. The helper only updates the
+  live dataset stream and refuses plain, figure, AcroForm-only, single-XDP and encrypted PDFs.
+* Preserve every untouched leaf and every other XFA packet. Run `diff before after`: only the
+  intended leaves under `datasets` may change; `template`, `config`, `form`, `localeSet`, `xmpmeta`,
+  `xfdf` and the XDP wrapper streams must be byte-identical. Require the physical page count to stay
+  unchanged and the PDF header to be at least 1.7.
+* A changed PDF invalidates any existing digital or Reader Extensions signature even though its
+  signature dictionary remains; record that author-visible consequence in the report rather than
+  stripping the signature to hide it.
+* One logical edit per finding, with the finding ID carried into the ledger and the edit log. Do not
+  fold an XFA edit into an E11/E12 restructuring; those rules concern authored prose.
+* A browser, office viewer, Poppler, or the DSH sidebar preview shows the static fallback text for
+  **any** dynamic XFA form, whether it is valid or not. That is not evidence the edit failed. The
+  only visual check is Adobe Acrobat Reader/Pro. If Acrobat is unavailable, record the visual check
+  as a manual step; do not revert or skip a structurally verified edit for that reason.
+* If a single-XDP `/XFA` stream, an encrypted file, a hybrid form whose answers need AcroForm field
+  updates, or any packet/diff/page invariant blocks a safe edit, stop and record
+  `manual-required` with the exact file and field/path.

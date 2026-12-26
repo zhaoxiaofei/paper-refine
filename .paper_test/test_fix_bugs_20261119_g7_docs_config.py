@@ -47,19 +47,19 @@ def test_prompt_ranges():
           and "mechanical sweeps M1–M17" not in rendered)
     check("F109 the attached Phase-1 brief names J1-J5",
           "passes J1–J5" in rendered and "passes J1–J4" not in rendered)
-    check("F112 the revise prompt names edit rules E1-E13",
-          "the edit rules E1–E13" in src and "under rules E1-E13" in src
+    check("F112 the revise prompt names edit rules E1-E14",
+          "the edit rules E1–E14" in src and "under rules E1-E14" in src
           and "E1–E12" not in src and "E1-E12" not in src)
     rules = text("paper-skills/paper-revise/references/edit_rules.md")
-    check("F112 the edit-rules title covers E13", "Edit Rules E1–E13" in rules)
+    check("F112 the edit-rules title covers E14", "Edit Rules E1–E14" in rules)
     skill = text("paper-skills/paper-revise/SKILL.md")
-    check("F112 the SKILL text covers E13", "rules E1–E13" in skill)
+    check("F112 the SKILL text covers E14", "rules E1–E14" in skill)
     prompt = text("paper-skills/prompts/address_issues.prompt.md")
-    check("F112 the standalone address_issues body covers E13",
-          "under rules E1–E13" in prompt and "E1–E12" not in prompt)
+    check("F112 the standalone address_issues body covers E14",
+          "under rules E1–E14" in prompt and "E1–E12" not in prompt)
     readme = text("paper-skills/README.md")
-    check("F112 the skills README indexes E13",
-          "E1–E13, P1, C" in readme and "E1–E12" not in readme)
+    check("F112 the skills README indexes E14",
+          "E1–E14, P1, C" in readme and "E1–E12" not in readme)
     _sweeps = text("paper-skills/paper-review/references/sweeps.md")
     check("F116 the legend-spacing rule is venue-conditional",
           "legend line spacing that contradicts the venue's own template/profile"

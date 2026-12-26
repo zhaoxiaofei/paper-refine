@@ -1,4 +1,4 @@
-# Edit Rules E1–E13, Propagation P1, Code C — paper-revise
+# Edit Rules E1–E14, Propagation P1, Code C — paper-revise
 
 Applied during Step E (one edit at a time, in A4 plan order). Each rule
 exists because its violation is a documented failure mode of LLM-driven
@@ -776,3 +776,39 @@ exists.
 Removing a pointing sentence that carries a scientific fact is a preservation defect, not an
 acceptable repair: keep the fact and rewrite the pointer; if no honest rewrite exists, carry the
 sentence to `MANUAL_STEPS.md`. Record any pointer-only deletion in CHANGELOG.md.
+
+## E14 — Fillable dynamic XFA forms: a datasets-only exception
+
+A fillable **dynamic XFA PDF** is the only PDF this workflow may edit, and only in its live
+`datasets` packet. It is eligible only when the submission PDF's `/AcroForm` has an `/XFA` packet
+array whose live `datasets` stream exists (for example a Nature Portfolio Reporting
+Summary). Ordinary/static PDFs, PDF/A, AcroForm-only forms, figures and plots, compiled or
+tracking PDFs, and anything under `raw-data/` or another read-only area are **never** editable. A
+`.pdf` suffix or the presence of the string `XFA` is not enough. If the structure is uncertain, fail
+closed and record `manual-required`.
+
+* Copy the source PDF into `REVISED/` before editing; the original stays byte-identical. This is a
+  data-layer edit: do not flatten the form, rewrite pages, change AcroForm `/V` values, or run a
+  renderer/converter over it. Leave the submitted filename unchanged as the R2 PDF-payload rule
+  requires, and record that name in the report.
+* The answers are the leaves under `/Root` → `/AcroForm` → `/XFA` → `datasets`, not the `form` or
+  `template` packet and not a stale duplicate dataset packet. Use the bundled stdlib helper
+  `scripts/xfa_edit.py`: `list --nonempty` for exact paths, `set` for one logical edit per finding
+  (`--edits` JSON for long or multi-line values), and `diff` to audit. The helper only updates the
+  live dataset stream and refuses plain, figure, AcroForm-only, single-XDP and encrypted PDFs.
+* Preserve every untouched leaf and every other XFA packet. Run `diff before after`: only the
+  intended leaves under `datasets` may change; `template`, `config`, `form`, `localeSet`, `xmpmeta`,
+  `xfdf` and the XDP wrapper streams must be byte-identical. Require the physical page count to stay
+  unchanged and the PDF header to be at least 1.7.
+* A changed PDF invalidates any existing digital or Reader Extensions signature even though its
+  signature dictionary remains; record that author-visible consequence in the report rather than
+  stripping the signature to hide it.
+* One logical edit per finding, with the finding ID carried into the ledger and the edit log. Do not
+  fold an XFA edit into an E11/E12 restructuring; those rules concern authored prose.
+* A browser, office viewer, Poppler, or the DSH sidebar preview shows the static fallback text for
+  **any** dynamic XFA form, whether it is valid or not. That is not evidence the edit failed. The
+  only visual check is Adobe Acrobat Reader/Pro. If Acrobat is unavailable, record the visual check
+  as a manual step; do not revert or skip a structurally verified edit for that reason.
+* If a single-XDP `/XFA` stream, an encrypted file, a hybrid form whose answers need AcroForm field
+  updates, or any packet/diff/page invariant blocks a safe edit, stop and record
+  `manual-required` with the exact file and field/path.

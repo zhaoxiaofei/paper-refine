@@ -645,8 +645,8 @@ def test_docs():
           lambda: eq(re.search(r"The delivered `([^`]+)`", todo).group(1),
                      "corpus.manual_todo.csv"))
     skills_readme = (WS / "paper-skills" / "README.md").read_text()
-    check("F44 the skill package advertises 0.37",
-          lambda: eq("**Package version:** 0.37" in skills_readme, True))
+    check("F44 the skill package advertises 0.38",
+          lambda: eq("**Package version:** 0.38" in skills_readme, True))
     parts_readme = (WS / "paper_pipeline_parts" / "README.md").read_text()
     check("F45 the implementation map lists p09's public commands",
           lambda: (eq("run-decide" in parts_readme, True),

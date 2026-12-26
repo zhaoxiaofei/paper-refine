@@ -138,7 +138,8 @@ GOLDEN = {
     # scoped post-write self-audit block before the deterministic self-check.
     # Regenerated 2026-12-21 for the REREAD_<finding-id>.md whole-paragraph
     # re-read requirement in the revise prompt (F08).
-    "revise": "25942501c0b85c4c",
+    # Regenerated 2026-12-27 for the E14 dynamic-XFA datasets-only exception.
+    "revise": "3a73939fbeb9f13d",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
@@ -174,7 +175,8 @@ GOLDEN = {
     # (the stage's role name is part of its contract text). Regenerated
     # 2026-12-14: a DOCX quote is the VISIBLE paragraph text (never OOXML) and a
     # formatting-only row must be rejected, not applied.
-    "revision_repair": "d4ee7a141e246812",
+    # Regenerated 2026-12-27 for the E14 dynamic-XFA datasets-only exception.
+    "revision_repair": "65e903d3db30e321",
     # Regenerated 2026-12-25 for the required row `kind` in the repair-verify AUDIT schema (F06).
     "repair_verify": "26b2f8dd416d7208",
     "feedback": "f065f250a3405959",

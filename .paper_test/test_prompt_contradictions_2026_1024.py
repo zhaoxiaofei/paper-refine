@@ -169,9 +169,9 @@ check("C21 improvement rows accept the full check-id range",
       and "adopted M37+" in pipeline_src)
 
 # ---------------------------------------------------------------- C22
-check("C22 revise directives use E1-E13",
-      "rules E1-E13" in pipeline_src and "rules E1-E6" not in pipeline_src
-      and "rules E1–E13" in pipeline_src and "rules E1–E6" not in pipeline_src)
+check("C22 revise directives use E1-E14",
+      "rules E1-E14" in pipeline_src and "rules E1-E6" not in pipeline_src
+      and "rules E1–E14" in pipeline_src and "rules E1–E6" not in pipeline_src)
 
 # ---------------------------------------------------------------- C23
 check("C23 language pass gates claim calibration on a frozen finding",

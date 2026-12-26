@@ -35,6 +35,8 @@ type -- use the profile and type of the run you are in.
   checkout; override or absent → manual instructions)
 - `ZOT_CLI` = `zot` (pyzotero-cli) and the `$zotero-use` skill — reference resolution and, under the
   operator's Zotero policy, guarded citation-field edits (rule E2)
+- `XFA_EDIT` = the bundled `scripts/xfa_edit.py` — the only permitted editor for the datasets packet
+  of a fillable dynamic XFA PDF (rule E14)
 
 If both findings files are missing AND no findings are in the current conversation:
 **STOP and ask the user to run paper-review (identify_issues) first.** When findings exist ONLY in
@@ -178,7 +180,9 @@ be aligned without inventing or deleting content.
   be aligned. not-found-in-source → discard, unless the text lives in a read-only/unparseable file →
   manual-required.
 - **R2 — Editable copies into `REVISED/`, ONE content-hash version token per package**
-  (doc/docx/tex/bib/md/txt/xlsx; never pdf/png). Copy every editable document into `REVISED/` and
+  (doc/docx/tex/bib/md/txt/xlsx; plus a fillable dynamic XFA PDF only as a data-layer exception
+  under E14; every other PDF and all PNGs are read-only). Copy every editable document into
+  `REVISED/` and
   give the whole package **one version token**: the 14-character `0x` + first-12-lowercase-hex
   content-hash printed by the bundled `scripts/revision_token.py REVISED/` (`0x` followed by the
   first 12 lowercase hex digits of SHA-256 over the sorted content digests of the payload files;
@@ -188,7 +192,10 @@ be aligned without inventing or deleting content.
   every exact `-0x`+12-lowercase-hex token inside file contents is REMOVED before hashing, wherever
   it appears except in an external URL, so applying the token does not change it — whether the token
   replaced a trailing token or was appended to a token-less name; legacy `-a`/`_v2` markers are
-  normalized only in reference positions). Apply the token to **every editable document**: REPLACE a
+  normalized only in reference positions). A fillable dynamic XFA PDF edited under E14 is a binary
+  payload exception to this rename pass: copy it to `REVISED/` but keep its submitted filename
+  (including any source version token) and record that name; do not rename it with the text-document
+  token. Apply the token to **every other editable document**: REPLACE a
   trailing `-0x[0-9a-f]{12}` token (`main-0x0123456789ab.docx` → `main-0x<new>.docx`) or a legacy
   trailing version token (`-a.docx` → `-<token>.docx`, `manuscript_v2.tex` →
   `manuscript-<token>.tex`, `refs02-o.bib` → `refs02-<token>.bib`) or APPEND it when the basename
@@ -203,7 +210,8 @@ be aligned without inventing or deleting content.
   it does not match, the content changed after the token was computed — recompute and re-apply).
   This early token is PROVISIONAL: R3, E, P and C change payload bytes, so after the last payload
   edit (after P and C) recompute the final content token over the final payload and re-apply it to
-  every name and reference before V — a package delivered with the pre-edit token names content it
+  every R2 document name and every reference before V (the E14 XFA PDF keeps its submitted
+  filename) — a package delivered with the pre-edit token names content it
   no longer carries. The only other rename allowed is the **collision fallback**: a same-named file
   already exists in `REVISED/` (re-run or two source versions) → the NEW copy gets `_rev2`, `_rev3`,
   … in the base part, keeping the new version token trailing (e.g. `main_rev2-<token>.tex`),
@@ -218,21 +226,24 @@ be aligned without inventing or deleting content.
   if a toolchain exists; otherwise syntax/label sanity check, stated explicitly. Legacy `.doc` →
   convert to `.docx` inside REVISED/ (same basename, new extension; `_rev2` on collision), note the
   conversion and flag it for user confirmation in the final report — do not block the run on it.
-  Findings whose text lives in read-only files (pdf/png) cannot be edited in this workflow: mark
-  them `manual-required` in the ledger — UNLESS the finding is an M25–M29 rewrite-parity finding
-  whose EDITABLE counterpart (caption, main text, SI legend) can be aligned instead (E11), or an M30
-  finding whose written side carries the wrong value (E12); the read-only file then gets a
-  regeneration/author-decision step in MANUAL_STEPS.md, not the finding.
+  Findings whose text lives in a read-only file (any PNG, and any PDF that is not a fillable dynamic
+  XFA form under E14) cannot be edited in this workflow: mark them `manual-required` in the ledger —
+  UNLESS the finding is an M25–M29 rewrite-parity finding whose EDITABLE counterpart (caption, main
+  text, SI legend) can be aligned instead (E11), or an M30 finding whose written side carries the
+  wrong value (E12); the read-only file then gets a regeneration/author-decision step in
+  MANUAL_STEPS.md, not the finding. A fillable XFA PDF is edited only under E14.
 - **R3 — Edit plan (A4)**, sequenced: (i) Critical factual/ethical/completeness → (ii) consistency
   propagation → (iii) logic/clarity/repetition → (iv) grammar/terminology → (v) formatting. If you
   cannot quote the before-text exactly (or, for a pure insertion, quote its anchor), return to R1 —
   you have not located the finding.
-- **E — Apply edits** one at a time in plan order, under rules E1–E13 in `references/edit_rules.md`
+- **E — Apply edits** one at a time in plan order, under rules E1–E14 in `references/edit_rules.md`
   (precision, Zotero fields, missing items, plagiarism/AI content, difference-tracking auxiliary
   `.tracking-<baseline>.<ext>` / `.logging-<baseline>.<ext>`, scientific-judgement guard, **E11** —
   rewrite-parity findings: align the editable surface for M25–M29, scoped restructuring for J5 with
-  one `WORK/RESTRUCTURE_<id>.md` per finding — and **E12** — source-hierarchy findings: align the
-  WRITTEN side with the authoritative producer, rule C for a code fix, `raw-data/` read-only).
+  one `WORK/RESTRUCTURE_<id>.md` per finding — **E12** — source-hierarchy findings: align the
+  WRITTEN side with the authoritative producer, rule C for a code fix, `raw-data/` read-only — and
+  **E14** — the narrow datasets-only edit exception for a fillable dynamic XFA PDF; every other PDF
+  remains read-only).
 - **P — Propagation (A6).** Propagation order when a mismatched number/label/term/claim is corrected
   (it orders which occurrence you update first; the standing source hierarchy in E12 decides which
   value wins): supplementary tables > supplementary figures/notes > main figures & legends >
@@ -244,7 +255,7 @@ be aligned without inventing or deleting content.
   change analysis code merely to make outputs match manuscript numbers — details in
   `references/edit_rules.md`.
 - **V — Validate.** V0 final content token: recompute it over the FINAL payload after P and C,
-  re-apply it to every document name and every reference (A3/A5), and run
+  re-apply it to every R2 document name (not the E14 XFA PDF) and every reference (A3/A5), and run
   `revision_token.py --verify <token>` again. V1 round-trip integrity (artifact
   `WORK/roundtrip_check.md`) · V2 locality via diff log (A7: hunks inside a J5 scope are mapped
   through the finding id + `WORK/RESTRUCTURE_<id>.md`; every other hunk must map to a finding id) ·

@@ -2756,7 +2756,11 @@ own form: the scanner reports `FMT-PDF4` (filled-but-not-flattened, never the fa
 "unfilled" this pipeline itself used to emit), `xfa-export` writes a readable rendering of every
 answer, and `decide` records a `readiness` verdict (`submission_ready` plus the package findings);
 `decide --require-ready` turns those findings into blockers instead of certifying a package that
-cannot be uploaded.
+cannot be uploaded. The paper-revise skill can update a filled Reporting Summary's answers under
+rule E14 through `paper-skills/paper-revise/scripts/xfa_edit.py`; the exception covers only the live
+`datasets` packet of a fillable dynamic XFA form. Ordinary PDFs, figures, AcroForm-only forms and
+raw-data PDFs remain read-only, and every non-Acrobat preview (including the DSH sidebar) still
+shows the static "Please wait..." XFA fallback.
 
 The same round (2026-10-09) added the evidence-integrity sweeps **M31–M36**
 (M31 artwork-versus-legend consistency, M32 a headline statistic against the
@@ -3107,12 +3111,12 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 | review | 132 KB | 59 KB | 55% |
 | cold_start_review | 64 KB | 29 KB | 55% |
 | audit | 95 KB | 51 KB | 46% |
-| revise | 130 KB | 74 KB | 43% |
+| revise | 132 KB | 75 KB | 43% |
 | integrate | 119 KB | 64 KB | 46% |
 | rewrite | 110 KB | 64 KB | 42% |
 | judge | 106 KB | 75 KB | 29% |
 | revision_audit | 44 KB | 22 KB | 50% |
-| revision_repair | 47 KB | 21 KB | 54% |
+| revision_repair | 48 KB | 22 KB | 54% |
 
 The profile is recorded at `setup` and frozen into the root (rule 11): a `medium` root's
 `pipeline_config.json` carries `execution_profile: medium`, and the parts directory that rendered
@@ -4378,7 +4382,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 413 suites (a few
+any failure. They are independent, so run them in parallel — 414 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

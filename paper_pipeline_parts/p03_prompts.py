@@ -118,7 +118,7 @@ Proceed immediately after finishing Phase 1 (which found issues) without asking 
 Run the complete revision workflow as specified by the skill — R0 through V5 — including
 the programmatic A1 ledger (every finding ID from findings.json and findings_extra.json must
 appear exactly once; "not addressed" is not a status), the CAREFUL re-verification of every finding
-with a recorded verdict and rationale, the sequenced edit plan, the edit rules E1–E13, consistency
+with a recorded verdict and rationale, the sequenced edit plan, the edit rules E1–E14, consistency
 propagation P1 with the conflict-priority order, the code-revision step C if source code is in
 scope, and validation V1–V5 (round-trip integrity, diff locality with no unmapped hunks, full
 mechanical rescan of the revised corpus, checksum re-verification of the untouched originals,
@@ -129,13 +129,19 @@ Explicit requirements that override skill defaults where they conflict:
 1. Originals are read-only. Never edit anything in "non-revised/" directly; verify byte-identity
    of the originals after all edits.
    2. Working copies: for every editable document that needs revision (doc/docx/tex/bib; never
-      pdf/png), create a copy inside a new folder named revised/ (create it if missing). Naming
-      rule (my explicit instruction): every document of this revision carries ONE version token —
-      a 14-character content-hash (`0x` followed by the first 12 lowercase hex digits of the
-      normalized package SHA-256 digest, leading zeros preserved and an all-digit prefix accepted)
-      computed by the bundled tool `paper-revise/scripts/revision_token.py revised/` over the
-      content of all payload files. Run the tool FIRST, then apply the token to every editable
-      document by REPLACING a trailing `-0x[0-9a-f]{12}` token ("main-0x0123456789ab.docx" →
+      ordinary PDFs/png), create a copy inside a new folder named revised/ (create it if missing).
+      The sole PDF exception is a fillable dynamic XFA form edited only under rule E14; copy it to
+      revised/ but keep its submitted filename. Use `paper-revise/scripts/xfa_edit.py list/set/diff`
+      for its live `datasets` packet only; never edit pages, flatten it, or apply this to any other
+      PDF. Browser/office/Poppler/workspace-preview fallback text is expected; only Acrobat renders
+      the form. Naming rule (my explicit instruction): every R2 editable document of this revision
+      carries ONE version token — a 14-character content-hash (`0x` followed by the first 12 lowercase hex
+      digits of the normalized package SHA-256 digest, leading zeros preserved and an all-digit
+      prefix accepted) computed by the bundled tool `paper-revise/scripts/revision_token.py revised/`
+      over the content of all payload files. The E14 XFA PDF is a payload exception and keeps its
+      submitted filename. Run the tool FIRST, then apply the token to every R2 editable document
+      (not the XFA PDF) by REPLACING a trailing `-0x[0-9a-f]{12}` token
+      ("main-0x0123456789ab.docx" →
       "main-0x<new>.docx") or a legacy trailing version token ("-a.docx" → "-<token>.docx",
       "manuscript_v2.tex" → "manuscript-<token>.tex"), or APPENDING the token when the basename has
       none ("refs.bib" → "refs-<token>.bib"), repoint the references, and re-run the tool with
@@ -1680,10 +1686,17 @@ the artifacts landing in ./revised. Read the skill's SKILL.md and its references
       `dropped-by-audit` with the auditor's evidence and is NOT re-validated or re-litigated
       (the audit block above is authoritative); the ledger still NAMES its id so nothing is
       silently dropped.
-  R2  copy the editable documents into revised/ (doc/docx/tex/bib/md/txt/xlsx; never pdf/png).
-      revised/ already exists with the seeded ledger and language-pass files: copy INTO it,
-      never delete or recreate it first.
-  R3  sequenced edit plan A4; E apply the edits one at a time under rules E1-E13; P propagation A6
+  R2  copy the editable documents into revised/ (doc/docx/tex/bib/md/txt/xlsx; plus a fillable
+      dynamic XFA PDF only under E14; never other PDFs/png). revised/ already exists with the
+      seeded ledger and language-pass files: copy INTO it, never delete or recreate it first.
+      XFA-PDF exception (E14): only a fillable dynamic XFA form whose AcroForm `/XFA` has a live
+      `datasets` packet may be edited, and only that data packet. Copy it to revised/ under its
+      submitted filename, use `paper-revise/scripts/xfa_edit.py list/set/diff`, and verify the
+      before/after diff leaves only the intended answers changed, all other XFA packets identical,
+      page count unchanged and the header >= 1.7. Never flatten, change pages, or edit an ordinary,
+      figure, PDF/A, compiled, AcroForm-only or raw-data PDF. Browser, office, Poppler and workspace
+      preview fallback pages are expected for a valid dynamic XFA because only Acrobat renders it.
+  R3  sequenced edit plan A4; E apply the edits one at a time under rules E1-E14; P propagation A6
       (supplementary tables > supplementary figures/notes > main figures & legends > Methods >
       main text > abstract > cover letter) for every corrected number/label/term/claim; C code
       revisions if in scope; V1-V5 validation (round-trip integrity, diff locality with no unmapped
@@ -1730,7 +1743,8 @@ Explicit requirements that override skill defaults where they conflict:
      `--verify <token>` after the rename/repoint pass and require the OK line.
      Apply the token to every SUBMITTED editable manuscript document (a path with a
      `submi*` component; doc/docx/tex/bib/md/txt/xlsx); non-submitted editable documents
-     keep their stable names:
+     keep their stable names. A fillable dynamic XFA PDF edited under E14 is a binary-payload
+     exception: keep its submitted filename and do not token-rename it:
        * an existing trailing version token is REPLACED: "...-a.docx" -> "...-<token>.docx",
          "manuscript_v2.tex" -> "manuscript-<token>.tex", "refs02-o.bib" -> "refs02-<token>.bib";
        * a basename with no version token gets the token APPENDED: "refs.bib" -> "refs-<token>.bib".
@@ -1740,7 +1754,10 @@ Explicit requirements that override skill defaults where they conflict:
      of a name (a real failure mode: manuscript.md -> "manuscripu.md").
      A DERIVED PDF YOU REBUILD from an edited source is a SUBMITTED file: rename it to the same
      token too ("suppAll-<old>.pdf" -> "suppAll-<token>.pdf"). A read-only PDF you did not
-     regenerate keeps the source token; never rename it -- the readiness report names it.
+     regenerate keeps the source token; never rename it -- the readiness report names it. An
+     edited fillable dynamic XFA PDF (E14) is a source-data exception and likewise keeps its
+     submitted filename, including any source version token; never rename it in this
+     text-document token pass.
      Repoint every LaTeX
      \\input/\\include/\\includegraphics/\\addbibresource/
      \\bibliography reference and any build script/Makefile to the new names, and record the rename
@@ -5482,6 +5499,10 @@ with a `rows` list (an empty plan's ledger is `{"rows": []}`):
 Apply only `confirmed` rows. A rejected row gets its exact contradicting evidence in `reason`; do not
 apply it, and do not invent a different repair. A row you cannot check is `rejected` with the missing
 check named. Never accept a plan row merely because the auditor wrote it.
+For a fillable dynamic XFA PDF, a confirmed row must identify the live `datasets` leaf path; apply
+it only with `paper-revise/scripts/xfa_edit.py list/set/diff` and verify that only that leaf and
+the datasets packet changed. Ordinary/static/compiled/raw-data PDFs and AcroForm-only forms are
+never repair targets under this exception; the edited XFA PDF keeps its submitted filename.
 @@HIERARCHY_RECONCILE@@
 `before` and `after` are QUOTES of the applied text, not a summary of the edit: copy the exact text
 from `revised/` as it stood before the edit and as it stands after it (for a pure insertion leave
@@ -5517,7 +5538,8 @@ identity, but a stale duplicate, a renamed non-token file, or a rename that carr
 document still fails. Never use a rename to add, remove or substitute a document.
 A DERIVED PDF you REBUILD from an edited source is submitted content: rename it to the new token
 too ("suppAll-<old>.pdf" -> "suppAll-<token>.pdf") and record the rename in your ledger. A read-only
-PDF you did not regenerate keeps its source token.
+PDF you did not regenerate keeps its source token. An E14 fillable dynamic XFA PDF edited in its
+datasets packet keeps its submitted filename too; do not token-rename it.
 Applying the token is FILENAME-ONLY. Do not rewrite a document's content to follow the new names:
 `\\input{}`/`\\addbibresource{}`/`\\includegraphics{}` cross-references, a tracking auxiliary's body and
 any other in-file reference are CONTENT, and a content change outside a confirmed row fails the

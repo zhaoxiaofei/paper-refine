@@ -1,11 +1,12 @@
 # paper-review + paper-revise — Codex Skills for Manuscript Submissions (any venue or journal)
 
-**Package version:** 0.37 (the 14-character `0x`+12-hex revision token; see CHANGELOG.md) —
-installed by `install_agent_tooling.sh` as the directory `paper-skills-<YYYY-MMDD>-<commit>` (the
-date and short commit are recorded at install time; see `install_agent_tooling.sh`). The version
-lives here, not in the skill frontmatter. If more than one copy of this package is installed, check
-this line and retire the older copies: Codex registers skills by name, so duplicate `paper-review/`
-or `paper-revise/` directories silently compete with the one you edited.
+**Package version:** 0.38 (dynamic XFA narrow edits and the 14-character `0x`+12-hex revision
+token; see CHANGELOG.md) — installed by `install_agent_tooling.sh` as the directory
+`paper-skills-<YYYY-MMDD>-<commit>` (the date and short commit are recorded at install time; see
+`install_agent_tooling.sh`). The version lives here, not in the skill frontmatter. If more than one
+copy of this package is installed, check this line and retire the older copies: Codex registers
+skills by name, so duplicate `paper-review/` or `paper-revise/` directories silently compete
+with the one you edited.
 
 Two complementary Codex skills that implement the **Sweep Pattern** workflow:
 first *identify* every problem in a manuscript package exhaustively, then
@@ -281,8 +282,9 @@ paper-skills/
 ├── paper-revise/
 │   ├── SKILL.md                     # R0–V pipeline, hard rules
 │   ├── references/ledger.md         # A1–A9 artifact specs
-│   ├── references/edit_rules.md     # E1–E13, P1, C
-│   └── scripts/revision_token.py    # the 0x+12-hex content-hash version token
+│   ├── references/edit_rules.md     # E1–E14, P1, C
+│   ├── scripts/revision_token.py    # the 0x+12-hex content-hash version token
+│   └── scripts/xfa_edit.py          # E14: datasets-only editor for dynamic XFA PDFs
 ├── tests/                           # validate_skill.py, probe_regressions.py,
 │                                    #   probe_hardcases.py
 └── prompts/                         # standalone prompt fallbacks
@@ -306,6 +308,14 @@ paper-skills/
   library writes happen only in `apply` mode, one field of one existing item,
   under rule E2's propose-then-verify protocol. No mode creates or deletes
   library items, and paper-review never writes.
+- **Fillable dynamic XFA PDFs**: `paper-revise` may edit only the live `datasets`
+  packet of a dynamic XFA form under E14; ordinary PDFs, figures, PDF/A,
+  AcroForm-only forms and raw-data PDFs stay read-only. `scripts/xfa_edit.py`
+  lists fields, edits one or more answer leaves, and audits before/after with
+  `diff`; it writes an incremental PDF update and refuses non-XFA inputs.
+  These PDFs remain source-named payload exceptions, not text-token targets.
+  Browser, office, Poppler and workspace-preview viewers show the static XFA
+  fallback even for a valid form; only Acrobat Reader/Pro renders it.
 - **Length rule** (M19, always on): the venue profile the run resolved supplies
   the limits, relaxed by that profile's own margins (run prompt and
   `venue_profiles/<id>.json`; the pipeline assumes no journal — a profile that
@@ -340,7 +350,9 @@ paper-skills/
   identity; reports, auxiliaries and `work/` excluded, names ignored, every exact
   `-0x`+12-lowercase-hex token in contents removed before hashing anywhere except an external URL,
   so applying the token does not change it; legacy `-a`/`_v2` markers are normalized only in
-  reference positions). Every editable document carries it, replacing a trailing `-0x[0-9a-f]{12}`
-  (or legacy `-a`/`_v2`) token or appended when the basename has none. Only a trailing
-  `-0x[0-9a-f]{12}` is the token; an old seven-character hex ending is ordinary filename text.
-  Letter/digit increments are withdrawn; the only other rename is the `_rev2` collision fallback.
+  reference positions). Every editable text document carries it, replacing a trailing
+  `-0x[0-9a-f]{12}` (or legacy `-a`/`_v2`) token or appended when the basename has none. An E14
+  fillable dynamic XFA PDF is a binary-payload exception and keeps its submitted filename. Only a
+  trailing `-0x[0-9a-f]{12}` is the token; an old seven-character hex ending is ordinary filename
+  text. Letter/digit increments are withdrawn; the only other rename is the `_rev2` collision
+  fallback.
