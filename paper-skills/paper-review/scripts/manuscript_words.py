@@ -96,10 +96,13 @@ def field_marker_lines(text: str, needle: str = "ZOTERO_BIBL") -> set:
 # ---------------------------------------------------------------------------
 TEX_BEGIN_VERBATIM_RE = re.compile(
     r"\\begin\s*\{(?P<env>verbatim\*?|lstlisting\*?|minted\*?|Verbatim\*?|comment)\}")
-TEX_INLINE_VERB_RE = re.compile(
-    r"\\(?:verb|lstinline)\*?(?:\[[^\[\]]*\]\s*)?"
-    r"(?:\{[^{}]*\}|(?P<d>[^\sA-Za-z])"
-    r"(?:\\.|(?!(?P=d))[\s\S])*?(?P=d))")
+TEX_INLINE_VER_RE = re.compile(
+    r"\\mintinline\*?(?:\[[^\[\]]*\]\s*)?\{[^{}]*\}\s*"
+    r"(?:\{[^{}]*\}|(?P<md>[^\sA-Za-z])"
+    r"(?:\\.|(?!(?P=md))[\s\S])*?(?P=md))"
+    r"|\\(?:verb|lstinline)\*?(?:\[[^\[\]]*\]\s*)?"
+    r"(?:\{[^{}]*\}|(?P<vd>[^\sA-Za-z])"
+    r"(?:\\.|(?!(?P=vd))[\s\S])*?(?P=vd))")
 
 
 def strip_tex_comment(line: str) -> str:
@@ -137,7 +140,7 @@ def latex_source_text(text: str) -> str:
             continue
         # Inline verbatim is not source content. Blank it BEFORE the comment
         # scan, because a `%` inside the sample is still sample text.
-        line = TEX_INLINE_VERB_RE.sub("", line)
+        line = TEX_INLINE_VER_RE.sub("", line)
         # Strip the comment BEFORE looking for the environment fence: a
         # commented-out `% \begin{verbatim}` used to blank the rest of the file.
         line = strip_tex_comment(line)
@@ -217,13 +220,12 @@ def lenient_cap(base: int, factor: float) -> int:
 # Inline verbatim is CODE, not prose (`\verb|x y|`, `\lstinline[opts]{x y}`):
 # the command-name stripper removed only the command, so the delimiters and the
 # code tokens would otherwise stay in the prose count.
-TEX_INLINE_VERBATIM = re.compile(
-    r"\\mintinline\*?(?:\[[^\[\]]*\]\s*)?\{[^{}]*\}\s*"
-    r"(?:\{[^{}]*\}|(?P<md>[^\sA-Za-z0-9])(?:\\.|(?!(?P=md))[\s\S])*?(?P=md))")
-TEX_INLINE_VERB = re.compile(
-    r"\\(?:verb|lstinline)\*?(?:\[[^\[\]]*\]\s*)?"
-    r"(?:\{[^{}]*\}|(?P<vd>[^\sA-Za-z0-9])"
-    r"(?:\\.|(?!(?P=vd))[\s\S])*?(?P=vd))")
+# Both helpers share the SAME inline-verbatim parser (F07/F09/F46):
+# any non-letter delimiter (including digits), and mintinline/lstinline/verb.
+TEX_INLINE_VERBATIM = TEX_INLINE_VER_RE
+TEX_INLINE_VER = TEX_INLINE_VER_RE
+TEX_INLINE_VERB_RE = TEX_INLINE_VER_RE
+TEX_INLINE_VERB = TEX_INLINE_VER_RE
 # `\code{...}` is inline verbatim like \verb/\lstinline. The command-name
 # stripper removed only `\code`, leaving the body as prose and producing false
 # spelling findings on code identifiers (F19).

@@ -6589,7 +6589,7 @@ def write_open_items_sibling(ctx: Ctx, open_items: dict, findings: dict = None) 
         if isinstance(oi, dict):
             oi["manual_steps_items"] = n_items
     else:
-        n_items = max(int(oi.get("manual_steps_items") or 0), len(delivered_rows))
+        n_items = max(bounded_int(oi.get("manual_steps_items")) or 0, len(delivered_rows))
     try:
         _handoff_label = Path(str(oi.get("manual_steps") or
                                   handoff_target(author_to_complete_mode_of(ctx)))).name
@@ -7401,22 +7401,22 @@ def revision_repair_record(ctx, rd) -> dict:
                 "error": (str((arec or {}).get("last_error") or "")
                           or f"the revision audit did not finish (status "
                              f"{_audit_status or 'missing'})"),
-                "rows": int(audit.get("rows") or 0)}
+                "rows": _audit_row_count(audit)}
     repair = revision_repair_summary(rrec or {})
     if not repair and rrec is not None and rrec.get("status") in ("failed", "skipped"):
         # A skipped/failed repair never ran its postcheck, so it carries no
         # `revision_repair` block; its run status IS the reportable outcome.
         repair = {"status": str(rrec.get("status")),
                   "error": str(rrec.get("last_error") or ""),
-                  "rows": int(audit.get("rows") or 0)}
+                  "rows": _audit_row_count(audit)}
     if repair:
         repair = dict(repair)
         repair.setdefault("audit_status", _audit_status)
         return repair
-    if audit.get("status") == "done" and int(audit.get("rows") or 0) > 0:
+    if audit.get("status") == "done" and _audit_row_count(audit) > 0:
         # The audit confirmed rows but no repair/verification record exists at
         # all: that is the strongest form of the unrepaired-defect gap.
-        return {"status": "not_run", "rows": int(audit.get("rows") or 0),
+        return {"status": "not_run", "rows": _audit_row_count(audit),
                 "error": "the revision audit confirmed defect(s) but the bounded repair "
                          "did not run; the un-repaired arm was judged"}
     _rv = vrec.get("repair_verify") if isinstance(vrec, dict) else {}

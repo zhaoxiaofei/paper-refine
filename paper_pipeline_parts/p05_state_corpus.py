@@ -3255,107 +3255,37 @@ def _ooxml_xml_utf8(payload: bytes) -> bytes:
     return text.encode("utf-8", "replace")
 
 
-_WORD_NS_DECL_RE = re.compile(
-    rb"xmlns(?::(?P<prefix>[A-Za-z_][\w.-]*))?\s*=\s*(?P<q>[\"'])"
-    + re.escape(_WORD_NS) + rb"(?P=q)")
-
-
-_ANY_DEFAULT_DECL_RE = re.compile(
-    rb"xmlns\s*=\s*(?P<q>[\"'])(?P<uri>[^\"']*)(?P=q)")
-_XML_TAG_RE = re.compile(rb"<[^>]*>", re.S)
-
-
-def _prefix_decl_re(prefix: bytes):
-    return re.compile(rb"xmlns:" + re.escape(prefix)
-                      + rb"\s*=\s*(?P<q>[\"'])(?P<uri>[^\"']*)(?P=q)")
-
-
-def _qualify_default_word_ns(payload: bytes) -> bytes:
-    """Prefix every element that resolves to the Word DEFAULT namespace.
-
-    Every unprefixed element in a Word-default scope is WordprocessingML, so it
-    must be qualified for the byte transforms to see it. The default namespace
-    is SCOPED: a nested `<m:oMath xmlns="urn:math">` switches it for that
-    subtree only, so a global substitution would corrupt the part -- and the old
-    "another default declaration: not resolvable" bail-out leaked `delText` and
-    `author=` into the judge view (F20). Track the default per element instead.
-    """
-    out, pos, stack, w_scope = [], 0, [], False
-    for m in _XML_TAG_RE.finditer(payload):
-        tag = m.group(0)
-        new = tag
-        if tag.startswith(b"</"):
-            if stack:
-                cur, _w = stack.pop()
-                w_scope = stack[-1][1] if stack else False
-                if cur == _WORD_NS and re.match(rb"</[A-Za-z_][\w.-]*(?=[\s>])", tag):
-                    new = b"</w:" + tag[2:]
-        elif not tag.startswith((b"<?", b"<!")):
-            dm = _ANY_DEFAULT_DECL_RE.search(tag)
-            cur = dm.group("uri") if dm else (stack[-1][0] if stack else None)
-            own_w = bool(re.search(rb"xmlns:w\s*=", tag))
-            if cur == _WORD_NS and re.match(rb"<[A-Za-z_][\w.-]*(?=[\s/>])", tag):
-                new = b"<w:" + tag[1:]
-                if not (w_scope or own_w):
-                    nm = re.match(rb"<w:[A-Za-z_][\w.-]*", new)
-                    new = (new[:nm.end()] + b' xmlns:w="' + _WORD_NS + b'"'
-                           + new[nm.end():])
-                    own_w = True
-            if not re.search(rb"/\s*>$", tag):
-                stack.append((cur, w_scope or own_w))
-                w_scope = w_scope or own_w
-        if new != tag:
-            out.append(payload[pos:m.start()])
-            out.append(new)
-            pos = m.end()
-    if not out:
-        return payload
-    out.append(payload[pos:])
-    # Unqualified attributes (`author="..."` in a default-namespace part) are
-    # the same provenance fields; qualify them so the sanitizer rewrites them.
-    return re.sub(rb"(\s)(author|initials|date)=", rb"\1w:\2=", b"".join(out))
+if "_load_pipeline_module" in globals():
+    _ooxml_prefix_rules = _load_pipeline_module(
+        "paper_docx_format_parts/ooxml_prefix.py")
+else:
+    import importlib.util as _importlib_util
+    _op_path = (Path(__file__).resolve().parent.parent
+                / "paper_docx_format_parts" / "ooxml_prefix.py")
+    _op_spec = _importlib_util.spec_from_file_location(
+        "_ooxml_prefix_rules", _op_path)
+    _ooxml_prefix_rules = _importlib_util.module_from_spec(_op_spec)
+    _op_spec.loader.exec_module(_ooxml_prefix_rules)
 
 
 def _normalize_word_prefix(payload: bytes) -> bytes:
-    """Bind the Word namespace to `w` however the part legally declares it.
+    """Bind the Word namespace to `w` with the ONE token-aware canonicalizer.
 
-    OOXML binds the Word namespace to a PREFIX, and `a:del`/`a:t` is exactly as
-    valid as `w:del`/`w:t`. The sanitizer is byte-regex based, so normalizing
-    the prefix before the transforms makes namespace identity, not spelling,
-    the contract (F21).
-
-    XML allows either quote style/whitespace and the Word namespace may be the
-    DEFAULT namespace (`<document xmlns="...">`). A part may also bind the same
-    namespace to SEVERAL prefixes (`xmlns:w` and `xmlns:wp`); normalizing only
-    the first declaration left `wp:del`/`wp:delText` and `wp:author` in the
-    judge view (F20).
+    OOXML binds the Word namespace by URI, not by prefix spelling; the shared
+    canonicalizer (ooxml_prefix.py) rewrites only element/attribute QNames,
+    preserves text nodes and attribute values, scopes the default namespace per
+    element, and qualifies `author`/`initials`/`date` ATTRIBUTES inside tags
+    for the sanitizer (F13/F14/F47).
     """
-    decls = list(_WORD_NS_DECL_RE.finditer(payload))
-    if not decls:
-        return payload
-    out = payload
-    # Rewrite every prefixed Word declaration to `xmlns:w` (in reverse so the
-    # earlier offsets stay valid), then rename that prefix's usages to `w:`.
-    renames = []
-    for m in reversed(decls):
-        prefix = m.group("prefix")
-        if prefix is None or prefix == b"w":
-            continue
-        # A prefix rebound to another namespace elsewhere cannot be renamed
-        # globally without corrupting that scope; leave it alone.
-        if any(d.group("uri") != _WORD_NS
-               for d in _prefix_decl_re(prefix).finditer(payload)):
-            continue
-        ts = out.rfind(b"<", 0, m.start())
-        te = out.find(b">", m.end())
-        tag = out[ts:te + 1] if ts >= 0 and te >= 0 else b""
-        repl = (b"" if re.search(rb"xmlns:w\s*=", tag)
-                else b"xmlns:w=" + m.group("q") + _WORD_NS + m.group("q"))
-        out = out[:m.start()] + repl + out[m.end():]
-        renames.append(prefix)
-    for prefix in renames:
-        out = re.sub(rb"(?<=[<\s/])" + re.escape(prefix) + rb":", b"w:", out)
-    return _qualify_default_word_ns(out)
+    text = payload.decode("utf-8", "surrogateescape")
+    out = _ooxml_prefix_rules.canonicalize_ooxml_prefixes(
+        text, qualify_word_attrs=True)
+    return out.encode("utf-8", "surrogateescape")
+
+
+def _qualify_default_word_ns(payload: bytes) -> bytes:
+    """Compatibility wrapper: default-namespace qualification is shared."""
+    return _normalize_word_prefix(payload)
 
 
 def _rewrite_rels_package_targets(payload: bytes, name: str, file_map: dict) -> bytes:

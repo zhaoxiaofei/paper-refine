@@ -1049,12 +1049,10 @@ def main():
         if role == "references":
             continue  # reference list excluded per spec
         try:
-            # A FIFO/device in the corpus blocked the plain open() forever
-            # (F12); name it as the recorded gap the siblings already use.
-            if not stat.S_ISREG(os.lstat(os.path.join(corpus, fname)).st_mode):
-                raise OSError("not a regular file")
-            text = open(os.path.join(corpus, fname), encoding="utf-8",
-                        errors="replace").read()
+            # Open once with O_NOFOLLOW/O_NONBLOCK and prove the descriptor
+            # is regular (F51); lstat-then-open left a FIFO/symlink swap race.
+            text = _read_regular_text(os.path.join(corpus, fname),
+                                      errors="replace")
         except OSError as e:
             print("WARNING: file-unreadable: %s: %s" % (fname, e), file=sys.stderr)
             continue

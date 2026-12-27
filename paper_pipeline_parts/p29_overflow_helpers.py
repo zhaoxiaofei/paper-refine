@@ -372,6 +372,13 @@ def _gunzip_text_bounded(raw: bytes, limit: int):
     return data, ""
 
 
+def _audit_row_count(audit) -> int:
+    """A persisted audit row count, or 0 for a malformed value (F38)."""
+    rows = audit.get("rows") if isinstance(audit, dict) else None
+    count = bounded_int(rows)
+    return count if count is not None else 0
+
+
 def _gzip_bytes(data: bytes) -> bytes:
     """Deterministic gzip bytes (fixed mtime, no original filename)."""
     buf = io.BytesIO()
@@ -1723,7 +1730,10 @@ def document_role_key(name: str) -> str:
             # `fig-1-a` + `-0x…`: strip only the version token, keep the panel
             # letter and the figure identity. `main-a-0x…` still folds entirely:
             # the lone arm letter there is a stale generation.
-            letter = re.match(r"[-_][a-z]", run)
+            # A lone notional arm letter is a separate token, not the first
+            # character of a legacy 7-hex token (`fig-1-e831b80` is `fig-1`,
+            # not panel `e`); require a token boundary after the letter (F16).
+            letter = re.match(r"[-_][a-z](?=[-_]|$)", run)
             if letter and _DOC_ROLE_FIGURE_PART_RE.match(prefix + letter.group(0)):
                 stem = prefix + letter.group(0)
             else:

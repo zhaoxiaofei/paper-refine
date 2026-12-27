@@ -1554,7 +1554,12 @@ def change_history_config_from_args(args, ctx) -> dict:
     if raw is not None:
         cfg["enabled"] = bool(raw)
     timeout = getattr(args, "change_history_timeout", None) if args is not None else None
-    if isinstance(timeout, int) and not isinstance(timeout, bool) and timeout > 0:
+    if timeout is not None:
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 0:
+            die("--change-history-timeout must be a non-negative number of seconds",
+                code=2)
+        # An explicit 0 means "no timeout" (pausetime.wait semantics), exactly
+        # like the other staged timeout flags (F26).
         cfg["timeout"] = timeout
     if not cfg["enabled"]:
         cfg["source"] = "disabled"
@@ -1800,6 +1805,12 @@ def _change_history_changes(orig_dir, final_dir) -> tuple:
                         if old_rel and orig_dir else "")
             new_text = _change_history_text(final_dir / new_rel) if new_rel else ""
             if old_text is None or new_text is None:
+                text_state = "unavailable"
+                diff = None
+            elif kind in ("added", "removed") and old_text == new_text:
+                # One path is absent: an added/removed EMPTY text file still
+                # changed the submission set; calling it "visible text
+                # unchanged" would misreport a whole-file add/remove (F40).
                 text_state = "unavailable"
                 diff = None
             elif old_text == new_text:
@@ -2078,8 +2089,12 @@ def _change_history_known_names(data: dict) -> set:
 def _change_history_unknown_paths(summary: str, data: dict) -> list:
     """File-like names in the LLM summary that are not in the manifest facts."""
     known = _change_history_known_names(data)
+    exts = ("docx?|pdf|tex|ltx|md|markdown|txt|rtf|odt|bib|bbl|xlsx?|csv|tsv|"
+            "pptx?|png|jpe?g|tiff?|eps|svg|zip|gz|json|xml|html?|py|r|ipynb|"
+            "ya?ml")
     found = set(re.findall(
-        r"\b(?:submi|submit)[A-Za-z0-9._/-]*\.[A-Za-z0-9]{2,5}\b",
+        r"\b[A-Za-z0-9_][A-Za-z0-9._/-]*\.(?:"
+        + exts + r")\b",
         summary or "", flags=re.I))
     unknown = []
     for token in sorted(found):
@@ -2141,7 +2156,9 @@ def _change_history_agent(ctx, old_text: str, manifest_text: str,
            "attempts_done": 0}
     try:
         res = _execute_attempt_in(
-            sandbox, rec, cmd, int(cfg.get("timeout") or CHANGE_HISTORY_TIMEOUT),
+            sandbox, rec, cmd,
+            int(CHANGE_HISTORY_TIMEOUT if cfg.get("timeout") is None
+                else cfg["timeout"]),
             prompt_name="PROMPT.md", log_name="_agent.log",
             archive_marker=False, ctx=ctx)
     except Exception as exc:                                      # noqa: BLE001

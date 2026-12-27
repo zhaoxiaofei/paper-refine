@@ -272,77 +272,16 @@ def rewrite_text_spans(para: str, edits: list) -> tuple:
 # it -- and it is verified (well-formed XML, the same text minus exactly the
 # removed sentences, every live citation field carried over unchanged).
 
-# Tokens whose trailing period does NOT end a sentence: abbreviations and
-# initials ("e.g.", "et al.", "J. Smith", "Fig. 2"). Over-merging only widens a
-# window a caller is about to DELETE, so the set stays small and explicit. A
-# SINGLE-letter tail is not evidence by itself: "github.com/a/y." and "...cluster
-# A." are sentence ends, not initials, and merging them into the next sentence
-# made `strip_reference_sentences` delete that sentence too. The conservative
-# single-initial case is handled by `_single_initial_continues` below, which
-# needs a name context (start of text, a comma/paren, or an introducer such as
-# "by"); a wrong SPLIT only narrows a deletion window, a wrong MERGE widens it.
-SENTENCE_ABBREV_TAIL_RE = re.compile(
-    r"(?:(?i:\b(?:e\.g|i\.e|c\.f|cf|vs|al|approx|ca|dr|prof|mr|mrs|ms|st|no|vol|pp|p|fig|figs|"
-    r"eq|eqs|ref|refs|sec|tab|suppl|supp|ext)\.)|(?:\b[A-Z]\.\s*){2,3})$")
-# A sentence that resumes with one of these after a terminator+space did not end
-# there ("... (Figure 2). ..." vs "... the value).").
-SENTENCE_CONTINUATION_CHARS = ")]}\u201d\u2019'\""
-# Words that introduce a personal initial ("written by J. Smith"). Only these
-# let a ONE-letter tail continue the sentence; any other preceding word makes it
-# a sentence end.
-_SENTENCE_INITIAL_INTRODUCERS = {
-    "by", "from", "with", "and", "of", "for", "et", "al", "dr", "prof", "mr",
-    "mrs", "ms", "miss", "sir", "dame",
-}
-
-
-def _single_initial_continues(text: str, start: int, boundary: int) -> bool:
-    """True when the text before `boundary` ends in one INITIAL, not a sentence.
-
-    `text[start:boundary]` is the candidate sentence. A single capital followed
-    by "." is an initial only in a name context: at the start of the text, after
-    an opening/comma, or after one of the introducer words. `... cluster A.` and
-    `... github.com/a/y.` have none of those, so the period ends the sentence.
-    """
-    tail = text[start:boundary].strip()
-    m = re.search(r"(?<![A-Za-z0-9])([A-Z])\.$", tail)
-    if not m:
-        return False
-    before = tail[:m.start()].rstrip()
-    if not before:
-        return True
-    if before[-1] in ",([{:\"'":
-        return True
-    word = re.search(r"([A-Za-z]+)$", before)
-    return bool(word and word.group(1).lower() in _SENTENCE_INITIAL_INTRODUCERS)
-
-
 def sentence_spans(text: str) -> list:
     """(start, end) of every SENTENCE in `text` (boundary-aligned spans).
 
-    The splitter is the repo's own (`(?<=[.!?])\\s+`, see the outline scaffold)
-    with the two continuations that would otherwise cut a sentence in half: a
-    piece that starts with a lowercase letter or a closing bracket/quote
-    continues the previous sentence, and so does a piece whose previous token is
-    an abbreviation or initials. A caller that only MEASURES is insensitive to a
-    wrong merge; a caller that DELETES a window is not, so the merge set is
-    deliberately small and documented.
+    This is the formatter's ONE sentence splitter, defined in p01_text_rules:
+    closing quotes/brackets stay with their sentence and abbreviation/initial
+    continuations are respected, so a deletion window cannot widen over an
+    unrelated quoted sentence (F20/F49).  A caller that only MEASURES is
+    insensitive to a wrong merge; a caller that DELETES uses these offsets.
     """
-    text = text or ""
-    spans, start = [], 0
-    for m in re.finditer(r"(?<=[.!?])\s+", text):
-        nxt = text[m.end():m.end() + 1]
-        if nxt and (nxt.islower() or nxt in SENTENCE_CONTINUATION_CHARS):
-            continue
-        if SENTENCE_ABBREV_TAIL_RE.search(text[start:m.start()].strip()):
-            continue
-        if _single_initial_continues(text, start, m.start()):
-            continue
-        spans.append((start, m.start()))
-        start = m.end()
-    if text[start:].strip():
-        spans.append((start, len(text)))
-    return spans
+    return sentence_span_bounds(text)
 
 
 def sentence_windows(text: str, spans: list, eat_whitespace: bool = True) -> list:

@@ -45,14 +45,9 @@ PDF_DISTILL_TIMEOUT = 900
 # original is kept (fail closed).
 PDF_TEXT_SIMILARITY_MIN = 0.9995
 
-# TeX regions that are never compiled: the verbatim family, the `comment`
-# package, and inline \verb/\lstinline samples. A `\documentclass` inside one
-# is a quotation, not a compile root.
-_TEX_NONCOMPILED_ENV_RE = re.compile(
-    r"\\begin\{(?P<env>verbatim\*?|Verbatim|lstlisting|minted|comment)\}.*?"
-    r"\\end\{(?P=env)\}", re.S)
-_TEX_INLINE_VERB_RE = re.compile(
-    r"\\(?:verb|lstinline)\*?(?:\[[^\]]*\])?(?P<delim>[^\sA-Za-z]).*?(?P=delim)")
+# TeX non-compiled regions (comments, verbatim/*/listing/minted environments,
+# inline \verb/\lstinline/\mintinline and \endinput) come from the ONE shared
+# source parser in manuscript_words (F10/F46); p15 must not keep a drifted copy.
 
 
 def _strip_tex_if_false(text: str) -> str:
@@ -103,9 +98,7 @@ def tex_visible_has_documentclass(text: str) -> bool:
     \\iffalse branches are not compiled source; a raw search treated a
     commented-out documentclass fragment as a standalone root.
     """
-    _visible = strip_tex_comment(text)
-    _visible = _TEX_NONCOMPILED_ENV_RE.sub("", _visible)
-    _visible = _TEX_INLINE_VERB_RE.sub("", _visible)
+    _visible = _word_rules.latex_source_text(text or "")
     _visible = _strip_tex_if_false(_visible)
     return bool(re.search(r"\\documentclass\b", _visible))
 
@@ -963,9 +956,67 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
 PUBLISHED_PDF_LABEL = "final_clean"
 
 
+def _published_pdf_source_plan(ctx: Ctx, pkg: Path, out_root: Path) -> list:
+    """[(rel, kind, out_pdf, digest)] for every pkg render source in render order.
+
+    Mirrors render_pdf_set's collision-resolved target naming so a repeat
+    publication can identify the sources whose PDFs were skipped and merge
+    their prior manifest records back (F30).
+    """
+    pkg = Path(pkg)
+    out_root = Path(out_root)
+    sources = [(pkg, "", ())]
+    plan = []
+    latex_gaps = []
+    latex_targets = set()
+    _used = set()
+    _latex_digest = manifest_digest(hash_manifest(
+        pkg, follow_dir_links=True, on_error="<unreadable>"))
+    for rel in latex_root_documents(pkg, gaps=latex_gaps):
+        if rel.split("/", 1)[0] == CODE_DIR:
+            continue
+        out_pdf = out_root / Path(rel).with_suffix(".pdf")
+        if out_pdf.resolve() in _used:
+            _stem, _ext = Path(rel).stem, Path(rel).suffix.lstrip(".")
+            _n = 1
+            while True:
+                _cand = (out_root / Path(rel).parent
+                         / (f"{_stem}-{_ext}" + ("" if _n == 1 else f"-{_n}")
+                            + ".pdf"))
+                if _cand.resolve() not in _used:
+                    out_pdf = _cand
+                    break
+                _n += 1
+        _used.add(out_pdf.resolve())
+        latex_targets.add(out_pdf.resolve())
+        plan.append((rel, "latex", out_pdf, _latex_digest))
+    docx_defaults = set()
+    for f in list_track_files(sources, exts=(".docx",)):
+        if f["rel"].split("/", 1)[0] == CODE_DIR:
+            continue
+        docx_defaults.add(
+            (out_root / Path(f["rel"]).with_suffix(".pdf")).resolve())
+    chosen = set()
+    for f in list_track_files(sources, exts=(".docx",)):
+        if f["rel"].split("/", 1)[0] == CODE_DIR:
+            continue
+        rel = f["rel"]
+        out_pdf = _docx_pdf_target(
+            out_root / Path(rel).parent, Path(f["path"]).stem,
+            latex_targets, docx_defaults, chosen)
+        chosen.add(out_pdf.resolve())
+        plan.append((rel, "docx", out_pdf, f["digest"]))
+    return plan
+
+
 def _store_published_pdf_set(out_root: Path, stored: dict, root: Path,
                              docs: list) -> None:
     """Record the final-package render in the persistent PDF manifest."""
+    old_final = next((s for s in (stored.get("sets") or [])
+                      if isinstance(s, dict)
+                      and str(s.get("label")) == PUBLISHED_PDF_LABEL), None)
+    same_docs = bool(old_final is not None
+                     and old_final.get("documents") == docs)
     sets = [s for s in (stored.get("sets") or [])
             if isinstance(s, dict)
             and str(s.get("label")) != PUBLISHED_PDF_LABEL]
@@ -977,7 +1028,8 @@ def _store_published_pdf_set(out_root: Path, stored: dict, root: Path,
     })
     notes = stored.get("notes")
     manifest = {
-        "generated": utcnow(),
+        "generated": (stored.get("generated")
+                      if same_docs and stored.get("generated") else utcnow()),
         "pipeline_root": str(stored.get("pipeline_root") or root),
         "sets": sets,
         "notes": notes if isinstance(notes, list) else [],
@@ -1012,6 +1064,31 @@ def ensure_published_pdfs(ctx: Ctx, pkg: Path) -> dict:
                               out_root / PUBLISHED_PDF_LABEL, previous,
                               skip_existing_in=pkg)
         result["documents"] = docs
+        # Sources whose PDF already exists beside them are skipped by
+        # render_pdf_set and therefore absent from `docs`; record them as
+        # skipped and merge any prior final_clean record back so a repeat
+        # decide does not wipe the persistent manifest (F30).
+        skipped_store = []
+        try:
+            plan = _published_pdf_source_plan(ctx, pkg, out_root)
+        except Exception:                                            # noqa: BLE001
+            plan = []
+        rendered_rels = {str(rec.get("rel") or "") for rec in docs
+                         if isinstance(rec, dict)}
+        for rel, kind, out_pdf, digest in plan:
+            if rel in rendered_rels:
+                continue
+            pkg_target = pkg / out_pdf.relative_to(out_root)
+            if not pkg_target.exists():
+                continue
+            result["skipped_already_present"].append({
+                "source": rel,
+                "pdf": pkg_target.relative_to(pkg).as_posix(),
+            })
+            prev = previous.get((PUBLISHED_PDF_LABEL, rel))
+            if (isinstance(prev, dict) and prev.get("ok")
+                    and str(prev.get("rel") or "") == rel):
+                skipped_store.append(dict(prev))
         for rec in docs:
             if not isinstance(rec, dict):
                 continue
@@ -1046,7 +1123,8 @@ def ensure_published_pdfs(ctx: Ctx, pkg: Path) -> dict:
                 "source": rel, "pdf": target.relative_to(pkg).as_posix(),
                 "sha256": _pdf_out_digest(target),
             })
-        _store_published_pdf_set(out_root, stored, root, docs)
+        _store_published_pdf_set(out_root, stored, root,
+                                 docs + skipped_store)
     except Exception as exc:                                      # noqa: BLE001
         result["failed"].append({
             "source": None, "error": f"{type(exc).__name__}: {exc}",

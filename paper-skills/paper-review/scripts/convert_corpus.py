@@ -54,12 +54,14 @@ Usage:
   python convert_corpus.py --submission ./non-revised --work ./guided_review/work
 """
 import argparse
+import errno
 import hashlib
 import json
 import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -453,6 +455,43 @@ MAX_DOCX_PART_BYTES = 64 * 1024 * 1024
 MAX_PLAIN_BYTES = 64 * 1024 * 1024
 
 
+def _read_regular_bytes(path: str) -> bytes:
+    """Read one regular file without following links or blocking on FIFOs.
+
+    Open ONCE with O_NOFOLLOW/O_NONBLOCK, fstat the descriptor and read under
+    the conversion budget (F51): plain_copy/rtf_to_text used to check
+    os.path.isfile/getsize by NAME and reopen by name, so a swapped FIFO hung
+    conversion and a swapped symlink escaped the submission.
+    """
+    fd = None
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("not a regular file")
+        if st.st_size > MAX_PLAIN_BYTES:
+            raise OSError("over the %d MiB conversion budget, not read"
+                          % (MAX_PLAIN_BYTES // (1024 * 1024)))
+        chunks, total = [], 0
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_PLAIN_BYTES:
+                raise OSError("over the %d MiB conversion budget, not read"
+                              % (MAX_PLAIN_BYTES // (1024 * 1024)))
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def _xml_text_probe(data: bytes) -> str:
     """Decode enough of an XML part to inspect for a DTD, BOM or no BOM.
 
@@ -526,42 +565,280 @@ def _docx_xml_text(raw: bytes) -> str:
 
 
 _WORD_NS_TEXT = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-_WORD_NS_DECL_RE = re.compile(
-    r"xmlns(?::(?P<prefix>[A-Za-z_][\w.-]*))?\s*=\s*(?P<q>[\"'])"
-    + re.escape(_WORD_NS_TEXT) + r"(?P=q)")
+
+
+def _load_ooxml_prefix_rules():
+    import importlib.util as _importlib_util
+    here = Path(__file__).resolve()
+    cands = [
+        here.with_name("ooxml_prefix.py"),
+        here.parents[2] / "paper_docx_format_parts" / "ooxml_prefix.py",
+        here.parents[3] / "paper_docx_format_parts" / "ooxml_prefix.py",
+        Path.cwd() / "paper_docx_format_parts" / "ooxml_prefix.py",
+    ]
+    for cand in cands:
+        if cand.is_file():
+            spec = _importlib_util.spec_from_file_location(
+                "_ooxml_prefix_rules", cand)
+            mod = _importlib_util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+    return None
+
+
+_OOXML_PREFIX_RULES = _load_ooxml_prefix_rules()
+
+
+_FALLBACK_TAG_RE = re.compile(
+    r"<!--(?:[^-]|-(?!->))*-->|<\?(?:[^?]|\?(?!>))*\?>|"
+    r"<(/?)([A-Za-z_][\w.\-]*(?::[A-Za-z_][\w.\-]*)?)"
+    r"((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>", re.S)
+_FALLBACK_MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_FALLBACK_MC_QNAME_ATTRS = frozenset((
+    "Ignorable", "MustUnderstand", "ProcessContent",
+    "PreserveElements", "PreserveAttributes", "Requires"))
+
+
+def _fallback_iter_attrs(attrs: str):
+    """Yield (name, value) pairs across legal XML attribute whitespace."""
+    i, n = 0, len(attrs or "")
+    while i < n:
+        while i < n and attrs[i].isspace():
+            i += 1
+        if i >= n or attrs[i] == "/":
+            break
+        start = i
+        while i < n and attrs[i] not in " \t\r\n=/>":
+            i += 1
+        name = attrs[start:i]
+        if not name:
+            i += 1
+            continue
+        while i < n and attrs[i].isspace():
+            i += 1
+        value = None
+        if i < n and attrs[i] == "=":
+            i += 1
+            while i < n and attrs[i].isspace():
+                i += 1
+            if i < n and attrs[i] in "\"'":
+                quote = attrs[i]
+                i += 1
+                vstart = i
+                while i < n and attrs[i] != quote:
+                    i += 1
+                value = attrs[vstart:i]
+                if i < n:
+                    i += 1
+            else:
+                vstart = i
+                while i < n and attrs[i] not in " \t\r\n/":
+                    i += 1
+                value = attrs[vstart:i]
+        yield name, value
+
+
+def _fallback_ns_bindings(xml: str) -> dict:
+    bindings = {}
+    for m in _FALLBACK_TAG_RE.finditer(xml):
+        if m.group(2) is None:
+            continue
+        for name, value in _fallback_iter_attrs(m.group(3)):
+            if name == "xmlns":
+                prefix = ""
+            elif name.startswith("xmlns:"):
+                prefix = name[len("xmlns:"):]
+            else:
+                continue
+            bindings.setdefault(prefix, value or "")
+    return bindings
+
+
+def _fallback_canonical_name(name: str, renames: dict) -> str:
+    if ":" in name:
+        prefix, local = name.split(":", 1)
+        return f"{renames.get(prefix, prefix)}:{local}"
+    target = renames.get("")
+    return f"{target}:{name}" if target else name
+
+
+def _fallback_rename_qname_list(value: str, renames: dict) -> str:
+    out = []
+    for token in str(value or "").split():
+        if ":" in token:
+            prefix, local = token.split(":", 1)
+            out.append(f"{renames.get(prefix, prefix)}:{local}")
+        else:
+            out.append(renames.get(token, token))
+    return " ".join(out)
+
+
+def _fallback_root_ns_declarations(xml: str) -> dict:
+    for m in _FALLBACK_TAG_RE.finditer(xml or ""):
+        if m.group(2) is None or m.group(1):
+            continue
+        decls = {}
+        for name, value in _fallback_iter_attrs(m.group(3)):
+            if name == "xmlns":
+                decls[""] = value or ""
+            elif name.startswith("xmlns:"):
+                decls[name[len("xmlns:"):]] = value or ""
+        return decls
+    return {}
+
+
+def _fallback_word_prefix_xml(xml: str, *, qualify_word_attrs: bool = False) -> str:
+    """Token-aware fallback matching ooxml_prefix.canonicalize_ooxml_prefixes.
+
+    Used only when a standalone copied script cannot locate the shared module:
+    attributes are parsed across legal whitespace around `=`, QName rewrites
+    touch only element/attribute names, and default namespaces are scoped per
+    element rather than renamed globally.
+    """
+    from xml.sax.saxutils import escape as _esc
+    if not xml or "xmlns" not in xml:
+        return xml
+    bindings = _fallback_ns_bindings(xml)
+    if not bindings:
+        return xml
+    renames, rename_decls, drop_decls, add_decls = {}, {}, set(), {}
+    for target, uri in (("w", _WORD_NS_TEXT), ("mc", _FALLBACK_MC_NS)):
+        current = bindings.get(target)
+        if current is not None and current != uri:
+            continue
+        canonical_is = current == uri
+        default_is = bindings.get("") == uri
+        aliases = [p for p, u in bindings.items()
+                   if u == uri and p not in ("", target)]
+        if default_is:
+            renames[""] = target
+        if canonical_is:
+            for prefix in aliases:
+                drop_decls.add(prefix)
+                renames[prefix] = target
+        elif aliases:
+            first = aliases[0]
+            rename_decls[first] = target
+            renames[first] = target
+            for prefix in aliases[1:]:
+                drop_decls.add(prefix)
+                renames[prefix] = target
+        elif default_is:
+            add_decls[target] = uri
+    if not renames and not drop_decls:
+        return xml
+
+    def attr_value(value):
+        return str(value).replace('"', "&quot;")
+
+    def rewrite_attrs(attrs, word_element=False):
+        trimmed = attrs.strip()
+        self_closing = trimmed.endswith("/")
+        body = trimmed[:-1] if self_closing else trimmed
+        parts = []
+        for name, value in _fallback_iter_attrs(body):
+            if name == "xmlns":
+                parts.append(f'xmlns="{attr_value(value)}"')
+                continue
+            if name.startswith("xmlns:"):
+                alias = name[len("xmlns:"):]
+                if alias in drop_decls:
+                    continue
+                if alias in rename_decls:
+                    parts.append(
+                        f'xmlns:{rename_decls[alias]}="{attr_value(value)}"')
+                else:
+                    parts.append(f'{name}="{attr_value(value)}"')
+                continue
+            if (qualify_word_attrs and word_element and ":" not in name
+                    and name in ("author", "initials", "date")):
+                target = "w:" + name
+            else:
+                target = _fallback_canonical_name(
+                    name, {p: t for p, t in renames.items() if p})
+            if (target.startswith("mc:") and
+                    target.split(":", 1)[1] in _FALLBACK_MC_QNAME_ATTRS):
+                value = _fallback_rename_qname_list(value, renames)
+            if value is None:
+                parts.append(target)
+            else:
+                parts.append(f'{target}="{attr_value(value)}"')
+        out = (" " + " ".join(parts)) if parts else ""
+        if self_closing:
+            out += " /"
+        return out
+
+    default_stack = [None]
+    canonical_for_default = {"w": _WORD_NS_TEXT, "mc": _FALLBACK_MC_NS}
+
+    def _scoped_default_name(name, default_uri):
+        if ":" in name:
+            return _fallback_canonical_name(name, renames)
+        target = next((p for p, u in canonical_for_default.items()
+                       if u == default_uri and renames.get("") == p), None)
+        if target:
+            return f"{target}:{name}"
+        return name
+
+    def _default_decl(attrs):
+        for _n, _v in _fallback_iter_attrs(attrs):
+            if _n == "xmlns":
+                return _v or ""
+        return None
+
+    def canon_tag(m):
+        if m.group(2) is None:
+            return m.group(0)
+        closing, name, attrs = m.group(1), m.group(2), m.group(3)
+        self_closing = (not closing) and attrs.rstrip().endswith("/")
+        if closing:
+            new_name = _scoped_default_name(name, default_stack[-1])
+            if len(default_stack) > 1:
+                default_stack.pop()
+        else:
+            decl = _default_decl(attrs)
+            uri = decl if decl is not None else default_stack[-1]
+            new_name = _scoped_default_name(name, uri)
+            if not self_closing:
+                default_stack.append(uri)
+        word_element = new_name.startswith("w:")
+        new_attrs = rewrite_attrs(attrs, word_element)
+        return f"<{closing}{new_name}{new_attrs}>"
+
+    out = _FALLBACK_TAG_RE.sub(canon_tag, xml)
+    needed = dict(add_decls)
+    for prefix, target in renames.items():
+        if prefix != target:
+            needed.setdefault(
+                target, _WORD_NS_TEXT if target == "w" else _FALLBACK_MC_NS)
+    root = _fallback_root_ns_declarations(out)
+    missing = {p: u for p, u in needed.items() if root.get(p) != u}
+    if missing:
+        insert = "".join(
+            f' xmlns:{p}="{_esc(u)}"' for p, u in sorted(missing.items()))
+        for m in _FALLBACK_TAG_RE.finditer(out):
+            if m.group(2) is None or m.group(1):
+                continue
+            out = (f"{out[:m.start()]}<{m.group(2)}{insert}{m.group(3)}>"
+                   f"{out[m.end():]}")
+            break
+    return out
 
 
 def _word_prefix_xml(xml: str) -> str:
-    """Rename a legal non-`w` Word namespace declaration to `w`.
+    """Canonicalize Word namespace prefixes with the ONE shared implementation.
 
-    The reader's regexes name elements by prefix; OOXML binds the namespace,
-    not the spelling, so `a:document/a:p/a:t` is valid WordprocessingML and
-    must yield the same text (F24).
-
-    Either quote style, whitespace around `=`, and the Word namespace as the
-    DEFAULT namespace (`<document xmlns="...">`) are legal XML; the
-    double-quote-only pattern produced no text for them (R02).
+    Namespace prefixes are arbitrary in legal OOXML: `a:document/a:p/a:t` and
+    `<document xmlns="...WordprocessingML...">` are valid WordprocessingML.  The
+    shared token-aware canonicalizer rewrites only element/attribute QNames,
+    so literal prose like "see a: test" is preserved (F12/F47).  A standalone
+    copied script without the shared module uses the equivalent token-aware
+    fallback below rather than failing at import time.
     """
-    m = _WORD_NS_DECL_RE.search(xml)
-    if not m:
-        return xml
-    prefix = m.group("prefix")
-    if prefix == "w":
-        return xml
-    if prefix is not None:
-        out = re.sub(r"(?<=[<\s/])" + re.escape(prefix) + r":", "w:", xml)
-        return _WORD_NS_DECL_RE.sub(
-            lambda mm: "xmlns:w=" + mm.group("q") + _WORD_NS_TEXT + mm.group("q"),
-            out, count=1)
-    # Default namespace: qualify every unprefixed element name so the
-    # `w:`-based reader sees the document.
-    if re.search(r"xmlns\s*=", _WORD_NS_DECL_RE.sub("", xml, count=1)):
-        return xml                # another default declaration: not resolvable here
-    out = _WORD_NS_DECL_RE.sub(
-        lambda mm: "xmlns:w=" + mm.group("q") + _WORD_NS_TEXT + mm.group("q"),
-        xml, count=1)
-    return re.sub(r"<(?P<close>/?)(?P<name>[A-Za-z_][\w.-]*)(?=[\s/>])",
-                  lambda mm: "<" + mm.group("close") + "w:" + mm.group("name"), out)
+    rules = _OOXML_PREFIX_RULES
+    if rules is not None:
+        return rules.canonicalize_ooxml_prefixes(xml)
+    return _fallback_word_prefix_xml(xml)
 
 
 _VANISH_OFF = frozenset(("false", "0", "off", "no"))
@@ -795,9 +1072,40 @@ def docx_to_text(path: str) -> tuple:
     return "\n".join(out_lines), notes
 
 
-CELL_RE = re.compile(r"<c(?P<attrs>\s[^>]*)?(?:(?:/>)|>(?P<body>.*?)</c>)", re.S)
-ROW_RE = re.compile(r"<row[^>]*>(.*?)</row>", re.S)
-SHEET_TAG_RE = re.compile(r"<sheet\b[^>]*/?>")
+# SpreadsheetML parts may bind the namespace to ANY prefix (or none) and XML
+# allows single- or double-quoted attribute values.  Both forms are valid
+# OOXML, so every tag/attribute pattern below is prefix- and quote-aware
+# (F19/F50).
+_XLSX_PFX = r"(?:[A-Za-z_][\w.-]*:)?"
+CELL_RE = re.compile(
+    rf"<(?P<pfx>{_XLSX_PFX})c(?P<attrs>\s[^>]*)?"
+    rf"(?:(?:/>)|>(?P<body>.*?)</(?P=pfx)c>)", re.S)
+ROW_RE = re.compile(
+    rf"<(?P<pfx>{_XLSX_PFX})row\b(?P<attrs>[^>]*)>"
+    rf"(?P<body>.*?)</(?P=pfx)row>", re.S)
+SHEET_TAG_RE = re.compile(rf"<{_XLSX_PFX}sheet\b[^>]*/?>")
+_XLSX_SI_RE = re.compile(
+    rf"<(?P<pfx>{_XLSX_PFX})si\b[^>]*>(.*?)</(?P=pfx)si>", re.S)
+_XLSX_T_RE = re.compile(
+    rf"<(?P<pfx>{_XLSX_PFX})t\b(?:\s[^>]*)?>(.*?)</(?P=pfx)t>", re.S)
+_XLSX_V_RE = re.compile(
+    rf"<(?P<pfx>{_XLSX_PFX})v\b(?:\s[^>]*)?>(.*?)</(?P=pfx)v>", re.S)
+_XLSX_F_RE = re.compile(
+    rf"<(?P<pfx>{_XLSX_PFX})f\b(?:\s[^>]*)?>(.*?)</(?P=pfx)f>", re.S)
+_XLSX_IS_RE = re.compile(rf"<{_XLSX_PFX}is\b[^>]*>")
+_XLSX_F_OPEN_RE = re.compile(rf"<{_XLSX_PFX}f(?=\s|>)")
+_XLSX_V_OPEN_RE = re.compile(rf"<{_XLSX_PFX}v(?=[\s/>])")
+_XLSX_REL_RE = re.compile(rf"<{_XLSX_PFX}Relationship\b[^>]*/?>")
+
+
+def _xlsx_attr(tag, name, prefixed=False):
+    """One XML attribute value in either quote style (or None)."""
+    pfx = r"(?:[A-Za-z_][\w.-]*:)?" if prefixed else ""
+    m = re.search(r"(?:^|[\s<])" + pfx + re.escape(name)
+                  + r"\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", tag or "")
+    if not m:
+        return None
+    return m.group(1) if m.group(1) is not None else m.group(2)
 
 
 def _xlsx_part(z, name):
@@ -828,12 +1136,12 @@ def _xlsx_shared_strings(z):
         if _raw is None:
             return shared
         ss = _raw.decode("utf-8", errors="replace")
-        for si in re.findall(r"<si>(.*?)</si>", ss, re.S):
-            # Shared strings carry XML entities ("A&amp;B", "caf&eacute;") and the
-            # inline-string path already unescapes them; leaving them literal here
-            # made the two paths disagree and poisoned the corpus with "&amp;".
+        for si in _XLSX_SI_RE.finditer(ss):
+            # Shared strings carry XML entities ("A&amp;B", "caf&eacute;") and
+            # may use a prefixed SpreadsheetML namespace (F19); collect every
+            # text run under <si>, including rich-text runs.
             shared.append(_xlsx_unescape(_html_unescape(
-                "".join(re.findall(r"<t(?:\s[^>]*)?>(.*?)</t>", si, re.S)))))
+                "".join(m.group(2) for m in _XLSX_T_RE.finditer(si.group(2))))))
     return shared
 
 
@@ -849,28 +1157,28 @@ def _xlsx_sheet_plan(z):
         if _rx is None:
             return []
         rx = _rx.decode("utf-8", errors="replace")
-        for m in re.finditer(r"<Relationship\b[^>]*/?>", rx):
+        for m in _XLSX_REL_RE.finditer(rx):
             tag = m.group(0)
-            rid = re.search(r'Id="([^"]*)"', tag)
-            tgt = re.search(r'Target="([^"]*)"', tag)
-            typ = re.search(r'Type="([^"]*)"', tag)
+            rid = _xlsx_attr(tag, "Id", prefixed=True)
+            tgt = _xlsx_attr(tag, "Target", prefixed=True)
+            typ = _xlsx_attr(tag, "Type", prefixed=True)
             if not (rid and tgt):
                 continue
-            if typ and "worksheet" not in typ.group(1):
+            if typ and "worksheet" not in typ:
                 continue
-            t = tgt.group(1).replace("\\", "/")
+            t = tgt.replace("\\", "/")
             if t.startswith("/"):
                 t = t.lstrip("/")
             elif not t.startswith("xl/"):
                 t = "xl/" + t
-            rels[rid.group(1)] = t
+            rels[rid] = t
     plan = []
     for m in SHEET_TAG_RE.finditer(wb):
         tag = m.group(0)
-        name = re.search(r'name="([^"]*)"', tag)
-        rid = re.search(r'r:id="([^"]*)"', tag)
-        plan.append((_html_unescape(name.group(1)) if name else None,
-                     rels.get(rid.group(1)) if rid else None))
+        name = _xlsx_attr(tag, "name", prefixed=True)
+        rid = _xlsx_attr(tag, "id", prefixed=True)
+        plan.append((_html_unescape(name) if name else None,
+                     rels.get(rid) if rid else None))
     return plan
 
 
@@ -911,41 +1219,42 @@ def _bounded_xlsx_int(token, max_digits=18):
 def _xlsx_cell_value(attrs, body, shared):
     if body is None:
         return ""
+    cell_type = _xlsx_attr(attrs or "", "t", prefixed=True) or ""
     # A rich inline string is a sequence of runs; taking only the first <t>
     # silently truncated the cell (F31).
-    if "<is>" in body:
-        texts = re.findall(r"<t(?:\s[^>]*)?>(.*?)</t>", body, re.S)
+    if _XLSX_IS_RE.search(body):
+        texts = [m.group(2) for m in _XLSX_T_RE.finditer(body)]
         if texts:
             return _xlsx_unescape("".join(_html_unescape(t) for t in texts))
-    tm = re.search(r"<t(?:\s[^>]*)?>(.*?)</t>", body, re.S)
+    tm = _XLSX_T_RE.search(body)
     if tm:
-        return _xlsx_unescape(_html_unescape(tm.group(1)))
-    vm = re.search(r"<v(?:\s[^>]*)?>(.*?)</v>", body, re.S)
+        return _xlsx_unescape(_html_unescape(tm.group(2)))
+    vm = _XLSX_V_RE.search(body)
     if not vm:
         # A FORMULA cell without a cached result (the producer did not
         # recalculate before saving) used to become an empty string -- exactly
         # the same as a genuinely blank cell. Keep the formula in the corpus and
         # mark its value unavailable until calculated.
-        fm = re.search(r"<f(?:\s[^>]*)?>(.*?)</f>", body, re.S)
+        fm = _XLSX_F_RE.search(body)
         if fm:
-            formula = _xlsx_unescape(_html_unescape(fm.group(1))).strip().lstrip("=")
+            formula = _xlsx_unescape(_html_unescape(fm.group(2))).strip().lstrip("=")
             return ("[uncached formula: =%s]" % formula) if formula \
                 else "[uncached formula]"
-        if "<f" in body:
+        if _XLSX_F_OPEN_RE.search(body):
             return "[uncached formula]"       # a shared/array formula with no text
         return ""
-    v = _html_unescape(vm.group(1))
-    if not v.strip() and re.search(r"<f(?=\s|>)", body, re.S) \
-            and not re.search(r't="(?:str|inlineStr)"', attrs or ""):
+    v = _html_unescape(vm.group(2))
+    if not v.strip() and _XLSX_F_OPEN_RE.search(body) \
+            and cell_type not in ("str", "inlineStr"):
         # `<f>1+1</f><v></v>` is an UNEVALUATED formula, not a cached empty
         # result. A genuinely cached empty text result carries t="str".
-        fm = re.search(r"<f(?:\s[^>]*)?>(.*?)</f>", body, re.S)
+        fm = _XLSX_F_RE.search(body)
         if fm is not None:
-            formula = _xlsx_unescape(_html_unescape(fm.group(1))).strip().lstrip("=")
+            formula = _xlsx_unescape(_html_unescape(fm.group(2))).strip().lstrip("=")
             return ("[uncached formula: =%s]" % formula) if formula \
                 else "[uncached formula]"
         return "[uncached formula]"
-    if re.search(r't="s"', attrs or "") and v.strip().isdigit():
+    if cell_type == "s" and v.strip().isdigit():
         idx = _bounded_xlsx_int(v)
         if idx is None:
             # Keep the malformed cell visible (truncated) instead of letting a
@@ -973,10 +1282,10 @@ def _xlsx_row_cells(row_xml, shared):
     """{column index: value} for one row, keyed by the cell reference."""
     cells = {}
     for m in CELL_RE.finditer(row_xml):
-        ref = re.search(r'r="([^"]*)"', m.group("attrs") or "")
+        ref = _xlsx_attr(m.group("attrs") or "", "r")
         col = 0
         if ref:
-            rm = CELL_REF_RE.match(ref.group(1))
+            rm = CELL_REF_RE.match(ref)
             if rm:
                 col = _col_index(rm.group(1))
         value = _xlsx_cell_value(m.group("attrs"), m.group("body"), shared)
@@ -1007,15 +1316,15 @@ def _xlsx_cached_formulas(row_xml: str, shared) -> list:
     out = []
     for cm in CELL_RE.finditer(row_xml):
         attrs, body = cm.group("attrs") or "", cm.group("body") or ""
-        fm = re.search(r"<f(?:\s[^>]*)?>(.*?)</f>", body, re.S)
-        if fm is None or not re.search(r"<v(?:\s[^>]*)?>", body):
+        fm = _XLSX_F_RE.search(body)
+        if fm is None or not _XLSX_V_OPEN_RE.search(body):
             continue
-        ref = re.search(r'r="([^"]*)"', attrs)
+        ref = _xlsx_attr(attrs, "r")
         value = _xlsx_cell_value(attrs, body, shared)
         if not value or value.startswith("[uncached formula"):
             continue
-        formula = _xlsx_unescape(_html_unescape(fm.group(1))).strip().lstrip("=")
-        out.append("%s =%s -> %s" % (ref.group(1) if ref else "?", formula, value))
+        formula = _xlsx_unescape(_html_unescape(fm.group(2))).strip().lstrip("=")
+        out.append("%s =%s -> %s" % (ref if ref else "?", formula, value))
     return out
 
 
@@ -1067,15 +1376,16 @@ def xlsx_to_text(path: str) -> tuple:
                 cached_formulas = []
                 saw_dangling = False
                 max_col = 0
-                for rm in re.finditer(r"<row\b([^>]*)>(.*?)</row>", sh, re.S):
-                    cells = _xlsx_row_cells(rm.group(2), shared)
-                    cached_formulas.extend(_xlsx_cached_formulas(rm.group(2), shared))
+                for rm in ROW_RE.finditer(sh):
+                    cells = _xlsx_row_cells(rm.group("body"), shared)
+                    cached_formulas.extend(_xlsx_cached_formulas(rm.group("body"), shared))
                     if any(str(v).startswith("[dangling shared-string index:")
                            for v in cells.values()):
                         saw_dangling = True
                     if not cells:
                         continue
-                    rn = re.search(r'r="(\d+)"', rm.group(1))
+                    rn_raw = _xlsx_attr(rm.group("attrs"), "r")
+                    rn = re.search(r"^(\d+)$", rn_raw or "")
                     # A row the producer wrote WITHOUT `r=` follows the highest
                     # row number seen so far. `len(rows)+1` collided with an
                     # explicit number (a sheet that starts at r="2", or a
@@ -1127,17 +1437,14 @@ def plain_copy(path: str) -> tuple:
     # BLOCKS in open() until a writer appears; a submission carrying one used to
     # hang conversion before the review could start. Require a regular file
     # before opening (the enumeration applies the same test and reports it).
-    if not os.path.isfile(path):
-        return "", ["unreadable — not a regular file"]
     try:
-        if os.path.getsize(path) > MAX_PLAIN_BYTES:
-            return "", ["unreadable — over the %d MiB conversion budget, not read"
-                        % (MAX_PLAIN_BYTES // (1024 * 1024))]
-        raw = open(path, "rb").read()
+        raw = _read_regular_bytes(path)
     except OSError as e:
         # Every other converter records a failed conversion; this path (all
         # .md/.txt/.tex/.bib/.csv sources) used to propagate the error out of
         # main() before any inventory or corpus was written.
+        if "not a regular file" in str(e) or getattr(e, "errno", None) == errno.ELOOP:
+            return "", ["unreadable — not a regular file"]
         return "", ["unreadable — %s" % e]
     except MemoryError:
         # The size budget bounds the normal read; a very low memory ceiling can
@@ -1200,15 +1507,12 @@ RTF_META_WORDS = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "object",
 def rtf_to_text(path: str) -> tuple:
     """Small stdlib RTF -> text stripper (formatting is not preserved)."""
     notes = []
-    if not os.path.isfile(path):
-        return "", ["unreadable — not a regular file"]
     try:
-        if os.path.getsize(path) > MAX_PLAIN_BYTES:
-            return "", ["unreadable — over the %d MiB conversion budget, not read"
-                        % (MAX_PLAIN_BYTES // (1024 * 1024))]
-        with open(path, "r", encoding="latin-1", errors="replace") as f:
-            raw = f.read()
+        raw = _read_regular_bytes(path).decode("latin-1", "replace")
+        raw = raw.replace("\r\n", "\n").replace("\r", "\n")
     except OSError as e:
+        if "not a regular file" in str(e) or getattr(e, "errno", None) == errno.ELOOP:
+            return "", ["unreadable — not a regular file"]
         return "", ["unreadable — %s" % e]
     except MemoryError:
         return "", ["unreadable — could not be read into memory"]

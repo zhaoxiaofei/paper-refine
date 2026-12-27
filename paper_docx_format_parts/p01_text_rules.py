@@ -32,6 +32,29 @@ SPELLING_PAIRS = (("tumour", "tumor"), ("tumours", "tumors"), ("tumoural", "tumo
                   ("catalogue", "catalog"), ("acknowledgement", "acknowledgment"))
 
 
+# ONE inline-verbatim/code matcher for every LaTeX text rule (F33/F34/F35/F48):
+# \verb, \lstinline (optional arg; braced or delimiter form), \mintinline
+# (language arg; braced or delimiter form) and \code.  Every caller masks with
+# the same patterns so a code span cannot count as prose for one rule and be
+# exempt from another.
+LATEX_INLINE_CODE_PATTERNS = (
+    r"\\mintinline\*?(?:\[[^\[\]]*\]\s*)?\{[^{}]*\}\s*"
+    r"(?:\{[^{}]*\}|(?P<_mi>[^\sA-Za-z])(?:\\.|(?!(?P=_mi))[\s\S])*?(?P=_mi))",
+    r"\\lstinline\*?(?:\[[^\[\]]*\]\s*)?"
+    r"(?:\{[^{}]*\}|(?P<_li>[^\sA-Za-z])(?:\\.|(?!(?P=_li))[\s\S])*?(?P=_li))",
+    r"\\verb\*?(?P<_vb>[^\sA-Za-z])(?:\\.|(?!(?P=_vb))[\s\S])*?(?P=_vb)",
+    r"\\code\*?(?:\[[^\[\]]*\]\s*)?\{[^{}]*\}",
+)
+
+
+def mask_latex_inline_code(text: str) -> str:
+    """Blank every LaTeX inline-code span, preserving character offsets."""
+    out = str(text or "")
+    for pat in LATEX_INLINE_CODE_PATTERNS:
+        out = re.sub(pat, lambda m: " " * len(m.group(0)), out, flags=re.S)
+    return out
+
+
 def spelling_nonprose_mask(text: str) -> str:
     """`text` with URLs/e-mails and inline code spans blanked, same length.
 
@@ -56,9 +79,7 @@ def spelling_nonprose_mask(text: str) -> str:
     # `\verb|colour|` must not produce an FMT-T8d row (or decide the minority
     # direction for the real prose). LATEX_MASK_PATTERNS masks these spans for
     # the other LaTeX rules; this mask must agree or the rule contradicts it.
-    out = re.sub(r"\\(?:code|lstinline)\{[^{}]*\}"
-                 r"|\\(?:verb\*?)([^A-Za-z\s])(?:(?!\1).)*\1",
-                 lambda m: " " * len(m.group(0)), out)
+    out = mask_latex_inline_code(out)
     return re.sub(r"`[^`]*`", lambda m: " " * len(m.group(0)), out)
 
 
@@ -958,18 +979,16 @@ def _single_letter_ends_sentence(text: str, start: int, period: int,
     return prev.lower() not in _SINGLE_LETTER_INITIAL_PRECEDERS
 
 
-def split_sentences(text: str) -> list:
-    """Split prose into sentences, keeping an abbreviation's period intact.
+def sentence_span_bounds(text: str) -> list:
+    """(start, end) of every sentence in `text`, for every sentence consumer.
 
-    Every sentence pass in this part used `re.split(r"(?<=[.!?])\\s+")`; that
-    treats `et al.`, `e.g.`, `i.e.`, `Fig.` and a personal initial as a sentence
-    end, which hides exactly the long sentences the bar exists to find (the
-    fragments are each short) and truncates the sentence recorded by the number
-    ledger and the outline. The split consumes the same whitespace the naive
-    regex consumed, so `number_ledger()`'s offset reconstruction still works.
+    One boundary rule serves both `split_sentences` (text fragments) and the
+    layout editor's `sentence_spans`/`sentence_windows` (offsets): closing
+    quotes/brackets belong to the sentence they close, and abbreviation/initial
+    continuations do not split (F20/F49).
     """
     text = text or ""
-    pieces, start = [], 0
+    spans, start = [], 0
     for m in _SENTENCE_BOUNDARY_RE.finditer(text):
         end = m.end()
         if m.group(1) == ".":
@@ -982,11 +1001,32 @@ def split_sentences(text: str) -> list:
             elif _SENTENCE_ABBREV_RE.match(word):
                 if not _abbrev_ends_sentence(text, end, word):
                     continue
-        pieces.append(text[start:end])
+        spans.append((start, end))
         start = end
         while start < len(text) and text[start].isspace():
             start += 1
-    pieces.append(text[start:])
+    if text[start:].strip():
+        spans.append((start, len(text)))
+    return spans
+
+
+def split_sentences(text: str) -> list:
+    """Split prose into sentences, keeping an abbreviation's period intact.
+
+    Every sentence pass in this part used `re.split(r"(?<=[.!?])\\s+")`; that
+    treats `et al.`, `e.g.`, `i.e.`, `Fig.` and a personal initial as a sentence
+    end, which hides exactly the long sentences the bar exists to find (the
+    fragments are each short) and truncates the sentence recorded by the number
+    ledger and the outline. The split consumes the same whitespace the naive
+    regex consumed, so `number_ledger()`'s offset reconstruction still works.
+    """
+    text = text or ""
+    spans = sentence_span_bounds(text)
+    if not spans:
+        return [text]
+    pieces = [text[a:b] for a, b in spans]
+    if spans[-1][1] < len(text) and text[spans[-1][1]:].isspace():
+        pieces.append("")
     return pieces
 
 
@@ -1252,8 +1292,7 @@ def number_format_rows(paras: list) -> list:
 # generator overwrites).
 LATEX_MASK_PATTERNS = (
     r"\\(?:SI|SIrange|qty|qtyrange|num|si|SIlist|qtylist)\{[^{}]*\}(?:\{[^{}]*\})?",
-    r"\\code\{[^{}]*\}",
-    r"\\verb\*?([^A-Za-z\s])(?:(?!\1).)*\1",
+    *LATEX_INLINE_CODE_PATTERNS,
     r"\\url\{[^{}]*\}",
     r"\\href\{[^{}]*\}\{[^{}]*\}",
     r"\\cite[a-zA-Z]*\{[^{}]*\}",
@@ -4099,14 +4138,20 @@ def variant_rows(paras: list, is_ref: list, field_spans: list = None) -> list:
         # single cell expressed" are the documented noun uses and must not make
         # the scanner demand a fix the fixer (correctly) refuses to apply.
         split_re = hyphen_attributive_re(split)
-        attr_split = sum(len(split_re.findall(t)) for _i, t in prose)
-        attr_hy = sum(len(hyphen_attributive_re(hy).findall(t)) for _i, t in prose)
+        # The hyphenation rule is about prose: URLs and inline code spans are
+        # masked with the same span-preserving mask as the spelling rule, so a
+        # compound inside \verb/\lstinline/\mintinline is never reported or
+        # rewritten (F34/F48).
+        hy_prose = [spelling_nonprose_mask(t) for _i, t in prose]
+        attr_split = sum(len(split_re.findall(t)) for t in hy_prose)
+        attr_hy = sum(len(hyphen_attributive_re(hy).findall(t)) for t in hy_prose)
         if attr_split and attr_hy:
             # The fixer rewrites the open form; an open-form occurrence it must
             # leave inside a field result keeps this rule alive, so the row is
             # field-held rather than mechanical.
             held = any(field_held(i, m.start(), m.end())
-                       for i, t in prose for m in split_re.finditer(t))
+                       for (i, _t), t in zip(prose, hy_prose)
+                       for m in split_re.finditer(t))
             rows.append({"rule": "FMT-T8e", "severity": "low",
                          "evidence": f"attributive {hy!r} x{attr_hy} vs {split!r} "
                                      f"x{attr_split} before a noun",

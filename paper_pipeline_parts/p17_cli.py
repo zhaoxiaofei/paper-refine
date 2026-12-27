@@ -1369,7 +1369,7 @@ def build_parser() -> argparse.ArgumentParser:
                                   "judge/producer agent backend")
     decide_opts.add_argument("--change-history-timeout", type=int, default=None,
                              metavar="SECONDS",
-                             help="timeout for the change-history agent (default: 6h / 21600 seconds)")
+                             help="timeout for the change-history agent (default: 6h / 21600 seconds; 0 = no timeout)")
     # Shared by run / run-decide / decide: the optional LLM cross-judge conflict
     # audit (the deterministic pass and the manual TODO files always run).  The
     # LLM pass itself is OFF by default -- the LLM defect triage covers the same

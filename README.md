@@ -1306,7 +1306,8 @@ stay. All
 agent-session timeouts default to 6 hours (21600 s): the run/judge timeout, venue
 inference/profile authoring, conform/add-venue, conflict audit, defect triage, scoped repair and
 continuation, and change history. Each command's `--timeout`, `--profile-timeout`,
-`--infer-timeout` or `--change-history-timeout` overrides its own default. Setup-time
+`--infer-timeout` or `--change-history-timeout` overrides its own default; `0` disables
+the timeout and a negative value is a usage error. Setup-time
 policy flags:
 `--review-finding-filtering {off,on}` controls the earlier finding-disposition stage;
 `--champion-audit` and `--revision-audit` both default to `on-with-both-judged`, and
@@ -4398,7 +4399,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 417 suites (a few
+any failure. They are independent, so run them in parallel — 418 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

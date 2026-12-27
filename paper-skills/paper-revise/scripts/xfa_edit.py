@@ -429,20 +429,20 @@ def _apply_predictor(data: bytes, parms) -> bytes:
         if filt == 0:
             pass
         elif filt == 1:
-            for i in range(1, row_len):
-                row[i] = (row[i] + row[i - 1]) & 0xFF
+            for i in range(bpp, row_len):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
         elif filt == 2:
             for i in range(row_len):
                 row[i] = (row[i] + previous[i]) & 0xFF
         elif filt == 3:
             for i in range(row_len):
-                left = row[i - 1] if i else 0
+                left = row[i - bpp] if i >= bpp else 0
                 row[i] = (row[i] + ((left + previous[i]) // 2)) & 0xFF
         elif filt == 4:
             for i in range(row_len):
-                left = row[i - 1] if i else 0
+                left = row[i - bpp] if i >= bpp else 0
                 above = previous[i]
-                upper_left = previous[i - 1] if i else 0
+                upper_left = previous[i - bpp] if i >= bpp else 0
                 p = left + above - upper_left
                 pa, pb, pc = abs(p - left), abs(p - above), abs(p - upper_left)
                 if pa <= pb and pa <= pc:

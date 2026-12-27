@@ -616,6 +616,8 @@ PIPELINE_REQUIRED_PARTS = (
     "paper_docx_format_parts/p01_text_rules.py",
     "paper_docx_format_parts/p02_layout_edit.py",
     "paper_docx_format_parts/p03_report_cli.py",
+    "paper_docx_format_parts/ooxml_prefix.py",
+    "paper_docx_format_parts/pdf_scan_rules.py",
 )
 PIPELINE_REQUIRED_ASSET_FILES = (
     # The adapters import these three unconditionally at module load; omitting

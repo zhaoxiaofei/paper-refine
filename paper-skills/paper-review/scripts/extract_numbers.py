@@ -76,6 +76,46 @@ SUPP_ROLE_RE = re.compile(
     r"|extended_?data|appendix", re.I)
 
 
+MAX_PLAIN_BYTES = 64 * 1024 * 1024
+
+
+def _read_regular_text(path, encoding="utf-8", errors="replace"):
+    """Read one regular file without following links or blocking on FIFOs.
+
+    Open ONCE with O_NOFOLLOW/O_NONBLOCK and prove the descriptor is regular
+    under the shared read budget (F51); lstat-then-open by path was a TOCTOU
+    race that could follow a swapped symlink or hang on a FIFO.
+    """
+    fd = None
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_NONBLOCK", 0))
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("not a regular file: %s" % (path,))
+        if st.st_size > MAX_PLAIN_BYTES:
+            raise OSError("over the %d MiB read budget: %s"
+                          % (MAX_PLAIN_BYTES // (1024 * 1024), path))
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_PLAIN_BYTES:
+                raise OSError("over the %d MiB read budget: %s"
+                              % (MAX_PLAIN_BYTES // (1024 * 1024), path))
+            chunks.append(chunk)
+        return b"".join(chunks).decode(encoding, errors)
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
 def is_non_manuscript(name: str) -> bool:
     return _is_evidence(name, _NON_MANUSCRIPT_RE, _REPLY_RE)
 
@@ -613,12 +653,9 @@ def main():
         if role == "references":
             continue  # a reference list is not the authors' own metric source
         try:
-            # A FIFO/device in the corpus blocked the plain open() forever
-            # (F12); name it as the recorded gap the siblings already use.
-            if not stat.S_ISREG(os.lstat(os.path.join(corpus, fname)).st_mode):
-                raise OSError("not a regular file")
-            _text = open(os.path.join(corpus, fname), encoding="utf-8",
-                         errors="replace").read()
+            # Open once with O_NOFOLLOW/O_NONBLOCK and prove the descriptor
+            # is regular (F51); lstat-then-open left a FIFO/symlink swap race.
+            _text = _read_regular_text(os.path.join(corpus, fname))
             _zb_lines = field_marker_lines(_text)
             _text = mask_field_markers(_text)
             if fname.lower().endswith((".tex.txt", ".ltx.txt")):
