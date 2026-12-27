@@ -509,7 +509,19 @@ def test_publication_identity() -> None:
         "stored": {"winner_dir": "round1_winner", "champion": "a2", "round": 1},
         "pin": {"id": "r1_a2", "digest": pin_digest},
     }
-    result = pp.publish_final_clean(ctx, final, True, "")
+    saved_convert = pp.convert_docx_to_pdf_persistent
+
+    def fake_convert(docx, out_dir, **kwargs):
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / (Path(docx).stem + ".pdf")).write_bytes(b"%PDF-1.5\n%%EOF\n")
+        return {"ok": True, "tool": "fake", "pages": 1, "error": None}
+
+    pp.convert_docx_to_pdf_persistent = fake_convert
+    try:
+        result = pp.publish_final_clean(ctx, final, True, "")
+    finally:
+        pp.convert_docx_to_pdf_persistent = saved_convert
     published = Path(str(result.get("path") or ""))
     # The published directory also carries the pipeline's BOOKKEEPING files
     # (the directory README, the inherited config, the author guideline): they
@@ -522,7 +534,8 @@ def test_publication_identity() -> None:
           result.get("digest") != pin_digest
           and result.get("source_digest") == pin_digest
           and result.get("pin_digest") == pin_digest
-          and names == ["cnb-12-main-b.docx"],
+          and names == ["cnb-12-main-b.docx", "cnb-12-main-b.pdf"]
+          and (published / "cnb-12-main-b.pdf").is_file(),
           f"digest={result.get('digest')} pin={result.get('pin_digest')} "
           f"names={names}")
     refused = pp.publish_final_clean(

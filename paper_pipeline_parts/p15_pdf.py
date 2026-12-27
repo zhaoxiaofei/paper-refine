@@ -759,18 +759,28 @@ def _docx_pdf_target(out_dir: Path, stem: str, latex_targets: set,
 
 
 def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
-                   previous: dict = None) -> list:
-    """Compile/convert every document of ONE (label, sources) set; never raises."""
+                   previous: dict = None, skip_existing_in: Path = None) -> list:
+    """Compile/convert one (label, sources) set; never raises.
+
+    `skip_existing_in` (optional) is a package path; a source whose
+    collision-resolved output PDF already exists beside it is not compiled.
+    This lets final publication fill only missing PDFs, using exactly the same
+    output-name resolution as an ordinary render.
+    """
     docs, previous = [], previous or {}
+    skip_existing = Path(skip_existing_in) if skip_existing_in is not None else None
     latex_gaps = []
     pkg_sources = [s for s in sources if not s[1]]
     latex_targets = set()
     latex_jobs = []
+    skipped_latex = set()
     _used_latex = set()
     for src, _prefix, _excluded in pkg_sources:
         if not src.is_dir():
             continue
         for rel in latex_root_documents(src, gaps=latex_gaps):
+            if rel.split("/", 1)[0] == CODE_DIR:
+                continue
             out_pdf = Path(out_root) / Path(rel).with_suffix(".pdf")
             # `main.tex` and `main.ltx` both want `main.pdf`. Give the later
             # root a path that names its source extension instead of silently
@@ -787,6 +797,10 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
                     _n += 1
             _used_latex.add(out_pdf.resolve())
             latex_targets.add(out_pdf.resolve())
+            if skip_existing is not None:
+                if (skip_existing / out_pdf.relative_to(out_root)).exists():
+                    skipped_latex.add(rel)
+                    continue
             latex_jobs.append((src, rel, out_pdf))
     # Every DOCX's default render path. A moved-aside name must avoid these:
     # `main-docx.docx` legitimately renders to `main-docx.pdf`, which is exactly
@@ -811,6 +825,8 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
         _latex_digest = manifest_digest(hash_manifest(
             src, follow_dir_links=True, on_error="<unreadable>"))
         for rel in latex_root_documents(src):
+            if rel.split("/", 1)[0] == CODE_DIR or rel in skipped_latex:
+                continue
             digest = _latex_digest
             # The two directory scans can disagree if a file appeared or
             # vanished between them; a bare `next()` then raised StopIteration
@@ -860,6 +876,9 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
         out_pdf = _docx_pdf_target(out_dir, docx.stem, latex_targets,
                                    docx_defaults, chosen)
         chosen.add(out_pdf.resolve())
+        if skip_existing is not None:
+            if (skip_existing / out_pdf.relative_to(out_root)).exists():
+                continue
         # The LaTeX branch refuses a symlinked parent (F32); the DOCX branch
         # passed `out_dir` straight to the converter, so `pdfs/<label>` could be
         # a link and the render landed outside --root. Validate the same chain
@@ -932,10 +951,111 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
     # not "a package with no such document": record the failed row so the
     # manifest says what was NOT examined (F159).
     for _line in dict.fromkeys(latex_gaps):
-        docs.append({"rel": _line.split(":", 1)[0], "kind": "latex", "out": "",
+        _rel = _line.split(":", 1)[0]
+        if _rel.split("/", 1)[0] == CODE_DIR:
+            continue
+        docs.append({"rel": _rel, "kind": "latex", "out": "",
                      "sha256": "", "out_sha256": "", "ok": False, "tool": None,
                      "pages": 0, "error": _line})
     return docs
+
+
+PUBLISHED_PDF_LABEL = "final_clean"
+
+
+def _store_published_pdf_set(out_root: Path, stored: dict, root: Path,
+                             docs: list) -> None:
+    """Record the final-package render in the persistent PDF manifest."""
+    sets = [s for s in (stored.get("sets") or [])
+            if isinstance(s, dict)
+            and str(s.get("label")) != PUBLISHED_PDF_LABEL]
+    sets.append({
+        "label": PUBLISHED_PDF_LABEL, "round": None, "version": None,
+        "note": "editable sources in the published final package; missing PDFs are "
+                "compiled into that package",
+        "documents": docs,
+    })
+    notes = stored.get("notes")
+    manifest = {
+        "generated": utcnow(),
+        "pipeline_root": str(stored.get("pipeline_root") or root),
+        "sets": sets,
+        "notes": notes if isinstance(notes, list) else [],
+    }
+    write_json_atomic(out_root / PDF_MANIFEST, manifest)
+    write_text_atomic(out_root / "README.md", pdf_readme(manifest))
+
+
+def ensure_published_pdfs(ctx: Ctx, pkg: Path) -> dict:
+    """Compile missing PDFs into the published package; never raises.
+
+    The champion pin may legitimately omit a compiled PDF whose editable source
+    was revised. Publication has already verified the pin and advanced every
+    generation counter, so rendering now uses the delivered names. The render
+    pass skips every document whose collision-resolved PDF already exists,
+    through the persistent PDF cache at `<root>/pdfs/final_clean`; a repeat
+    `decide` reuses those bytes (source digest + output digest checked), keeping
+    the final directory and ZIP byte-stable. Existing PDFs are never overwritten,
+    and the reviewed source files stay untouched. A render failure is recorded
+    for the caller, never raised.
+    """
+    pkg = Path(pkg)
+    result = {"label": PUBLISHED_PDF_LABEL, "documents": [], "written": [],
+              "skipped_already_present": [], "failed": []}
+    try:
+        root = Path(ctx.root)
+        out_root = ensure_aux_output_root(root, PDF_DIRNAME)
+        stored = read_json(out_root / PDF_MANIFEST)
+        stored = stored if isinstance(stored, dict) else {}
+        previous = _pdf_previous_records(stored)
+        docs = render_pdf_set(ctx, PUBLISHED_PDF_LABEL, [(pkg, "", ())],
+                              out_root / PUBLISHED_PDF_LABEL, previous,
+                              skip_existing_in=pkg)
+        result["documents"] = docs
+        for rec in docs:
+            if not isinstance(rec, dict):
+                continue
+            rel = str(rec.get("rel") or "")
+            if not rec.get("ok"):
+                result["failed"].append({"source": rel, "error": rec.get("error")})
+                continue
+            rendered = Path(str(rec.get("out") or ""))
+            target = pkg / Path(rel).with_suffix(".pdf")
+            if rendered.name and rendered.name != target.name:
+                target = target.with_name(rendered.name)
+            if target.exists():
+                result["skipped_already_present"].append(
+                    {"source": rel, "pdf": target.relative_to(pkg).as_posix()})
+                continue
+            source_pdf = root / rendered
+            if not source_pdf.is_file():
+                result["failed"].append({
+                    "source": rel,
+                    "error": "the render reported success but its output is missing",
+                })
+                continue
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source_pdf, target)
+            except OSError as exc:
+                result["failed"].append({
+                    "source": rel, "error": f"{type(exc).__name__}: {exc}",
+                })
+                continue
+            result["written"].append({
+                "source": rel, "pdf": target.relative_to(pkg).as_posix(),
+                "sha256": _pdf_out_digest(target),
+            })
+        _store_published_pdf_set(out_root, stored, root, docs)
+    except Exception as exc:                                      # noqa: BLE001
+        result["failed"].append({
+            "source": None, "error": f"{type(exc).__name__}: {exc}",
+        })
+    for fail in result.get("failed") or []:
+        print(f"[decide] WARNING: final-package PDF not rendered for "
+              f"{fail.get('source') or 'the package'}: "
+              f"{str(fail.get('error') or '')[:240]}")
+    return result
 
 
 def _pdf_out_digest(path: Path) -> str:

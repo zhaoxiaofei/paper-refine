@@ -224,7 +224,7 @@ Everything lives under the root you passed to `setup`:
 | `reports/round<r>_judge_conflicts.md` (+ `.json`) | the round's cross-judge conflicts (opposite scores, a claim one judge files as `resolved` and another as `introduced`, different numbers for the same fact, clean-vs-findings check dispositions), each a REQUIRED MANUAL CHECK; the cumulative `reports/JUDGE_CONFLICTS_TODO.md` collects every round's open items |
 | `reports/round<r>_review_findings.csv` | the round's review findings (id, check, category, severity, location, evidence, explanation), one row each |
 | `round<r>_winner/` | the champion of each round (content-addressed: identical content is never re-run) |
-| `corpus_<root name>-0x<digest12>/` | the champion corpus prepared as the next run's `--source`: the judged content is verified against the pin, then the generation counter in each file name advances by one (figures, tables, data files, `raw-data/` and date runs excepted, as below) and the references are repointed; built whenever a publishable champion corpus exists (a champion or pin on disk, a non-empty corpus, and — when the pin records a digest — a matching corpus digest), certified or not. Its pre-increment bytes are the judged corpus's bytes (including `code/` and the evidence areas it carries; pipeline bookkeeping and instruction files are outside the identity); `journal_submission/` is a derived, narrower view and is not the pin. When there is no such corpus — no winner/pin, an empty corpus, or a digest that does not match the pin — nothing is published and `corpus.readme.md` records the skip reason |
+| `corpus_<root name>-0x<digest12>/` | the champion corpus prepared as the next run's `--source`: the judged content is verified against the pin, then the generation counter in each file name advances by one (figures, tables, data files, `raw-data/` and date runs excepted, as below) and the references are repointed, and a PDF missing from the pin for an editable source is compiled into the package; built whenever a publishable champion corpus exists (a champion or pin on disk, a non-empty corpus, and — when the pin records a digest — a matching corpus digest), certified or not. Its pre-increment bytes are the judged corpus's bytes (including `code/` and the evidence areas it carries; pipeline bookkeeping and instruction files are outside the identity); `journal_submission/` is a derived, narrower view and is not the pin. When there is no such corpus — no winner/pin, an empty corpus, or a digest that does not match the pin — nothing is published and `corpus.readme.md` records the skip reason |
 | `corpus.readme.md` | the package's status document (sibling of the directory): certification verdict, blockers/notes, champion + digests, the M19 LENGTH status against the relaxed caps (with the numbers), and the reuse hint |
 | `redlines/` | the pipeline's tracked-changes `.docx` per candidate and source pair (`from-base/`, `from-original/`, `from-setup-source/`) |
 | `tracking/` | one difference-tracking copy per baseline (`*.tracking-original.*`, `*.tracking-a1.*`, `*.tracking-wstruct<k>.* / *.tracking-wsent<k>.*`, `*.tracking-winner<r>.*`, or the matching `*.logging-*` fallback when a tool failed), mirrored from the version packages and published winners |
@@ -2389,9 +2389,10 @@ formatting used to be invisible to every stage. The pipeline now handles it:
 * `decide` re-scans the winner, reports it in `decision.json` /
   `DECISION_REPORT.md`, and `publish_final_clean` publishes the
   `corpus_<root name>-0x<digest12>/` copy after verifying its pre-increment digest
-  against the pin; publication then advances the generation counters and repoints
-  the references. Formatting and reference repairs run
-  in the producing stages, before the candidate is scored.
+  against the pin; publication then advances the generation counters, repoints the
+  references, and compiles any missing PDF for an editable source it carries.
+  Formatting and reference repairs run in the producing stages, before the candidate
+  is scored.
 * `decide --format-gate` promotes HIGH-severity findings (break-only
   paragraph/blank page, tracked changes, unreadable package) to decision
   problems (exit 5). The scan stays advisory without the flag.
@@ -4391,7 +4392,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 416 suites (a few
+any failure. They are independent, so run them in parallel — 417 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

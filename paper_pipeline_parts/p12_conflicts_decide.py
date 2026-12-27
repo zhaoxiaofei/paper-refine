@@ -5859,9 +5859,9 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     DIFF_LEDGER.md, REWRITE_REPORT.md, VISUAL_CHECK.md). Copying it therefore
     gives the champion corpus exactly what `setup --source <dir>` needs. The
     judged bytes are checked against the pin; publication then advances every
-    positive generation counter by one and repoints the references to the
-    renamed files, so the next run reads the next generation. The author
-    checklist and every other status document remain siblings of the directory.
+    generation counter, repoints references, and compiles any missing PDF for
+    an editable source, so the next run reads the next generation. The author
+    checklist and other status documents remain siblings of the directory.
 
     The copy is ALWAYS attempted (2026-10-01): an uncertified champion's corpus
     is still materialized, and its certification verdict travels in the SIBLING
@@ -5990,9 +5990,11 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
                               "publication counter")
     else:
         hygiene_roles_note = ""
+    _published_pdfs = ensure_published_pdfs(ctx, tmp)
     manifest = corpus_dir_manifest(tmp)
     digest = manifest_digest(manifest)
     hygiene = {"removed": [], "kept_bbl": [], "raw_data_untouched": 0,
+               "compiled_pdfs": _published_pdfs,
                "removed_word_owner_files": [], "removed_platform_junk": [],
                "removed_bytecode_cache": [],
                "publication_bytes": (
@@ -6005,10 +6007,8 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
     # Build by-products are REPORTED below, never removed here. If they should
     # not ship, the stage that produced the version must remove them before the
     # pin is taken; publication cannot clean a judged corpus.
-    # A non-empty .bbl and the compiled PDFs stay: the .bbl is the reference list
-    # when no editable bibliography can regenerate it, and a PDF is a submission
-    # deliverable when the configured venue accepts one (see the venue profile's
-    # `submission` block and derived_outputs_rule()).
+    # A non-empty .bbl and compiled PDFs stay: the .bbl can be the reference list,
+    # and a PDF is a deliverable when the venue accepts one (derived_outputs_rule()).
     # The pipeline's own by-products never reach the published package (the copy
     # strips them by name, version token included): report which ones the
     # champion carried, so the operator sees the strip instead of guessing.

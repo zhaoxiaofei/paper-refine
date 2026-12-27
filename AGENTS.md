@@ -68,7 +68,8 @@ changes, follow this order, which is also the rule precedence.
   generated read-only manifest, carried into every run and published submission folder.
 - Keep judges blind to provenance and other sessions' findings. Derive the champion from recorded
   inputs and pin the exact eligible bytes; publication verifies pre-increment bytes against the pin,
-  with only the documented generation-counter rename and reference repointing after it. The
+  with only the documented generation-counter rename and reference repointing after it, plus
+  compiling a PDF missing from the pin for an editable source the final package carries. The
   pre-increment digest remains judged identity. Auto-promotion is provisional, never a judged
   result.
 - Keep reviews within their objects, record coverage gaps with prerequisites, and reconcile X-* by

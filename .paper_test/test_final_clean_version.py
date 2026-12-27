@@ -108,6 +108,7 @@ def main() -> int:
           + "\n\nIntroduction\n\n" + ("text " * 200).strip() + "\n\nMethods\n\nx\n")
     write(source / "cnb-11-3-supp-b.tex",
           "\\documentclass{article}\n"
+          "\\usepackage{biblatex}\n"
           "\\addbibresource{cnb-11-3-supp-b.bib}\n"
           "\\begin{document}\nsupplementary\n\\end{document}\n")
     write(source / "cnb-11-3-supp-b.bib", "@article{x}\n")
@@ -180,6 +181,10 @@ def main() -> int:
     tex_text = tex.read_text(encoding="utf-8") if tex else ""
     check("FCV the LaTeX references are repointed to the incremented bib",
           "cnb-12-3-supp" in tex_text and "cnb-11-" not in tex_text, tex_text[:120])
+    _supp_pdf = final / "cnb-12-3-supp-b.pdf"
+    check("FCV a missing supplement PDF is compiled into the final package",
+          _supp_pdf.is_file() and _supp_pdf.read_bytes().startswith(b"%PDF"),
+          str(names))
     decision = json.loads((root / "reports" / "decision.json").read_text(encoding="utf-8"))
     info = decision["final"]["final_clean_version"]
     check("FCV decision.json records the next-generation publication",

@@ -89,8 +89,10 @@ the pin, and a post-pin flatten would publish different content (the refusal nam
 pre-run route). The only permitted post-pin step for judged payload is the generation-counter
 rename (first positive integer among the second and third dash-separated words advances by one,
 leading-zero width preserved, unless it is a date run `YYYY-MM-DD`/`YY-MM-DD`) and reference
-repointing; the pre-increment digest remains the judged identity. Figures, tables, data files and
-`raw-data/` keep their numbers. Request flattening before `run` with
+repointing; publication also compiles a PDF that is absent from the pin for an editable source it
+carries. That render is a new derived deliverable, not judged content: the source and every judged
+byte stay unchanged, and the pre-increment digest remains the judged identity. Figures, tables, data
+files and `raw-data/` keep their numbers. Request flattening before `run` with
 `format_policy.unlink_zotero_fields` (or compatibility key
 `format_policy.unlink_zotero_fields_at_publish`) so every candidate is flattened before scoring.
 
