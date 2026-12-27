@@ -81,7 +81,9 @@ area to resolve a reference.
 **Output is not certification.** `corpus_<root name>-0x<digest12>/` is written whenever a
 publishable champion corpus exists (champion or pin on disk, non-empty corpus, and a matching
 digest when the pin records one); its sibling `corpus.readme.md` records the certification verdict
-or why no package was published when reporting completes. Neither means the decision passed.
+or why no package was published when reporting completes. Neither means the decision passed. The
+published directory also carries pipeline bookkeeping such as `change-history.md`; bookkeeping is
+excluded from the judged corpus identity and from the submitted set.
 `decide` refuses `--unlink-zotero-fields`: the corpus copy's pre-increment judged content must match
 the pin, and a post-pin flatten would publish different content (the refusal names the reason and
 pre-run route). The only permitted post-pin step for judged payload is the generation-counter

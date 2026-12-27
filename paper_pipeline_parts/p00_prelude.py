@@ -769,7 +769,7 @@ DEFAULTS = {
     # Bitmask per round: which pool members integrate. Rounds 1-2 integrate the
     # whole pool; round 3 stages no integration run at all.
     "integrators": [INTEGRATOR_ALL, INTEGRATOR_ALL, 0],
-    "timeout": 4 * 3600,    # per-run timeout (manual mode: none)
+    "timeout": 6 * 3600,    # per-run timeout (manual mode: none)
     "retries": 2,           # automatic retries per CONTENT-failed run (2 = three attempts)
     # Harness/LLM-endpoint failures never reached a model turn, so they get a
     # larger default budget; an explicit non-default --retries overrides both.

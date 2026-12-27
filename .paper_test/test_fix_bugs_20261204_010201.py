@@ -456,7 +456,7 @@ def test_f19() -> None:
     names = ["code_scans.md", "format_scan.json", "format_fix.md", "pkg2.json",
              "diff_ledger_v2.md", "revision_report_draft.json", "manual_todo.csv",
              "author_to_complete.md", "paper-refine-guideline.md", "scores.json",
-             "_pipeline_done.json", "main.md",
+             "_pipeline_done.json", "main.md", "change-history.md",
              "figure.png", "changelog.txt"]
     mismatches = [n for n in names
                   if bool(pp.BOOKKEEPING_NAME_RE.match(n))

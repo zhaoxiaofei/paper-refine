@@ -116,7 +116,8 @@ def _bookkeeping_name_re():
         pass
     return re.compile(
         r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
-        r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
+        r"repair_ledger|visual_check|changelog|change-history|change_history|"
+        r"agent_log|worklog|manual_todo|"
         r"paper-refine-guideline|readme-revision-guideline|"
         r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
         r"readme-directory-structure|readme-directory-strucure|"

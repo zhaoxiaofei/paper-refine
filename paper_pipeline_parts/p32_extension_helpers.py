@@ -1516,3 +1516,815 @@ def evidence_area_of(rel: str) -> str:
     return top if top in EVIDENCE_DIRNAMES else ""
 
 
+# =====================================================================
+# CHANGE-HISTORY SUMMARY (post-publication, report-only)
+# =====================================================================
+# The final corpus carries a bookkeeping `change-history.md`. A lightweight LLM
+# session receives a DETERMINISTIC manifest of the submission-file changes and
+# appends one git-commit-style summary to the staged history file. The
+# orchestrator seeds that file from the previous publication, enforces the
+# append-only prefix, and applies only the appended delta to the final corpus.
+# All facts, the fallback summary, the idempotency marker and the write scope
+# are deterministic code; the LLM writes prose only. This stage is not in the
+# round DAG and never feeds selection, ranking, certification or readiness.
+CHANGE_HISTORY_FILENAME = "change-history.md"
+CHANGE_HISTORY_TITLE = "# Change history\n\n"
+CHANGE_HISTORY_TIMEOUT = 6 * 3600
+CHANGE_HISTORY_AGENT_ENV = "PAPER_CHANGE_HISTORY_CMD"
+CHANGE_HISTORY_MARKER_FMT = "<!-- paper-refine change-history: corpus={digest} -->"
+_CHANGE_HISTORY_TEXT_LIMIT = 2_000_000
+_CHANGE_HISTORY_DIFF_FILES = 40
+_CHANGE_HISTORY_SUMMARY_MAX = 16_000
+_CHANGE_HISTORY_HISTORY_MAX = 16 * 1024 * 1024
+
+
+def change_history_config_from_args(args, ctx) -> dict:
+    """Resolve the post-publication change-history agent configuration.
+
+    Default ON. The backend is the explicit command, an environment command, or
+    the recorded judge/producer agent command; no agent session is launched
+    here (resolving a preset can run the same harness-availability probe the
+    run path uses). An unavailable backend is reported to the caller and the
+    stage is skipped, never silently replaced with an invented summary.
+    """
+    cfg = {"enabled": True, "cmd": None, "source": None,
+           "timeout": CHANGE_HISTORY_TIMEOUT, "error": None}
+    raw = getattr(args, "change_history", None) if args is not None else None
+    if raw is not None:
+        cfg["enabled"] = bool(raw)
+    timeout = getattr(args, "change_history_timeout", None) if args is not None else None
+    if isinstance(timeout, int) and not isinstance(timeout, bool) and timeout > 0:
+        cfg["timeout"] = timeout
+    if not cfg["enabled"]:
+        cfg["source"] = "disabled"
+        return cfg
+
+    def _parse(text, source):
+        try:
+            argv = json.loads(text)
+        except (TypeError, ValueError):
+            cfg["error"] = f"{source} is not a JSON argv list"
+            return None
+        if not isinstance(argv, list) or not argv:
+            cfg["error"] = f"{source} must be a non-empty JSON argv list"
+            return None
+        return [str(x) for x in argv]
+
+    explicit = (getattr(args, "change_history_agent_cmd", None)
+                if args is not None else None)
+    if explicit:
+        cmd = _parse(explicit, "--change-history-agent-cmd")
+        cfg["source"] = "change-history-agent-cmd"
+        if cmd:
+            cfg["cmd"] = cmd
+        return cfg
+    env_cmd = os.environ.get(CHANGE_HISTORY_AGENT_ENV)
+    if env_cmd:
+        cmd = _parse(env_cmd, CHANGE_HISTORY_AGENT_ENV)
+        cfg["source"] = "change-history-cmd-env"
+        if cmd:
+            cfg["cmd"] = cmd
+        return cfg
+    state = getattr(ctx, "state", {}) if isinstance(getattr(ctx, "state", {}), dict) else {}
+    prov = state.get("judge_provider")
+    prov = prov if isinstance(prov, dict) else {}
+    judge_argv = prov.get("judge_argv")
+    if isinstance(judge_argv, list) and judge_argv:
+        cfg.update(cmd=[str(x) for x in judge_argv],
+                   source="judge_provider.judge_argv")
+        return cfg
+    # A legacy/custom root may have no replayable argv. Reconstruct the
+    # producer's preset only when it is an automated, non-ignored backend.
+    run_policy = state.get("run_policy")
+    run_policy = run_policy if isinstance(run_policy, dict) else {}
+    harness = prov.get("producer_harness") or run_policy.get("agent_harness")
+    model = prov.get("producer_model") or run_policy.get("agent_model")
+    # The current schema records a custom --agent-cmd (and the preset values it
+    # bypassed) in run_policy.agent_model_ignored; keep the legacy key as well.
+    ignored = (prov.get("producer_model_ignored")
+               or run_policy.get("agent_model_ignored"))
+    if (harness and model and prov.get("producer") and not ignored):
+        try:
+            cmd = resolve_agent_model_cmd(str(harness), str(model), None,
+                                          use_env=False)
+        except (SystemExit, Exception):                            # noqa: BLE001
+            cmd = None
+        if cmd:
+            cfg.update(cmd=[str(x) for x in cmd], source="run_policy")
+            return cfg
+    cfg["source"] = "unavailable"
+    if not cfg["error"]:
+        cfg["error"] = ("no recorded agent backend is replayable; pass "
+                        "--change-history-agent-cmd or set "
+                        f"{CHANGE_HISTORY_AGENT_ENV}")
+    return cfg
+
+
+def _change_history_counter_index(parts: list):
+    """The generation-counter dash field, or None (mirror _increment_counter_name)."""
+    def is_date_run(start):
+        if start < 0 or start + 2 >= len(parts):
+            return False
+        year, month, day = parts[start], parts[start + 1], parts[start + 2]
+        if not all(re.fullmatch(r"\d+", x or "") for x in (year, month, day)):
+            return False
+        if len(year) not in (2, 4):
+            return False
+        try:
+            month_i, day_i = int(month), int(day)
+        except ValueError:
+            return False
+        return 1 <= month_i <= 12 and 1 <= day_i <= 31
+
+    for candidate in (1, 2):
+        if candidate == 2 and not re.fullmatch(
+                r"(?i)(?:submit|submission|submitted)[A-Za-z0-9_]*",
+                parts[0] or ""):
+            continue
+        if candidate < len(parts) and re.fullmatch(
+                r"0*[1-9]\d*", parts[candidate] or ""):
+            if any(is_date_run(st) for st in (candidate - 2, candidate - 1,
+                                              candidate)):
+                continue
+            # Match _increment_counter_name: a figure, table or data name
+            # carries an identity number, not a publication counter. Stripping
+            # it would pair Table-1 with Table-2 as one modified file.
+            label_token = re.compile(
+                r"(?:fig|figure|table|tab|data|dataset|plot|chart|graph|image|img)"
+                r"(?:s?\d+)?", re.IGNORECASE)
+            if any(label_token.fullmatch(part or "")
+                   for part in parts[:candidate]):
+                continue
+            return candidate
+    return None
+
+
+def _change_history_doc_key(rel: str) -> str:
+    """A comparison key ignoring version tokens, provenance and the counter."""
+    p = Path(str(rel))
+    parts = p.stem.split("-")
+    idx = _change_history_counter_index(parts)
+    if idx is not None:
+        parts = parts[:idx] + parts[idx + 1:]
+    stem = "-".join(parts)
+    prev = None
+    while prev != stem:
+        prev = stem
+        stem = DOC_TOKEN_RE.sub("", stem)
+        stem = DOC_PROVENANCE_SUFFIX_RE.sub("", stem)
+    parent = p.parent.as_posix()
+    prefix = "" if parent in (".", "") else parent + "/"
+    return prefix + stem.lower() + p.suffix.lower()
+
+
+def _change_history_submission_files(dirp) -> list:
+    """Submission files of one package, with a legacy fallback when no prefix."""
+    root = Path(dirp)
+    if not root.is_dir():
+        return []
+    try:
+        found = prefix_submission_set(root)
+        files = [str(x) for x in (found.get("files") or [])]
+    except Exception:                                             # noqa: BLE001
+        files = []
+    if files:
+        return sorted(files)
+    out = []
+    try:
+        for p in _iter_tree_files(root):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(root).as_posix()
+            if is_evidence_rel(rel) or is_bookkeeping_name(p.name):
+                continue
+            out.append(rel)
+    except Exception:                                             # noqa: BLE001
+        return []
+    return sorted(out)
+
+
+def _change_history_text(path: Path):
+    """Extracted text for a changed submission file, or None (binary/unsupported)."""
+    if path is None:
+        return ""
+    suffix = path.suffix.lower()
+    if suffix not in (".docx", ".tex", ".ltx", ".md", ".markdown", ".txt",
+                      ".rst", ".bib", ".bbl"):
+        return None
+    try:
+        if suffix == ".bbl":
+            text = read_text_bounded(path, limit=_CHANGE_HISTORY_TEXT_LIMIT) or ""
+        else:
+            text = _pkg_text_of_doc(path)
+    except Exception:                                             # noqa: BLE001
+        return None
+    if suffix == ".docx" and not text:
+        return None
+    return str(text or "")[:_CHANGE_HISTORY_TEXT_LIMIT]
+
+
+def _change_history_diff_stats(old_text: str, new_text: str) -> dict:
+    """Line/paragraph diff counts and a bounded excerpt list."""
+    old_all = old_text.splitlines()
+    new_all = new_text.splitlines()
+    old_lines = old_all[:4000]
+    new_lines = new_all[:4000]
+    matcher = difflib.SequenceMatcher(None, old_lines, new_lines)
+    added = removed = replaced = 0
+    samples = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag == "insert":
+            added += j2 - j1
+        elif tag == "delete":
+            removed += i2 - i1
+        else:
+            replaced += 1
+            added += j2 - j1
+            removed += i2 - i1
+        if len(samples) < 6:
+            for line in old_lines[i1:i2]:
+                if len(samples) >= 6:
+                    break
+                samples.append("- " + " ".join(line.split())[:160])
+            for line in new_lines[j1:j2]:
+                if len(samples) >= 6:
+                    break
+                samples.append("+ " + " ".join(line.split())[:160])
+    return {"added": added, "removed": removed, "replaced_blocks": replaced,
+            "samples": samples,
+            "truncated": len(old_all) > 4000 or len(new_all) > 4000}
+
+
+def _change_history_changes(orig_dir, final_dir) -> tuple:
+    """[(change rows)], original list, final list, errors -- deterministic."""
+    orig_dir = Path(orig_dir) if orig_dir else None
+    final_dir = Path(final_dir)
+    final_files = _change_history_submission_files(final_dir)
+    if orig_dir is None or not orig_dir.is_dir():
+        return ([], [], final_files,
+                ["the pristine original corpus is not available; changes could "
+                 "not be compared"])
+    errors = []
+    orig_files = _change_history_submission_files(orig_dir)
+    om, fm = {}, {}
+    for rel in orig_files:
+        om.setdefault(_change_history_doc_key(rel), []).append(rel)
+    for rel in final_files:
+        fm.setdefault(_change_history_doc_key(rel), []).append(rel)
+    changes = []
+    diffs_done = 0
+    for key in sorted(set(om) | set(fm)):
+        olds = sorted(om.get(key, []))
+        news = sorted(fm.get(key, []))
+        for i in range(max(len(olds), len(news))):
+            old_rel = olds[i] if i < len(olds) else None
+            new_rel = news[i] if i < len(news) else None
+            if old_rel and new_rel:
+                try:
+                    same = (sha256_file(orig_dir / old_rel)
+                            == sha256_file(final_dir / new_rel))
+                except OSError as exc:
+                    errors.append(f"{old_rel} -> {new_rel}: {exc}")
+                    continue
+                if same:
+                    continue
+                kind = "modified"
+            elif new_rel:
+                kind = "added"
+            else:
+                kind = "removed"
+            old_text = (_change_history_text(orig_dir / old_rel)
+                        if old_rel and orig_dir else "")
+            new_text = _change_history_text(final_dir / new_rel) if new_rel else ""
+            if old_text is None or new_text is None:
+                text_state = "unavailable"
+                diff = None
+            elif old_text == new_text:
+                text_state = "unchanged"
+                diff = None
+            elif diffs_done >= _CHANGE_HISTORY_DIFF_FILES:
+                text_state = "skipped"
+                diff = None
+            else:
+                text_state = "changed"
+                diff = _change_history_diff_stats(old_text, new_text)
+                diffs_done += 1
+            changes.append({"kind": kind, "base_rel": old_rel,
+                            "final_rel": new_rel, "text_state": text_state,
+                            "diff": diff})
+    return changes, orig_files, final_files, errors
+
+
+def _change_history_check_lines(ctx, r: int) -> tuple:
+    """Recorded final-round stage counts, plus the champion withheld note."""
+    lines = []
+    runs = getattr(ctx, "state", {}).get("runs") if isinstance(
+        getattr(ctx, "state", {}), dict) else {}
+    runs = runs if isinstance(runs, dict) else {}
+    interesting = {"guided_review", "cold_start_review",
+                   "review_finding_filtering", "revision_audit",
+                   "revision_repair", "revise", "integrate", "champion_audit"}
+    for rid in sorted(runs):
+        rec = runs.get(rid)
+        if not isinstance(rec, dict):
+            continue
+        try:
+            if int(rec.get("round") or 0) != int(r):
+                continue
+        except (TypeError, ValueError):
+            continue
+        kind = str(rec.get("kind") or "")
+        if kind not in interesting:
+            continue
+        try:
+            note = str(_stage_finding_counts(ctx, rec) or "").strip()
+        except Exception:                                         # noqa: BLE001
+            note = ""
+        if note.startswith("findings:"):
+            note = note[len("findings:"):].strip()
+        if note:
+            lines.append(f"- `{rid}` ({kind}): {note}")
+    withheld = None
+    withheld_line = None
+    try:
+        audit = ctx.run(rid_champion_audit(int(r))) or {}
+        _wh = audit.get("champion_withheld")
+        if isinstance(_wh, dict) and _wh:
+            withheld = _wh
+            withheld_line = (
+                f"- `{rid_champion_audit(int(r))}`: candidate withheld — "
+                + str(_wh.get("reason") or "")[:300])
+    except Exception:                                             # noqa: BLE001
+        pass
+    # Keep the withheld note even when the stage lines hit the cap: dropping it
+    # would hide the one fact that explains a pre-repair champion in the final
+    # corpus. The data record carries it too, but the agent reads the Markdown.
+    if withheld_line:
+        lines = lines[:19] + [withheld_line]
+    return lines[:20], withheld
+
+
+def _change_history_manifest(ctx, tmp: Path, dst: Path, digest: str,
+                             renamed: int) -> tuple:
+    """Deterministic facts for the agent, plus the fallback-summary inputs."""
+    r = int(ctx.rounds_count() or 0)
+    rr = ctx.round_get(r) if r else {}
+    rr = rr if isinstance(rr, dict) else {}
+    champion = str(rr.get("champion") or rr.get("champion_rep") or "unknown")
+    champion_rep = str(rr.get("champion_rep") or "")
+    orig_dir = getattr(ctx, "pristine", None)
+    changes, orig_files, final_files, errors = _change_history_changes(orig_dir, tmp)
+    checks, withheld = _change_history_check_lines(ctx, r)
+    data = {
+        "root": Path(getattr(ctx, "root", "")).name, "round": r,
+        "champion": champion, "champion_rep": champion_rep,
+        "final_corpus": dst.name, "final_corpus_name": dst.name,
+        "digest": digest, "renamed": int(renamed or 0),
+        "changes": changes, "orig_files": orig_files,
+        "final_files": final_files, "errors": errors,
+        "checks": checks, "withheld": withheld if isinstance(withheld, dict) else None,
+    }
+    lines = [
+        "# Deterministic change manifest",
+        "",
+        "Use only these facts. The published corpus file is `change-history.md`.",
+        "",
+        f"- Root: `{Path(getattr(ctx, 'root', '')).name}`",
+        f"- Final corpus: `{dst.name}`",
+        f"- Round: {r}",
+        f"- Final champion: `{champion}`"
+        + (f" (base `{champion_rep}`)" if champion_rep and champion_rep != champion else ""),
+        f"- Final corpus digest: `{digest}`",
+        f"- Generation counters advanced: {int(renamed or 0)}",
+        f"- Submission files: {len(orig_files)} original, {len(final_files)} final, "
+        f"{len(changes)} changed",
+    ]
+    if champion == A1_ID and champion_rep and champion_rep != champion:
+        lines.append("- Champion note: no fresh arm outranked the base; "
+                     "the incumbent base was retained.")
+    if errors:
+        lines.append("- Manifest comparison gap(s):")
+        lines.extend(f"  - {e}" for e in errors[:8])
+    lines.append("")
+    if not changes:
+        if errors:
+            lines.append("Submission-file comparison unavailable; see the gap(s) "
+                         "above.")
+        else:
+            lines.append("No submission-file content differs from the pristine "
+                         "source (name/token changes only).")
+    else:
+        lines.append("## Changed submission files")
+        lines.append("")
+        for change in changes:
+            if change["kind"] == "modified":
+                label = (f"- `{change['final_rel']}` (modified from "
+                         f"`{change['base_rel']}`)")
+            elif change["kind"] == "added":
+                label = f"- `{change['final_rel']}` (added)"
+            else:
+                label = f"- `{change['base_rel']}` (removed)"
+            state = change["text_state"]
+            if state == "changed":
+                d = change.get("diff") or {}
+                phrase = (f"text changed (+{d.get('added', 0)}/"
+                          f"-{d.get('removed', 0)} lines, "
+                          f"{d.get('replaced_blocks', 0)} replaced block(s)"
+                          + (", diff capped" if d.get("truncated") else "") + ")")
+            elif state == "unchanged":
+                phrase = "visible text unchanged; formatting/byte-only change"
+            elif state == "skipped":
+                phrase = "text diff skipped (changed-file diff limit reached)"
+            else:
+                phrase = "binary/unsupported text comparison; bytes changed"
+            lines.append(f"{label}: {phrase}")
+            samples = (change.get("diff") or {}).get("samples") or []
+            if samples:
+                lines.append("  ```diff")
+                for sample in samples:
+                    lines.append("  " + str(sample).replace("```", "'''"))
+                lines.append("  ```")
+    if checks:
+        lines.append("")
+        lines.append("## Recorded pipeline checks (final round)")
+        lines.extend(checks)
+    lines.append("")
+    lines.append("Notes: comparison ignores version tokens and the publication "
+                 "generation counter; identical-content files are not listed as changed. "
+                 "Text comparisons use extracted visible paragraph/line text; PDFs and "
+                 "binary files are flagged when bytes differ.")
+    return "\n".join(lines) + "\n", data
+
+
+def _change_history_fallback_summary(data: dict) -> str:
+    """A deterministic git-commit-style summary when the LLM is unavailable."""
+    changes = data.get("changes") or []
+    n = len(changes)
+    r = data.get("round") or 0
+    champion = data.get("champion") or "unknown"
+    if n == 0:
+        if data.get("errors"):
+            subject = (f"chore: record round {r} champion {champion} "
+                       f"(comparison unavailable)")
+        else:
+            subject = (f"chore: record round {r} champion {champion} with no "
+                       f"submission-file changes")
+    else:
+        text_changed = any(c.get("text_state") == "changed" for c in changes)
+        kind = "docs" if text_changed else "style"
+        subject = (f"{kind}: update {n} submission file(s) for round {r} "
+                   f"(champion {champion})")
+    if len(subject) > 72:
+        subject = subject[:69].rstrip() + "..."
+    body = []
+    rep = data.get("champion_rep") or ""
+    body.append(f"- Champion: {champion}"
+                + (f" (base {rep})" if rep and rep != champion else "")
+                + f"; round {r}.")
+    if data.get("renamed"):
+        body.append(f"- Publication advanced {data['renamed']} generation counter(s).")
+    if not changes:
+        if data.get("errors"):
+            body.append("- Submission-file comparison gap: "
+                        + str((data.get("errors") or [""])[0])[:240] + ".")
+        else:
+            body.append("- No submission-file content changes.")
+    else:
+        for ch in changes[:10]:
+            target = ch.get("final_rel") or ch.get("base_rel") or "?"
+            if ch.get("kind") == "modified":
+                desc = f"modified from {ch.get('base_rel')}"
+            elif ch.get("kind") == "added":
+                desc = "added"
+            else:
+                desc = "removed"
+            state = ch.get("text_state")
+            if state == "changed":
+                d = ch.get("diff") or {}
+                desc += (f"; text changed (+{d.get('added', 0)}/"
+                         f"-{d.get('removed', 0)} lines)")
+            elif state == "unchanged":
+                desc += "; visible text unchanged (formatting/byte-only)"
+            elif state == "skipped":
+                desc += "; text diff skipped"
+            else:
+                desc += "; binary change"
+            body.append(f"- {target}: {desc}")
+        if len(changes) > 10:
+            body.append(f"- ... and {len(changes) - 10} more changed submission "
+                        "file(s).")
+    return subject + "\n\n" + "\n".join(body) + "\n"
+
+
+def _change_history_prompt() -> str:
+    return (
+        "You are the CHANGE-HISTORY reporter. Read CHANGE_MANIFEST.md in this sandbox.\n\n"
+        "Append ONE concise git-commit-style summary of the submission-file changes to "
+        "change-history.md.\n"
+        "- Use append mode: preserve every existing byte of change-history.md exactly.\n"
+        "- Do not edit any other file.\n"
+        "- Use only facts in CHANGE_MANIFEST.md; do not invent file names, numbers, "
+        "findings, or claims.\n"
+        "- Write a concise subject line, a blank line, then short bullet points.\n\n"
+        "The file change-history.md is the deliverable; finish when your summary is "
+        "appended.\n"
+    )
+
+
+def _change_history_marker(digest: str) -> str:
+    return CHANGE_HISTORY_MARKER_FMT.format(digest=str(digest or ""))
+
+
+def _change_history_read(path: Path):
+    try:
+        p = Path(path)
+        if not p.is_file() or p.is_symlink():
+            return None
+        return read_regular_file(p, max_bytes=_CHANGE_HISTORY_HISTORY_MAX)
+    except OSError:
+        return None
+
+
+def _change_history_known_names(data: dict) -> set:
+    names = set()
+    for rel in list(data.get("orig_files") or []) + list(data.get("final_files") or []):
+        rel = str(rel)
+        names.add(rel.lower())
+        names.add(Path(rel).name.lower())
+        try:
+            names.add(_change_history_doc_key(rel))
+            names.add(_change_history_doc_key(Path(rel).name))
+        except Exception:                                         # noqa: BLE001
+            pass
+    for ch in data.get("changes") or []:
+        for key in ("base_rel", "final_rel"):
+            rel = ch.get(key)
+            if rel:
+                names.add(str(rel).lower())
+                names.add(Path(str(rel)).name.lower())
+                try:
+                    names.add(_change_history_doc_key(str(rel)))
+                    names.add(_change_history_doc_key(Path(str(rel)).name))
+                except Exception:                                 # noqa: BLE001
+                    pass
+    return names
+
+
+def _change_history_unknown_paths(summary: str, data: dict) -> list:
+    """File-like names in the LLM summary that are not in the manifest facts."""
+    known = _change_history_known_names(data)
+    found = set(re.findall(
+        r"\b(?:submi|submit)[A-Za-z0-9._/-]*\.[A-Za-z0-9]{2,5}\b",
+        summary or "", flags=re.I))
+    unknown = []
+    for token in sorted(found):
+        low = token.lower()
+        if low in known:
+            continue
+        try:
+            if (_change_history_doc_key(token) in known
+                    or _change_history_doc_key(Path(token).name) in known):
+                continue
+        except Exception:                                         # noqa: BLE001
+            pass
+        unknown.append(token)
+    return unknown
+
+
+def _change_history_normalize_tail(text: str) -> str:
+    tail = str(text or "").strip()
+    if tail.startswith("```") and tail.rstrip().endswith("```"):
+        lines = tail.splitlines()
+        if len(lines) >= 2:
+            tail = "\n".join(lines[1:-1]).strip()
+    return tail
+
+
+def _change_history_agent(ctx, old_text: str, manifest_text: str,
+                          data: dict, cfg: dict, dst: Path) -> tuple:
+    """Run the lightweight agent in a fresh sandbox; return (tail, info)."""
+    sandbox = ctx.reports_dir / "change_history"
+    info = {"used": False, "command": None, "source": cfg.get("source"),
+            "rc": None, "duration": 0.0, "error": None, "ok": False,
+            "sandbox": str(sandbox)}
+    try:
+        if sandbox.is_symlink() or sandbox.is_file():
+            sandbox.unlink()
+        elif sandbox.is_dir():
+            rmtree_force(sandbox)
+        sandbox.mkdir(parents=True, exist_ok=True)
+        manifest_path = sandbox / "CHANGE_MANIFEST.md"
+        manifest_json = sandbox / "CHANGE_MANIFEST.json"
+        history_path = sandbox / CHANGE_HISTORY_FILENAME
+        prompt_path = sandbox / "PROMPT.md"
+        write_text_atomic(manifest_path, manifest_text)
+        write_json_atomic(manifest_json, data)
+        write_text_atomic(history_path, old_text)
+        write_text_atomic(prompt_path, _change_history_prompt())
+        before = {p.name: sha256_file(p)
+                  for p in (manifest_path, manifest_json, prompt_path)}
+    except Exception as exc:                                      # noqa: BLE001
+        info["error"] = f"could not stage the change-history sandbox: {exc}"
+        return None, info
+    cmd = [str(x) for x in (cfg.get("cmd") or [])]
+    if not cmd:
+        info["error"] = cfg.get("error") or "no change-history agent backend"
+        return None, info
+    info["used"] = True
+    info["command"] = [str(x) for x in redact_argv(cmd)]
+    rec = {"id": "change_history", "kind": "change-history", "round": 0,
+           "attempts_done": 0}
+    try:
+        res = _execute_attempt_in(
+            sandbox, rec, cmd, int(cfg.get("timeout") or CHANGE_HISTORY_TIMEOUT),
+            prompt_name="PROMPT.md", log_name="_agent.log",
+            archive_marker=False, ctx=ctx)
+    except Exception as exc:                                      # noqa: BLE001
+        info["error"] = f"{type(exc).__name__}: {exc}"
+        return None, info
+    info["rc"] = res.get("rc")
+    info["duration"] = round(float(res.get("dur") or 0.0), 1)
+    info["error"] = res.get("error")
+    if res.get("error") or res.get("rc") not in (0, None):
+        return None, info
+    try:
+        after = {p.name: sha256_file(p)
+                 for p in (manifest_path, manifest_json, prompt_path)}
+    except OSError as exc:
+        info["error"] = f"could not re-hash the change-history inputs: {exc}"
+        return None, info
+    if after != before:
+        info["error"] = "the agent modified a read-only change-history input"
+        return None, info
+    try:
+        new_text = read_text_bounded(
+            history_path, limit=max(2 * 1024 * 1024,
+                                    len(old_text.encode("utf-8")) + 256 * 1024))
+    except Exception as exc:                                      # noqa: BLE001
+        info["error"] = f"could not read the staged change-history file: {exc}"
+        return None, info
+    if new_text is None:
+        info["error"] = "the agent did not leave a readable change-history.md"
+        return None, info
+    if not new_text.startswith(old_text):
+        info["error"] = ("the agent overwrote existing change-history.md content "
+                         "(append-only prefix violated)")
+        return None, info
+    tail = _change_history_normalize_tail(new_text[len(old_text):])
+    if not tail:
+        info["error"] = "the agent appended no summary text"
+        return None, info
+    if len(tail) > _CHANGE_HISTORY_SUMMARY_MAX:
+        info["error"] = f"the appended summary is too long ({len(tail)} chars)"
+        return None, info
+    unknown = _change_history_unknown_paths(tail, data)
+    if unknown:
+        info["error"] = ("the summary names file(s) not in CHANGE_MANIFEST.md: "
+                         + ", ".join(unknown[:5]))
+        return None, info
+    info["ok"] = True
+    return tail, info
+
+
+def _change_history_write_report(ctx, report: dict) -> None:
+    try:
+        write_json_atomic(ctx.reports_dir / "change_history.json", report)
+    except OSError:
+        pass
+
+
+def _publish_change_history_impl(ctx, tmp: Path, dst: Path, renamed: int = 0) -> None:
+    tmp = Path(tmp)
+    dst = Path(dst)
+    cfg = getattr(ctx, "_change_history", None)
+    cfg = cfg if isinstance(cfg, dict) else None
+    enabled = bool(cfg.get("enabled")) if cfg else False
+    old_bytes = _change_history_read(dst / CHANGE_HISTORY_FILENAME)
+    if old_bytes is None:
+        old_bytes = _change_history_read(tmp / CHANGE_HISTORY_FILENAME)
+    if old_bytes is None:
+        pristine = getattr(ctx, "pristine", None)
+        if pristine:
+            old_bytes = _change_history_read(Path(pristine) / CHANGE_HISTORY_FILENAME)
+    old_exists = old_bytes is not None
+    old_text = old_bytes.decode("utf-8", "replace") if old_exists else ""
+    if old_exists:
+        try:
+            write_bytes_atomic(tmp / CHANGE_HISTORY_FILENAME, old_bytes)
+        except OSError as exc:
+            print(f"[decide] change-history: WARNING: could not preserve the previous "
+                  f"history ({exc})")
+            return
+    if cfg is None:
+        return
+    if not enabled:
+        print("[decide] change-history: off"
+              + (" (existing history preserved)" if old_exists else ""))
+        _change_history_write_report(ctx, {
+            "generated": utcnow(), "enabled": False, "status": "off",
+            "history_path": str(dst / CHANGE_HISTORY_FILENAME),
+            "final_corpus": str(dst), "preserved": old_exists,
+            "agent": None, "fallback": False, "summary": None})
+        return
+    digest = manifest_digest(corpus_dir_manifest(tmp))
+    marker = _change_history_marker(digest)
+    if old_exists and marker in old_text:
+        print(f"[decide] change-history: current corpus already recorded; "
+              f"preserved {dst.name}/{CHANGE_HISTORY_FILENAME}")
+        _change_history_write_report(ctx, {
+            "generated": utcnow(), "enabled": True, "status": "reused",
+            "history_path": str(dst / CHANGE_HISTORY_FILENAME),
+            "final_corpus": str(dst), "digest": digest, "marker": marker,
+            "agent": None, "fallback": False, "summary": None})
+        return
+    cmd = cfg.get("cmd")
+    if not cmd:
+        print(f"[decide] change-history: skipped ({cfg.get('error') or 'no agent backend'})")
+        _change_history_write_report(ctx, {
+            "generated": utcnow(), "enabled": True, "status": "skipped",
+            "history_path": str(dst / CHANGE_HISTORY_FILENAME),
+            "final_corpus": str(dst), "digest": digest,
+            "error": cfg.get("error") or "no agent backend",
+            "agent": None, "fallback": False, "summary": None})
+        return
+    if not old_exists:
+        old_text = CHANGE_HISTORY_TITLE
+    try:
+        manifest_text, data = _change_history_manifest(ctx, tmp, dst, digest, renamed)
+    except Exception as exc:                                      # noqa: BLE001
+        print(f"[decide] change-history: WARNING: could not build the manifest "
+              f"({type(exc).__name__}: {exc}); using a minimal manifest")
+        r = int(ctx.rounds_count() or 0)
+        rr = ctx.round_get(r) if r else {}
+        rr = rr if isinstance(rr, dict) else {}
+        data = {"round": r, "champion": rr.get("champion") or "unknown",
+                "champion_rep": rr.get("champion_rep") or "",
+                "final_corpus": dst.name, "final_corpus_name": dst.name,
+                "digest": digest, "renamed": int(renamed or 0),
+                "changes": [], "orig_files": [], "final_files": [],
+                "checks": [], "errors": [f"{type(exc).__name__}: {exc}"]}
+        manifest_text = ("# Deterministic change manifest\n\n"
+                         f"- Root: `{Path(getattr(ctx, 'root', '')).name}`\n"
+                         f"- Final corpus: `{dst.name}`\n"
+                         f"- Final corpus digest: `{digest}`\n"
+                         f"- Manifest generation error: {type(exc).__name__}: {exc}\n")
+    tail, agent_info = _change_history_agent(
+        ctx, old_text, manifest_text, data, cfg, dst)
+    fallback = False
+    if not tail:
+        fallback = True
+        tail = _change_history_fallback_summary(data)
+    # Append the agent's summary (or deterministic fallback) to the staged
+    # final-corpus file. The HTML marker is deterministic and makes a repeat
+    # decide over the same final corpus idempotent without an LLM call.
+    prefix = ""
+    if old_text:
+        if not old_text.endswith("\n"):
+            prefix += "\n"
+        if not old_text.endswith("\n\n"):
+            prefix += "\n"
+    block = prefix + marker + "\n" + tail.rstrip() + "\n"
+    try:
+        if old_exists:
+            append_text_no_follow(tmp / CHANGE_HISTORY_FILENAME, block)
+        else:
+            write_text_atomic(tmp / CHANGE_HISTORY_FILENAME, old_text + block)
+    except OSError as exc:
+        print(f"[decide] change-history: WARNING: could not append the summary "
+              f"({exc})")
+        _change_history_write_report(ctx, {
+            "generated": utcnow(), "enabled": True, "status": "error",
+            "history_path": str(dst / CHANGE_HISTORY_FILENAME),
+            "final_corpus": str(dst), "digest": digest, "marker": marker,
+            "agent": agent_info, "fallback": fallback,
+            "error": f"{type(exc).__name__}: {exc}", "summary": None})
+        return
+    status = "fallback" if fallback else "appended"
+    print(f"[decide] change-history: {status} -> {dst.name}/{CHANGE_HISTORY_FILENAME}"
+          + (" (deterministic fallback)" if fallback else ""))
+    _change_history_write_report(ctx, {
+        "generated": utcnow(), "enabled": True, "status": status,
+        "history_path": str(dst / CHANGE_HISTORY_FILENAME),
+        "final_corpus": str(dst), "digest": digest, "marker": marker,
+        "agent": agent_info, "fallback": fallback, "summary": tail,
+        "changed_files": len(data.get("changes") or [])})
+
+
+def _publish_change_history_into(ctx, tmp: Path, dst: Path,
+                                 renamed: int = 0) -> None:
+    """Publish-side hook; reporting failures never block publication."""
+    try:
+        _publish_change_history_impl(ctx, tmp, dst, renamed)
+    except Exception as exc:                                      # noqa: BLE001
+        try:
+            print(f"[decide] change-history: WARNING: {type(exc).__name__}: {exc}")
+            _change_history_write_report(ctx, {
+                "generated": utcnow(), "enabled": bool(
+                    (getattr(ctx, "_change_history", None) or {}).get("enabled")),
+                "status": "error", "error": f"{type(exc).__name__}: {exc}"})
+        except Exception:                                         # noqa: BLE001
+            pass
+
+

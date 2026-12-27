@@ -802,8 +802,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "then PAPER_AGENT_CMD, then the default agent preset. The session is "
                          "the same audited `add-venue` authoring, limited to the JSON profile "
                          "(--no-download)")
-    ps.add_argument("--profile-timeout", type=int, default=3600, metavar="SECONDS",
-                    help="timeout for the venue-profile authoring session (default 3600)")
+    ps.add_argument("--profile-timeout", type=int, default=6 * 3600, metavar="SECONDS",
+                    help="timeout for the venue-profile authoring session (default 6h / 21600s)")
     ps.add_argument("--tolerate-author-tokens", "--author-placeholder",
                     dest="tolerate_author_tokens", nargs="?", default=None,
                     const=",".join(DEFAULT_AUTHOR_TOKENS), metavar="TOKENS",
@@ -1354,6 +1354,22 @@ def build_parser() -> argparse.ArgumentParser:
                                   "unlink_zotero_fields_at_publish) before `run`, so every "
                                   "candidate is flattened before it is scored; otherwise the "
                                   "author unlinks fields manually.")
+    decide_opts.add_argument("--change-history", dest="change_history",
+                             action="store_const", const=True, default=None,
+                             help="append a git-commit-style summary of submission-file "
+                                  "changes to change-history.md in the published corpus "
+                                  "(ON by default; `decide`/`run-decide`)")
+    decide_opts.add_argument("--no-change-history", dest="change_history",
+                             action="store_const", const=False,
+                             help="do not run the change-history agent; leave any existing "
+                                  "change-history.md content unchanged")
+    decide_opts.add_argument("--change-history-agent-cmd", default=None, metavar="JSON",
+                             help="JSON argv list for the lightweight change-history agent; "
+                                  "otherwise PAPER_CHANGE_HISTORY_CMD, then the recorded "
+                                  "judge/producer agent backend")
+    decide_opts.add_argument("--change-history-timeout", type=int, default=None,
+                             metavar="SECONDS",
+                             help="timeout for the change-history agent (default: 6h / 21600 seconds)")
     # Shared by run / run-decide / decide: the optional LLM cross-judge conflict
     # audit (the deterministic pass and the manual TODO files always run).  The
     # LLM pass itself is OFF by default -- the LLM defect triage covers the same
@@ -1409,7 +1425,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_opts.add_argument("--jobs", type=int, default=DEFAULTS["jobs"],
                     help=f"concurrent agent sessions (default: {DEFAULTS['jobs']})")
     run_opts.add_argument("--timeout", type=int, default=None,
-                    help="per-run timeout seconds (default: 4h; manual mode: none)")
+                    help="per-run timeout seconds (default: 6h; manual mode: none)")
     run_opts.add_argument("--max-turns", type=int, default=DEFAULTS["max_turns"],
                     help=f"model-turn cap for one agent session (default: "
                          f"{DEFAULTS['max_turns']}; 0 = unlimited). A long-horizon stage "
@@ -1517,7 +1533,8 @@ def build_parser() -> argparse.ArgumentParser:
                           help="JSON argv for a deferred venue-profile authoring session; "
                                "defaults to --infer-agent-cmd, then PAPER_PROFILE_AGENT_CMD")
     run_opts.add_argument("--profile-timeout", type=int, default=None, metavar="SECONDS",
-                          help="timeout for a deferred venue-profile authoring session")
+                          help="timeout for a deferred venue-profile authoring session "
+                               "(default: 6h / 21600s)")
     run_opts.add_argument("--infer-agent-cmd", default=None, metavar="JSON",
                           help="JSON argv for deferred setup inference/document roles")
     run_opts.add_argument("--poll", type=int, default=DEFAULTS["poll"],
@@ -1737,7 +1754,7 @@ def build_parser() -> argparse.ArgumentParser:
     pcf.add_argument("--conflict-agent-cmd", default=None,
                      help="JSON argv list for the conflict audit only")
     pcf.add_argument("--timeout", type=int, default=None,
-                     help="LLM conflict-audit timeout seconds (default: 900, capped at 1800)")
+                     help="LLM conflict-audit timeout seconds (default: 6h, capped at 6h)")
     pcf.add_argument("--no-agent", action="store_true",
                      help="skip the LLM audit; run only the deterministic conflict check")
     pcf.add_argument("--force", action="store_true",
@@ -1911,8 +1928,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="initial delay in seconds between automatic attempts (0 disables waiting)")
     pav.add_argument("--retry-backoff-max", type=int, default=DEFAULTS["retry_backoff_max"],
                      help="maximum delay in seconds between automatic attempts")
-    pav.add_argument("--timeout", type=int, default=3600, metavar="S",
-                     help="the agent session's timeout in seconds (default 3600)")
+    pav.add_argument("--timeout", type=int, default=6 * 3600, metavar="S",
+                     help="the agent session's timeout in seconds (default 6h / 21600s)")
     pav.add_argument("--no-download", action="store_true",
                      help="keep the prompt unchanged but skip the download section when the "
                           "agent prompt is staged for a manual operator")
@@ -2063,7 +2080,7 @@ def build_parser() -> argparse.ArgumentParser:
     pat.add_argument("--retry-backoff-max", type=int, default=DEFAULTS["retry_backoff_max"],
                      help="maximum delay in seconds between automatic attempts")
     pat.add_argument("--timeout", type=int, default=None,
-                     help="agent session timeout in seconds (default: the run's timeout)")
+                     help="agent session timeout in seconds (default: the run's timeout, 6h)")
     pat.set_defaults(func=cmd_apply_template)
     return p
 

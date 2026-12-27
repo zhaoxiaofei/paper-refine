@@ -87,7 +87,10 @@ postcheck.
   stays blocked, not skipped: only a skipped upstream forecloses its product. An exhausted required
   stage leaves the round incomplete (exit 3) unless an automatic run with `--tolerate-fail` adopts
   a usable trial; adoption yields a provisional result. A completed linear verification may report
-  author warnings without spending a retry.
+  author warnings without spending a retry. **Agent-session time budgets default to 6 hours
+  (21600 s)** for the run, judges and the auxiliary agent sessions (venue inference/profile
+  authoring, conform/add-venue, conflict audit, defect triage, scoped repair/continuation and
+  change history); a command's own timeout option overrides its default.
 * **Harness/transport failures have a separate default budget.** A failure that never reached a
   model turn — a `dsh` harness `TRANSPORT` line, endpoint reset/refusal, socket hang-up,
   `econnreset`/`etimedout` — is a HARNESS FAIL. Harness failures default to `--retries 6` (six
@@ -118,7 +121,10 @@ postcheck.
   postcheck. The order is base -> rewrites, guided review A/B and cold-start -> review-finding
   filtering -> revise -> revision audit -> bounded repair -> verification -> integration -> judge
   wave -> champion audit -> champion bounded repair -> pre/post-repair champion judge -> decision ->
-  next base from this round's pin. Concern-scoped and `--champion-select revise|integrate` rounds
+  next base from this round's pin. After the final corpus is published, the report-only
+  change-history session may append its summary to the corpus bookkeeping; it is outside the round
+  DAG and cannot feed a round, ranking, gate or decision. Concern-scoped and
+  `--champion-select revise|integrate` rounds
   plan no judge panel or champion audit; concern-scoped and `revise` also plan no integration arm.
   Fewer than two deduplicated candidates skips judge and champion audit. The optional feedback
   stage depends on the base and feeds rewrites and, where planned, guided review and response

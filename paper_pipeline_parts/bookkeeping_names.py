@@ -73,9 +73,30 @@ _BOOKKEEPING_NAME_RE_V3 = re.compile(
 # Version 4: the primary author-instruction file is XML. Adding the extension
 # here makes it bookkeeping in every corpus walk and submission view, while the
 # older recorded rule versions keep their exact historical bytes.
-BOOKKEEPING_NAME_RE = re.compile(
+_BOOKKEEPING_NAME_RE_V4 = re.compile(
     r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
     r"repair_ledger|visual_check|changelog|agent_log|worklog|manual_todo|"
+    r"paper-refine-guideline|readme-revision-guideline|"
+    r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
+    r"readme-directory-structure|readme-directory-strucure|"
+    r"readme-author-to-complete|"
+    r"author_to_complete)"
+    r"(?:[-_.][A-Za-z0-9._\-]+)?\.(?:md|txt|json|csv|xml)"
+    r"(?:\.(?:bak|old|orig|save|tmp))?$"
+    r"|^(?:code_scans|format_scan|format_fix|pkg2)(?:[-_.][A-Za-z0-9._\-]+)?"
+    r"\.(?:md|txt|json)(?:\.(?:bak|old|orig|save|tmp))?$"
+    r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)"
+    r"(?:\.(?:bak|old|orig|save|tmp))?$"
+    r"|^(?:_pipeline_done|scores)\.json(?:\.(?:bak|old|orig|save|tmp))?$", re.I)
+
+# Version 5: the post-decision change-history report in the published corpus.
+# It is pipeline bookkeeping, never a submitted manuscript file, and the
+# versioned rule keeps older recorded digests reproducing under their own
+# classifier.
+BOOKKEEPING_NAME_RE = re.compile(
+    r"^(?:replacement_ledger|diff_ledger|revision_report|rewrite_report|manual_steps|"
+    r"repair_ledger|visual_check|changelog|change-history|change_history|"
+    r"agent_log|worklog|manual_todo|"
     r"paper-refine-guideline|readme-revision-guideline|"
     r"readme-author-provided-instruction|readme-author-completed-revision-guideline|"
     r"readme-directory-structure|readme-directory-strucure|"
@@ -107,10 +128,11 @@ _BOOKKEEPING_NAME_RE_V1 = re.compile(
     r"|^paper[-_]refine(?:[-_.][A-Za-z0-9._\-]+)?\.(?:json|md)$"
     r"|^(?:_pipeline_done|scores)\.json$", re.I)
 
-BOOKKEEPING_RULE_VERSION = 4
+BOOKKEEPING_RULE_VERSION = 5
 BOOKKEEPING_RULES = {1: _BOOKKEEPING_NAME_RE_V1,
                      2: _BOOKKEEPING_NAME_RE_V2,
                      3: _BOOKKEEPING_NAME_RE_V3,
+                     4: _BOOKKEEPING_NAME_RE_V4,
                      BOOKKEEPING_RULE_VERSION: BOOKKEEPING_NAME_RE}
 BOOKKEEPING_RULE_VERSIONS = tuple(sorted(BOOKKEEPING_RULES))
 

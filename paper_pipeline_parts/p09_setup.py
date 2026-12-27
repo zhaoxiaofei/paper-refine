@@ -1642,7 +1642,7 @@ def build_venue_profile(target_id: str, journal: str, args, timeout=None,
         die("cannot build the venue profile: no authoring agent command is configured. "
             "Pass --profile-agent-cmd '[\"dsh\"]', set PAPER_PROFILE_AGENT_CMD, or "
             "install a profile with `add-venue` and use --no-build-profile", code=2)
-    seconds = int(timeout or getattr(args, "profile_timeout", 3600) or 3600)
+    seconds = int(timeout or getattr(args, "profile_timeout", 6 * 3600) or 6 * 3600)
     if seconds < 0:
         die("--profile-timeout must be a non-negative number of seconds", code=2)
     store = Path(tempfile.mkdtemp(prefix=f"paper-profile-build-{target_id}-"))
@@ -5858,7 +5858,7 @@ def _template_stage_attempts(ctx: Ctx, args, *, stage: str, cmd: list, build, ac
         getattr(args, "retries", DEFAULTS["retries"]))
     max_attempts = max(1, _content_retries + 1)
     harness_attempts = max(1, _harness_retries + 1)
-    timeout = _timeout_seconds(args, DEFAULTS.get("timeout", 14400))
+    timeout = _timeout_seconds(args, DEFAULTS.get("timeout", 6 * 3600))
     base = getattr(args, "retry_backoff", DEFAULTS["retry_backoff"])
     cap = getattr(args, "retry_backoff_max", DEFAULTS["retry_backoff_max"])
     rec["write_retry_policy"] = {
@@ -6684,7 +6684,7 @@ def cmd_add_venue(args) -> None:
                 failure_note = prior_failure_block(rec, sb)
                 rec["sandbox"] = str(sb)
                 write_text_atomic(sb / PROMPT_FILE, failure_note + "\n\n" + prompt)
-            res = _execute_attempt_in(sb, rec, cmd, _timeout_seconds(args, 3600))
+            res = _execute_attempt_in(sb, rec, cmd, _timeout_seconds(args, 6 * 3600))
             print(f"[add-venue] attempt {used}/{limit}: agent rc={res.get('rc')} "
                   f"in {res.get('dur', 0):.0f}s (log: {res.get('log')})")
             failure = res.get("error")
@@ -6772,7 +6772,7 @@ def cmd_add_venue(args) -> None:
                 _wq_out = audit_write_output(
                     sb, quality_rec,
                     resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
-                    _timeout_seconds(args, 3600), output_rel=_art_root)
+                    _timeout_seconds(args, 6 * 3600), output_rel=_art_root)
                 if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
                     raise ValueError(str(_wq_out.get("error") or "blocked author work"))
                 _art_root = "store"

@@ -840,11 +840,11 @@ def run_judge_conflict_agent(ctx: Ctx, r: int, payload: dict, cmd: list,
     except OSError:
         pass
     rec = {"id": F"conflict_round{int(r)}", "kind": "conflicts", "attempts_done": 0}
-    # The CLI documents "default: 900, capped at 1800"; the old `max(60, ...)`
+    # The CLI documents "default: 6h, capped at 6h"; the old `max(60, ...)`
     # also raised every smaller caller timeout to 60 s, so a smoke probe could
     # not bound the session it asked for. Honour the request, keep only the
     # documented upper cap, and record both values on the run.
-    seconds = min(int(timeout), 1800) if timeout is not None else 900
+    seconds = min(int(timeout), 6 * 3600) if timeout is not None else 6 * 3600
     res = _execute_attempt_in(sb, rec, [str(x) for x in cmd], seconds,
                               prompt_name="PROMPT.md", log_name="_agent.log",
                               archive_marker=False)

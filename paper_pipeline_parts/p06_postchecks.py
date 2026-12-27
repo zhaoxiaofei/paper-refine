@@ -8102,10 +8102,9 @@ def check_artifact_quality(ctx: Ctx, rec: dict, sb: Path, errs: list, warns: lis
 #     scope is a failed attempt, and everything it did stays in the archive.
 # =====================================================================
 REPAIR_PROMPT_FILE = "REPAIR_PROMPT.md"
-# A repair is a few hundred lines of editing, not a review session: cap it even
-# when the stage timeout is generous (an LLM that runs for an hour on this is
-# not doing the bounded job the mode promises).
-REPAIR_TIMEOUT_MAX = 3600
+# A repair is a few hundred lines of editing, not a review session: cap it at
+# the 6 h agent-session budget even when the stage timeout is generous.
+REPAIR_TIMEOUT_MAX = 6 * 3600
 # --- CONTINUATION of a STOPPED session (`codex exec resume <id>`) -----------
 # A session that ends before its deliverables exist (a stalled turn, a CLI
 # timeout, a killed process) leaves a resumable transcript: `codex exec resume
@@ -8338,7 +8337,7 @@ def agent_failure_kind(stdout: str = "", stderr: str = "", exclude=()) -> str:
 # A continuation finishes a stage that is already 80% done. This is the fallback
 # ONLY when the caller gave no timeout: capping an operator-provided stage budget
 # silently cut a 48 h invocation at 1.5 h and then retried the stage from scratch.
-RESUME_TIMEOUT_MAX = 5400
+RESUME_TIMEOUT_MAX = 6 * 3600
 
 
 def resume_timeout(timeout) -> int:

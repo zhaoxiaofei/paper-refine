@@ -568,7 +568,7 @@ def test_standalone_bookkeeping_parity():
              "README-AUTHOR-PROVIDED-INSTRUCTION.md",
              "README-DIRECTORY-STRUCTURE.md", "README-DIRECTORY-STRUCURE.md",
              "README-REVISION-GUIDELINE.md", "paper-refine.config.json",
-             "CHANGELOG.md", "scores.json"]
+             "change-history.md", "CHANGELOG.md", "scores.json"]
     bad = [n for n in names
            if bool(mod.BOOKKEEPING_NAME_RE.match(n))
            != bool(nb.BOOKKEEPING_NAME_RE.match(n))]

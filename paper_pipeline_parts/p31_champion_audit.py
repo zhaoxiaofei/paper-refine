@@ -572,6 +572,122 @@ def merge_post_repair_agg(agg: dict, rrec: dict) -> dict:
     return agg
 
 
+_CHAMPION_AUDIT_MEMBER_HEADER = [
+    "member", "burden", "median", "mean", "IQR", "digest", "n/expected",
+    "vs_orig", "vs_base", "severity totals crit/maj/min", "writing*",
+    "hand-off", "note",
+]
+
+
+def _champion_audit_member_row(ctx: Ctx, r: int, vid: str, st: dict,
+                               census: dict, rank_row: dict, note: str, *,
+                               stat_id: str = None) -> list:
+    """One row of the champion-audit pre/post member table (report-only)."""
+    st = st if isinstance(st, dict) else {}
+    rank_row = rank_row if isinstance(rank_row, dict) else {}
+    stat_id = stat_id or vid
+    counts = severity_counts_from_census(stat_id, census) or {}
+    if counts:
+        severity = "/".join(str(int(counts.get(sev) or 0))
+                            for sev in ("critical", "major", "minor"))
+        burden = burden_int_from_counts(counts)
+    else:
+        severity = "-"
+        burden = None
+    # The pair's base is the pre-repair champion; that must not redirect a
+    # version's own writing count to the round's base review. Resolve the
+    # reported count from the version's producing run, then the round's base
+    # review only for the actual A1 row.
+    writing = rank_row.get("writing_remaining")
+    if _missing_count(writing):
+        if is_fresh_vid(vid):
+            writing = candidate_tiebreak_inputs(ctx, r, vid)[1]
+        if _missing_count(writing) and vid == A1_ID:
+            writing = round_writing_remaining(ctx, r)
+    return [
+        vid,
+        f"{burden}" if burden is not None else "-",
+        f"{st['median']:g}" if st.get("median") is not None else "-",
+        f"{st['mean']:.2f}" if st.get("mean") is not None else "-",
+        f"{st['iqr']:g}" if st.get("iqr") is not None else "-",
+        (str(st.get("digest") or "")[:12] or "-"),
+        (f"{st['n']}/{st['expected_n']}"
+         if st.get("n") is not None and st.get("expected_n") is not None else "-"),
+        f"{st['vs_original']:g}" if st.get("vs_original") is not None else "-",
+        f"{st['vs_base']:g}" if st.get("vs_base") is not None else "-",
+        severity,
+        _count_cell(writing),
+        f"{st.get('author_placeholders') or 0}",
+        note,
+    ]
+
+
+def _champion_audit_member_table(ctx: Ctx, r: int, pre: str, post: str,
+                                 agg: dict, selection: dict, final: str, *,
+                                 pre_agg: dict = None,
+                                 pre_sel: dict = None) -> list:
+    """Rows for the champion-audit pre/post member table (never ranked).
+
+    An accepted repair yields the two pair-relative rows (pre-repair champion
+    and post-repair champion). When a repaired candidate is withheld, the
+    pre-repair champion is shown alone from the main field aggregate so the log
+    states what the audit kept. This is diagnostic output only: it is never
+    read by selection, pinning, ranking or the decision.
+    """
+    rows = [list(_CHAMPION_AUDIT_MEMBER_HEADER)]
+    if post and isinstance(agg, dict):
+        stats = agg.get("stats") if isinstance(agg.get("stats"), dict) else {}
+        census = (agg.get("issue_census")
+                  if isinstance(agg.get("issue_census"), dict) else {})
+        ranking = (selection or {}).get("ranking") if isinstance(selection, dict) else []
+        rank_by_id = {str(row.get("id")): row for row in (ranking or [])
+                      if isinstance(row, dict)}
+        for vid, label in ((pre, "pre-repair"), (post, "post-repair")):
+            note = f"{label} champion"
+            if vid == final:
+                note = f"CHAMPION ({label})"
+            rows.append(_champion_audit_member_row(
+                ctx, r, vid, stats.get(vid) or {}, census,
+                rank_by_id.get(vid) or {}, note))
+        return rows
+    if pre and isinstance(pre_agg, dict):
+        stats = (pre_agg.get("stats")
+                 if isinstance(pre_agg.get("stats"), dict) else {})
+        census = (pre_agg.get("issue_census")
+                  if isinstance(pre_agg.get("issue_census"), dict) else {})
+        ranking = (pre_sel or {}).get("ranking") if isinstance(pre_sel, dict) else []
+        rank_by_id = {str(row.get("id")): row for row in (ranking or [])
+                      if isinstance(row, dict)}
+        rank_row = rank_by_id.get(pre) or {}
+        stat_id = pre
+        rep = str(rank_row.get("rep") or "")
+        if pre not in stats and rep and rep in stats:
+            stat_id = rep
+        rows.append(_champion_audit_member_row(
+            ctx, r, pre, stats.get(stat_id) or {}, census,
+            rank_row, "CHAMPION (pre-repair)", stat_id=stat_id))
+    return rows
+
+
+def _print_champion_audit_member_table(r: int, rows: list, *,
+                                       withheld: bool = False) -> None:
+    """Print the member table; reporting failures must never fail the chain."""
+    if not rows or len(rows) <= 1:
+        return
+    try:
+        if withheld:
+            print(f"[run] r{r} champion audit pre-repair member row "
+                  f"(post-repair candidate withheld):")
+        else:
+            print(f"[run] r{r} champion audit pre/post member table "
+                  f"(pair-relative; separate from the main field; "
+                  f"vs_base = vs pre-repair champion):")
+        print(_tbl(rows[1:], rows[0]))
+    except Exception as exc:                                      # noqa: BLE001
+        print(f"[run] r{r} WARNING: could not render the champion audit "
+              f"member table: {exc}")
+
+
 def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
                                    pre_field: list, pre_agg: dict, *,
                                    cmd: list, timeout: int, retries: int,
@@ -661,9 +777,28 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
                               or "repaired champion candidate withheld")[:400]
     if _block_adv:
         block["author_work_advisory"] = list(_block_adv)
+    _ca = _audit_rec.get("champion_audit_result")
+    _repairs = _ca.get("repairs") if isinstance(_ca, dict) else None
+    _repair_note = (f"repairs {_repairs}; "
+                    if is_int(_repairs) and _repairs >= 0 else "")
     if not post:
+        print(f"[run] r{r} champion audit: {_repair_note}"
+              f"no accepted post-repair candidate ({block.get('reason')}); "
+              f"pre-repair champion {pre} remains")
+        if _block_withheld:
+            try:
+                _rows = _champion_audit_member_table(
+                    ctx, r, pre, None, None, None, pre,
+                    pre_agg=pre_agg, pre_sel=pre_sel)
+            except Exception as exc:                              # noqa: BLE001
+                _rows = []
+                print(f"[run] r{r} WARNING: could not build the champion audit "
+                      f"member table: {exc}")
+            _print_champion_audit_member_table(r, _rows, withheld=True)
         block["final_champion"] = pre
         return True, dict(pre_sel), block
+    print(f"[run] r{r} champion audit: {_repair_note}"
+          f"post-repair candidate {post}")
     judges = round_post_repair_judges(ctx, r)
     ids = materialize_post_repair_judges(ctx, r, pre, post)
     ctx.save_state()
@@ -713,15 +848,14 @@ def run_champion_post_repair_chain(ctx: Ctx, r: int, pre_sel: dict,
                                  else (pre_sel.get("champion_rep") or pre))
     final_sel["post_repair_selection"] = sel2
     final_sel["post_repair"] = block
-    _census = agg.get("issue_census") or {}
-    print(f"[run] r{r} post-repair panel (separate from the main field; pair-relative):")
-    for _vid in (pre, post):
-        _st = (agg.get("stats") or {}).get(_vid) or {}
-        _counts = severity_counts_from_census(_vid, _census) or {}
-        print(f"  {_vid}: median={_st.get('median')} mean={_st.get('mean')} "
-              f"iqr={_st.get('iqr')} #critical={_counts.get('critical')} "
-              f"#major={_counts.get('major')} #minor={_counts.get('minor')} "
-              f"burden={burden_int_from_counts(_counts)}")
+    try:
+        _rows = _champion_audit_member_table(
+            ctx, r, pre, post, agg, sel2, final)
+    except Exception as exc:                                      # noqa: BLE001
+        _rows = []
+        print(f"[run] r{r} WARNING: could not build the champion audit "
+              f"member table: {exc}")
+    _print_champion_audit_member_table(r, _rows)
     print(f"[run] r{r} pre-repair champion {pre} vs post-repair {post}: "
           f"post-repair judge chose {final}")
     return True, final_sel, block

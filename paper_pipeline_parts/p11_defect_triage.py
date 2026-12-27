@@ -336,7 +336,7 @@ def run_defect_triage_agent(ctx: Ctx, r: int, payload: dict, cmd: list,
     # recorded attempt did not reflect the requested limit. 0 means "no
     # timeout" exactly as it does on the run path; only a missing value takes
     # the documented default.
-    seconds = int(timeout) if timeout is not None else 1800
+    seconds = int(timeout) if timeout is not None else 6 * 3600
 
     def _refuse(error: str) -> tuple:
         return {}, {"used": True, "command": [str(x) for x in cmd], "rc": None,

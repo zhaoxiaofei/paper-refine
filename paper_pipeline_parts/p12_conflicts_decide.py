@@ -6314,6 +6314,7 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
         os.chmod(_cfg_path, 0o444)
     except OSError as exc:
         hygiene["embedded_config_error"] = str(exc)
+    _publish_change_history_into(ctx, tmp, dst, renamed)
     # The operator-mandated directory README travels INSIDE the submission
     # folder. It is bookkeeping (excluded from the corpus identity), so it does
     # not change the pin digest or the judged bytes; it is written 0444.
@@ -8713,6 +8714,7 @@ def cmd_decide(args) -> None:
     refuse_foreign_pipeline(ctx, "decide")
     install_document_roles(ctx)
     refuse_broken_document_roles(ctx, "decide")
+    ctx._change_history = change_history_config_from_args(args, ctx)
     # Same note as `run` (see there): the decision is produced BY this code, so
     # which code it is has to be in the log of the decision too.
     _snap = pipeline_snapshot_note(ctx)
@@ -8720,7 +8722,6 @@ def cmd_decide(args) -> None:
         print(f"[decide] {_snap}")
     with ctx.lock("decide"):
         _cmd_decide_locked(ctx, args)
-
 
 def _cmd_decide_locked(ctx: Ctx, args) -> None:
     # `decide` is NOT the read-only audit the comment in cmd_run_decide claims:

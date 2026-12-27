@@ -224,6 +224,30 @@ def test_f09() -> None:
 # ---------------------------------------------------------------------------
 def test_f10() -> None:
     print("\n== F10: audit timeouts are honored, not floored at 60 s ==")
+    check("F10 the run default timeout is 6 h",
+          pp.DEFAULTS["timeout"] == 6 * 3600, pp.DEFAULTS["timeout"])
+    check("F10 scoped repair and continuation fallbacks are 6 h",
+          pp.REPAIR_TIMEOUT_MAX == 6 * 3600
+          and pp.RESUME_TIMEOUT_MAX == 6 * 3600,
+          (pp.REPAIR_TIMEOUT_MAX, pp.RESUME_TIMEOUT_MAX))
+    check("F10 the change-history default timeout is 6 h",
+          pp.CHANGE_HISTORY_TIMEOUT == 6 * 3600,
+          pp.CHANGE_HISTORY_TIMEOUT)
+    from types import SimpleNamespace
+    _ch_cfg = pp.change_history_config_from_args(
+        SimpleNamespace(change_history=None),
+        SimpleNamespace(state={"judge_provider": {"judge_argv": ["stub"]}}))
+    check("F10 the change-history agent config defaults to 6 h",
+          _ch_cfg.get("timeout") == 6 * 3600, _ch_cfg)
+    parser = pp.build_parser()
+    _setup = parser.parse_args(["setup", "--source", "x", "--root", "y"])
+    check("F10 setup inference/profile timeouts default to 6 h",
+          _setup.infer_timeout == 6 * 3600
+          and _setup.profile_timeout == 6 * 3600,
+          (_setup.infer_timeout, _setup.profile_timeout))
+    _addv = parser.parse_args(["add-venue", "x"])
+    check("F10 add-venue agent timeout defaults to 6 h",
+          _addv.timeout == 6 * 3600, _addv.timeout)
     seen = []
 
     def fake(sb, rec, cmd, seconds, **kw):
@@ -245,6 +269,12 @@ def test_f10() -> None:
         check("F10 a 10 s conflict-audit timeout stays 10 s", seen == [10], seen)
         check("F10 the conflict audit records both timeout values",
               info.get("timeout") == 10 and info.get("timeout_requested") == 10, info)
+        seen.clear()
+        pp.run_defect_triage_agent(ctx, 1, {"defects": []}, ["/bin/true"])
+        check("F10 the defect-triage default is 6 h", seen == [6 * 3600], seen)
+        seen.clear()
+        pp.run_judge_conflict_agent(ctx, 1, {}, ["/bin/true"])
+        check("F10 the conflict-audit default is 6 h", seen == [6 * 3600], seen)
     finally:
         pp._execute_attempt_in, pp.round_judge_opinions = old_exec, old_ops
 

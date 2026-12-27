@@ -390,6 +390,119 @@ class ChampionAuditTests(unittest.TestCase):
         self.assertEqual(fixed["champion"], "cr")
         self.assertEqual(fixed["champion_rep"], "cr")
 
+    def test_chain_prints_pre_post_member_table(self):
+        with patch.object(pp, "_execute_attempt_raw", side_effect=self._fake_writer):
+            pp.champion_audit_chain(self.ctx, 1, "a2", cmd=["stub"], timeout=1,
+                                    retries=0, retry_backoff=0, retry_backoff_max=0)
+        pre_sel = {"champion": "a2", "champion_rep": "a2", "tiebreak": {}}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ok, _sel, block = pp.run_champion_post_repair_chain(
+                self.ctx, 1, pre_sel, [], {"stats": {}}, cmd=["stub"], timeout=5,
+                retries=0, retry_backoff=0, retry_backoff_max=0,
+                judge_cmd=[sys.executable,
+                           str(WS / ".paper_test" / "stub_judge.py")],
+                judge_timeout=20, judge_manual=False, manual=False,
+                nowait=False, poll=1, jobs=1)
+        self.assertTrue(ok)
+        self.assertTrue(block["applied"])
+        text = out.getvalue()
+        self.assertIn("champion audit pre/post member table", text)
+        self.assertIn("member | burden | median | mean", text)
+        self.assertIn("pre-repair champion", text)
+        self.assertIn("post-repair champion", text)
+        self.assertIn("a2", text)
+        self.assertIn("cr", text)
+
+    def test_withheld_repair_prints_pre_member_row(self):
+        audit = _run_dict(
+            "r1_champion_audit", "champion_audit",
+            champion_pre="a2",
+            champion_pre_digest=pp.recorded_version_digest(self.ctx, 1, "a2"),
+            pipeline_code_digest=pp.champion_code_digest(),
+            champion_post_champion=None,
+            champion_post_changed=False,
+            champion_withheld={
+                "reason": "the bounded repair introduced a mechanical regression",
+                "candidate_kept": "a2"},
+            champion_audit_result={"status": "done", "repairs": 1})
+        self.ctx.state["runs"]["r1_champion_audit"] = audit
+        self.ctx.save_state()
+        pre_agg = {
+            "stats": {"a2": {
+                "median": 1.0, "mean": 1.0, "iqr": 0.0, "digest": "d" * 64,
+                "n": 2, "expected_n": 2, "vs_original": 2.0, "vs_base": 2.0,
+                "author_placeholders": 0}},
+            "issue_census": {}}
+        pre_sel = {"champion": "a2", "champion_rep": "a2",
+                   "ranking": [{"id": "a2", "is_base": False,
+                                "writing_remaining": 0}]}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ok, _sel, block = pp.run_champion_post_repair_chain(
+                self.ctx, 1, pre_sel, [], pre_agg, cmd=["stub"], timeout=1,
+                retries=0, retry_backoff=0, retry_backoff_max=0)
+        self.assertTrue(ok)
+        self.assertIsNone(block.get("post_champion"))
+        text = out.getvalue()
+        self.assertIn("no accepted post-repair candidate", text)
+        self.assertIn("pre-repair member row", text)
+        self.assertIn("post-repair candidate withheld", text)
+        self.assertIn("CHAMPION (pre-repair)", text)
+
+    def test_stage_finding_count_log_suffix(self):
+        ctx = self.ctx
+        guided = {"kind": "guided_review",
+                  "summary": {"findings_total": 20, "critical_found": 0,
+                              "major_found": 10, "minor_found": 10},
+                  "sandbox": "runs/r_log_counts"}
+        note = pp._stage_finding_counts(ctx, guided)
+        self.assertIn("findings: 20", note)
+        self.assertIn("major 10", note)
+        discovery = self.root / "runs" / "r_log_counts" / "guided_review" / "round2"
+        discovery.mkdir(parents=True, exist_ok=True)
+        (discovery / "findings_extra.json").write_text(json.dumps(
+            {"findings": [{"id": "X-001"}, {"id": "X-002"}]}))
+        note = pp._stage_finding_counts(ctx, guided)
+        self.assertIn("discovery findings 2", note)
+        cold = {"kind": "cold_start_review",
+                "summary": {"findings": 14, "verified": 13, "areas": 14}}
+        self.assertIn("findings: 14 (verified 13, areas 14)",
+                      pp._stage_finding_counts(ctx, cold))
+        repair = {"kind": "revision_repair",
+                  "summary": {"rows_total": 6, "confirmed": 5, "rejected": 1}}
+        self.assertIn("repair rows 6 (confirmed 5, rejected 1)",
+                      pp._stage_finding_counts(ctx, repair))
+        audit = {"kind": "revision_audit", "revision_audit": {"rows": 6}}
+        self.assertIn("repair rows 6", pp._stage_finding_counts(ctx, audit))
+
+    def test_apply_results_prints_finding_counts(self):
+        rec = _run_dict("r1_a2r_repair", "revision_repair")
+        rec.update(status="pending", attempts_log=[], tolerated_fail=None,
+                   summary={"rows_total": 6, "confirmed": 5, "rejected": 1})
+
+        class _Ctx:
+            def __init__(self, record):
+                self.rec = record
+                self.saved = 0
+
+            def run(self, rid):
+                return self.rec
+
+            def save_state(self):
+                self.saved += 1
+
+        def _done_postcheck(c, r):
+            r["status"] = "done"
+            r["postcheck"] = {"errors": [], "warnings": []}
+
+        out = io.StringIO()
+        with patch.object(pp, "postcheck", _done_postcheck):
+            with contextlib.redirect_stdout(out):
+                pp.apply_results(_Ctx(rec), {"r1_a2r_repair": {
+                    "rc": 0, "error": None, "dur": 1.0}})
+        self.assertIn("repair rows 6 (confirmed 5, rejected 1)", out.getvalue())
+
     def test_defaults_requested(self):
         parser = pp.build_parser()
         a = parser.parse_args(["setup", "--source", "x", "--judges", "2"])

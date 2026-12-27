@@ -2525,7 +2525,7 @@ def ensure_conform_quality(sb: Path, args, verify_only: bool = False, command=No
     try:
         _wq_out = audit_write_output(
             sb, rec, command or resolve_agent_cmd(agent, getattr(args, "agent_cmd", None)),
-            _timeout_seconds(args, DEFAULTS.get("timeout", 14400)),
+            _timeout_seconds(args, DEFAULTS.get("timeout", 6 * 3600)),
             verify_only=verify_only)
         if isinstance(_wq_out, dict) and _wq_out.get("status") == "blocked":
             raise ValueError(str(_wq_out.get("error") or "blocked author work"))

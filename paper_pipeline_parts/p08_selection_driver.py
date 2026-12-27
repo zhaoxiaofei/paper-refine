@@ -2957,6 +2957,118 @@ def execute_wave(ctx: Ctx, ids: list, cmd: list, timeout: int, jobs: int,
     return results
 
 
+def _log_count(value):
+    """A non-negative integer for the run log, or None (never invented)."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _guided_discovery_finding_count(ctx, rec) -> int:
+    """X-* rows in the guided review's discovery round, or None when unreadable."""
+    try:
+        sb = ctx.sandbox_of(rec)
+        doc = read_json(sb / GUIDED_REVIEW_DIR / "round2" / "findings_extra.json",
+                        revive=False, lenient=True)
+    except Exception:                                             # noqa: BLE001
+        return None
+    rows = doc.get("findings") if isinstance(doc, dict) else None
+    if not isinstance(rows, list):
+        return None
+    return sum(1 for row in rows if isinstance(row, dict))
+
+
+def _stage_finding_counts(ctx, rec) -> str:
+    """A report-only `  findings: ...` suffix for a stage-completion log line.
+
+    Reads the run's own marker summary / audit counters. It never feeds
+    selection, ranking, gates or the decision; a missing count is omitted,
+    not invented.
+    """
+    kind = str(rec.get("kind") or "")
+    summ = rec.get("summary") if isinstance(rec.get("summary"), dict) else {}
+
+    def n(key):
+        return _log_count(summ.get(key))
+
+    parts = []
+    if kind == "guided_review":
+        total = n("findings_total")
+        if total is not None:
+            sev = []
+            for key, label in (("critical_found", "critical"),
+                               ("major_found", "major"),
+                               ("minor_found", "minor")):
+                val = n(key)
+                if val is not None:
+                    sev.append(f"{label} {val}")
+            parts.append(f"{total}"
+                         + (f" ({', '.join(sev)})" if sev else ""))
+            discovery = _guided_discovery_finding_count(ctx, rec)
+            if discovery is not None:
+                parts.append(f"discovery findings {discovery}")
+    elif kind == "cold_start_review":
+        total = n("findings")
+        if total is not None:
+            extra = []
+            for key, label in (("verified", "verified"), ("areas", "areas")):
+                val = n(key)
+                if val is not None:
+                    extra.append(f"{label} {val}")
+            parts.append(f"{total}"
+                         + (f" ({', '.join(extra)})" if extra else ""))
+    elif kind in ("review_finding_filtering", "audit"):
+        total = n("findings_total")
+        if total is not None:
+            extra = []
+            for key, label in (("confirmed", "confirmed"),
+                               ("dropped", "dropped"), ("added", "added")):
+                val = n(key)
+                if val is not None:
+                    extra.append(f"{label} {val}")
+            parts.append(f"{total}"
+                         + (f" ({', '.join(extra)})" if extra else ""))
+    elif kind == "revision_audit":
+        ra = (rec.get("revision_audit")
+              if isinstance(rec.get("revision_audit"), dict) else {})
+        rows = _log_count(ra.get("rows"))
+        if rows is not None:
+            parts.append(f"repair rows {rows}")
+    elif kind == "revision_repair":
+        total = n("rows_total")
+        if total is not None:
+            extra = []
+            for key, label in (("confirmed", "confirmed"),
+                               ("rejected", "rejected")):
+                val = n(key)
+                if val is not None:
+                    extra.append(f"{label} {val}")
+            parts.append(f"repair rows {total}"
+                         + (f" ({', '.join(extra)})" if extra else ""))
+    elif kind == "revise":
+        total = n("findings_total")
+        if total is not None:
+            fixed = n("fixed")
+            parts.append(f"{total}"
+                         + (f" (fixed {fixed})" if fixed is not None else ""))
+    elif kind == "integrate":
+        vals = []
+        for key, label in (("ported", "ported"), ("kept_base", "kept-base"),
+                           ("shared_defects_left", "shared-left")):
+            val = n(key)
+            if val is not None:
+                vals.append(f"{label} {val}")
+        if vals:
+            parts.append(", ".join(vals))
+    elif kind == "champion_audit":
+        ca = (rec.get("champion_audit_result")
+              if isinstance(rec.get("champion_audit_result"), dict) else {})
+        repairs = _log_count(ca.get("repairs"))
+        if repairs is not None:
+            parts.append(f"repairs {repairs}")
+    return ("  findings: " + "; ".join(parts)) if parts else ""
+
+
 def apply_results(ctx: Ctx, results: dict) -> None:
     for rid in sorted(results, key=nat_key):
         res = results[rid]
@@ -3024,6 +3136,7 @@ def apply_results(ctx: Ctx, results: dict) -> None:
                     _post.pop("tolerated", None)
                     rec["postcheck"] = _post
                 print(f"  [ok]   {rid} done ({fmt_dur(res.get('dur'))})"
+                       + _stage_finding_counts(ctx, rec)
                        + (f"  warnings: {_warning_preview('; '.join(rec['postcheck']['warnings']), 120)}"
                           if rec["postcheck"]["warnings"] else ""))
             else:
