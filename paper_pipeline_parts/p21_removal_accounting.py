@@ -1129,7 +1129,7 @@ def declared_removed_files(package: Path) -> set:
         reason = str(item.get("reason") or "").strip()
         if not reason:
             continue
-        if finding.lower() != "none" and not FINDING_ID_RE.fullmatch(finding):
+        if finding.lower() != "none" and not _ANY_FINDING_ID_RE.search(finding):
             continue
         # Read-only evidence is byte-frozen input, never a removable payload.
         if is_evidence_rel(rel):

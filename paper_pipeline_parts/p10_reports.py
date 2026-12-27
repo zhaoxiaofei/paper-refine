@@ -1820,6 +1820,8 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
             pass
     ztmp = None
     written = 0
+    submitted_written = 0
+    extra_written = []
     missing = []
     try:
         ztmp = tmp_path_for(zip_path)
@@ -1847,6 +1849,10 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
                     with _open_regular_no_follow(q) as fsrc, zf.open(info, "w") as fdst:
                         shutil.copyfileobj(fsrc, fdst, 1 << 20)
                     written += 1
+                    if rel == DIRECTORY_README_NAME:
+                        extra_written.append(rel)
+                    else:
+                        submitted_written += 1
         if not written:
             ztmp.unlink()
             return {"path": str(zip_path), "files": 0, "bytes": 0, "ok": False,
@@ -1865,8 +1871,9 @@ def write_submission_zip(dirp: Path, zip_path: Path, files) -> dict:
                 pass
         return {"path": str(zip_path), "files": 0, "bytes": 0, "ok": False,
                 "error": f"could not write the submission archive: {type(e).__name__}: {e}"}
-    return {"path": str(zip_path), "files": written, "ok": True,
-            "missing": missing, "bytes": zip_path.stat().st_size}
+    return {"path": str(zip_path), "files": written,
+            "submitted_files": submitted_written, "extra_files": extra_written,
+            "ok": True, "missing": missing, "bytes": zip_path.stat().st_size}
 
 
 def write_final_clean_zip(dirp: Path, zip_path: Path) -> dict:

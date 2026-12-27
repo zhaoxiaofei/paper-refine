@@ -5,6 +5,7 @@
 # the single-file source.
 from __future__ import annotations
 
+import base64
 import difflib
 import signal
 import stat
@@ -6507,6 +6508,449 @@ def _pdfinfo_form(path: Path) -> str:
     return ""
 
 
+def _pdf_balanced_dict_end(data: bytes, start: int):
+    """Index just after the `>>` matching the dict at `start`, or None."""
+    if not data.startswith(b"<<", start):
+        return None
+    depth = 0
+    i = start
+    while i < len(data) - 1:
+        pair = data[i:i + 2]
+        if pair == b"<<":
+            depth += 1
+            i += 2
+            continue
+        if pair == b">>":
+            depth -= 1
+            i += 2
+            if depth == 0:
+                return i
+            continue
+        ch = data[i]
+        if ch == 0x25:  # comment
+            nl = data.find(b"\n", i)
+            i = len(data) if nl < 0 else nl + 1
+            continue
+        if ch == 0x28:  # literal string
+            p_depth = 1
+            i += 1
+            while i < len(data) and p_depth:
+                c = data[i]
+                if c == 0x5C:
+                    i += 2
+                    continue
+                if c == 0x28:
+                    p_depth += 1
+                elif c == 0x29:
+                    p_depth -= 1
+                i += 1
+            continue
+        if ch == 0x3C:  # hex string
+            gt = data.find(b">", i + 1)
+            i = len(data) if gt < 0 else gt + 1
+            continue
+        i += 1
+    return None
+
+
+def _pdf_stream_dict_at(data: bytes, stream_start: int):
+    """The `<<...>>` dictionary immediately before a `stream` keyword, or None."""
+    pos = stream_start
+    while True:
+        pos = data.rfind(b"<<", 0, pos)
+        if pos < 0:
+            return None
+        end = _pdf_balanced_dict_end(data, pos)
+        if end is not None and end <= stream_start \
+                and not data[end:stream_start].strip():
+            return data[pos:end]
+        if pos == 0:
+            return None
+
+
+def _pdf_object_table(data: bytes) -> dict:
+    """{object number: raw body} for every object, scalar/name included."""
+    return {num: data[start:end] for num, start, end in _pdf_object_body_spans(data)}
+
+def _pdf_dict_indirect_ref(dict_bytes, key: bytes):
+    """The object number of a dictionary value written as `N G R`, or None."""
+    if not dict_bytes: return None
+    m = re.search(rb"/" + re.escape(key) + rb"(?=[\s/<\[])", dict_bytes)
+    if not m: return None
+    i = m.end()
+    while i < len(dict_bytes) and dict_bytes[i:i + 1] in b"\x00\t\n\x0c\r ": i += 1
+    rm = re.match(rb"(\d+)\s+(\d+)\s+R\b", dict_bytes[i:])
+    return _pdf_small_int(rm.group(1)) if rm else None
+
+
+def _pdf_dict_int(dict_bytes, key: bytes, objects=None):
+    if not dict_bytes: return None
+    ref = _pdf_dict_indirect_ref(dict_bytes, key)
+    if ref is not None:
+        body = objects.get(ref) if objects else None
+        return _pdf_small_int(bytes(body).strip()) if body is not None else None
+    m = re.search(rb"/" + re.escape(key) + rb"\s+(\d+)(?!\s+\d+\s+R)", dict_bytes)
+    return _pdf_small_int(m.group(1)) if m else None
+
+
+def _pdf_dict_value_span(dict_bytes, key: bytes):
+    """(start, end) of a dictionary value token, or None."""
+    if not dict_bytes: return None
+    m = re.search(rb"/" + re.escape(key) + rb"(?=[\s/<\[])", dict_bytes)
+    if not m: return None
+    i = m.end()
+    while i < len(dict_bytes) and dict_bytes[i:i + 1] in b"\x00\t\n\f\r ": i += 1
+    if i >= len(dict_bytes): return None
+    if dict_bytes.startswith(b"<<", i):
+        end = _pdf_balanced_dict_end(dict_bytes, i)
+        return (i, end) if end is not None else None
+    if dict_bytes[i:i + 1] == b"[":
+        depth = 0
+        k = i
+        while k < len(dict_bytes):
+            ch = dict_bytes[k:k + 1]
+            if ch == b"[": depth += 1
+            elif ch == b"]":
+                depth -= 1
+                if depth == 0: return (i, k + 1)
+            elif ch in (b"(", b"<"):
+                # Skip strings/dicts inside an array conservatively.
+                if ch == b"(":
+                    pd = 1
+                    k += 1
+                    while k < len(dict_bytes) and pd:
+                        if dict_bytes[k:k + 1] == b"\\":
+                            k += 2
+                            continue
+                        if dict_bytes[k:k + 1] == b"(": pd += 1
+                        elif dict_bytes[k:k + 1] == b")": pd -= 1
+                        k += 1
+                    continue
+                end = _pdf_balanced_dict_end(dict_bytes, k)
+                if end is not None: k = end
+                else: k += 1
+                continue
+            k += 1
+        return None
+    m2 = re.match(rb"/[^\s/<>\[\]()%]+", dict_bytes[i:])
+    if m2: return (i, i + m2.end())
+    m3 = re.match(rb"(?:\d+\.\d*|\.\d+|\d+|true|false|null)", dict_bytes[i:])
+    if m3: return (i, i + m3.end())
+    return None
+
+
+def _pdf_filter_names_token(token, objects=None):
+    token = bytes(token or b"").strip()
+    if token.startswith(b"["):
+        inner, names, i = token[1:-1], [], 0
+        while i < len(inner):
+            while i < len(inner) and inner[i:i + 1] in b"\x00\t\n\x0c\r ,": i += 1
+            if i >= len(inner): break
+            if inner[i:i + 1] == b"/":
+                m = re.match(rb"/([^\s/<>\[\]()%]+)", inner[i:])
+                if not m: break
+                names.append(m.group(1).decode("latin-1"))
+                i += m.end()
+                continue
+            rm = re.match(rb"(\d+)\s+(\d+)\s+R\b", inner[i:])
+            if rm and objects:
+                ref = _pdf_small_int(rm.group(1))
+                body = objects.get(ref) if ref is not None else None
+                if body is not None: names.extend(_pdf_filter_names_token(body, objects))
+                i += rm.end()
+                continue
+            i += 1
+        return names
+    if token.startswith(b"/"):
+        m = re.match(rb"/([^\s/<>\[\]()%]+)", token)
+        return [m.group(1).decode("latin-1")] if m else []
+    return []
+
+
+def _pdf_stream_filters(dict_bytes, objects=None):
+    ref = _pdf_dict_indirect_ref(dict_bytes, b"Filter")
+    if ref is not None:
+        body = objects.get(ref) if objects else None
+        return _pdf_filter_names_token(body, objects) if body is not None else []
+    span = _pdf_dict_value_span(dict_bytes, b"Filter")
+    if span is None: return []
+    return _pdf_filter_names_token(dict_bytes[span[0]:span[1]].strip(), objects)
+
+
+def _pdf_stream_parms(dict_bytes, filter_count: int, objects=None):
+    ref = _pdf_dict_indirect_ref(dict_bytes, b"DecodeParms")
+    if ref is not None:
+        body = objects.get(ref) if objects else None
+        if body is None: return [None] * filter_count
+        token = bytes(body).strip()
+    else:
+        span = _pdf_dict_value_span(dict_bytes, b"DecodeParms")
+        if span is None: return [None] * filter_count
+        token = dict_bytes[span[0]:span[1]].strip()
+    items = []
+    if token.startswith(b"["):
+        inner = token[1:-1]
+        i = 0
+        while i < len(inner):
+            while i < len(inner) and inner[i:i + 1] in b"\x00\t\n\f\r ,": i += 1
+            if i >= len(inner): break
+            if inner.startswith(b"<<", i):
+                if (end := _pdf_balanced_dict_end(inner, i)) is None: break
+                items.append(inner[i:end]); i = end
+            elif inner.startswith(b"null", i):
+                items.append(None); i += 4
+            else:
+                rm = re.match(rb"(\d+)\s+(\d+)\s+R\b", inner[i:])
+                if rm:
+                    ref2 = _pdf_small_int(rm.group(1))
+                    body2 = objects.get(ref2) if objects and ref2 is not None else None
+                    tok2 = bytes(body2).strip() if body2 is not None else b""
+                    items.append(tok2 if tok2.startswith(b"<<") else None)
+                    i += rm.end(); continue
+                m = re.match(rb"/[^\s/<>\[\]()%]+", inner[i:])
+                if not m: break
+                items.append(m.group(0)); i += m.end()
+    elif token.startswith(b"<<"): items = [token]
+    else: items = [None]
+    while len(items) < filter_count: items.append(None)
+    return items[:filter_count]
+
+
+def _pdf_parms_dict(parm, objects=None):
+    if isinstance(parm, dict): return parm
+    if not isinstance(parm, bytes) or not parm.strip().startswith(b"<<"): return None
+    out = {}
+    for key, name in ((b"Predictor", "/Predictor"), (b"Colors", "/Colors"),
+                      (b"BitsPerComponent", "/BitsPerComponent"),
+                      (b"Columns", "/Columns")):
+        value = _pdf_dict_int(parm, key, objects)
+        if value is not None: out[name] = value
+    return out or None
+
+
+def _pdf_apply_predictor(data: bytes, parms):
+    if not isinstance(parms, dict):
+        return data
+    predictor = int(parms.get("/Predictor", 1) or 1)
+    if predictor == 1:
+        return data
+    colors = int(parms.get("/Colors", 1) or 1)
+    bits = int(parms.get("/BitsPerComponent", 8) or 8)
+    columns = int(parms.get("/Columns", 1) or 1)
+    if bits <= 0 or colors <= 0 or columns <= 0:
+        raise ValueError("invalid predictor parameters")
+    row_len = (columns * colors * bits + 7) // 8
+    if predictor == 2:
+        if len(data) % row_len:
+            raise ValueError("TIFF-predictor stream has a partial row")
+        rows = len(data) // row_len
+        sample_count = columns * colors
+        mask = (1 << bits) - 1
+        if bits == 8:
+            out = bytearray(data)
+            for r in range(rows):
+                base = r * row_len
+                for i in range(colors, row_len):
+                    out[base + i] = (out[base + i] + out[base + i - colors]) & 0xFF
+            return bytes(out)
+        out = bytearray()
+        if bits % 8 == 0:
+            sample_bytes = bits // 8
+            for r in range(rows):
+                row = data[r * row_len:(r + 1) * row_len]
+                vals = [int.from_bytes(row[i * sample_bytes:(i + 1) * sample_bytes],
+                                       "big") for i in range(sample_count)]
+                for i in range(colors, sample_count):
+                    vals[i] = (vals[i] + vals[i - colors]) & mask
+                out += b"".join(v.to_bytes(sample_bytes, "big") for v in vals)
+            return bytes(out)
+        total_bits = row_len * 8
+        pad_bits = total_bits - sample_count * bits
+        if pad_bits < 0:
+            raise ValueError("TIFF-predictor row is too short")
+        for r in range(rows):
+            row = data[r * row_len:(r + 1) * row_len]
+            row_bits = int.from_bytes(row, "big")
+            vals = []
+            shift = total_bits - bits
+            for _ in range(sample_count):
+                vals.append((row_bits >> shift) & mask)
+                shift -= bits
+            for i in range(colors, sample_count):
+                vals[i] = (vals[i] + vals[i - colors]) & mask
+            packed = 0
+            for value in vals:
+                packed = (packed << bits) | value
+            if pad_bits:
+                packed = (packed << pad_bits) | (row_bits & ((1 << pad_bits) - 1))
+            out += packed.to_bytes(row_len, "big")
+        return bytes(out)
+    if predictor < 10 or predictor > 15:
+        raise ValueError(f"unsupported PDF predictor {predictor}")
+    bpp = max(1, (colors * bits + 7) // 8)
+    stride = row_len + 1
+    if len(data) % stride:
+        raise ValueError("PNG-predictor stream has a partial row")
+    out = bytearray()
+    previous = bytearray(row_len)
+    for r in range(0, len(data), stride):
+        filt = data[r]
+        row = bytearray(data[r + 1:r + 1 + row_len])
+        if filt == 0:
+            pass
+        elif filt == 1:
+            for i in range(bpp, row_len):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
+        elif filt == 2:
+            for i in range(row_len):
+                row[i] = (row[i] + previous[i]) & 0xFF
+        elif filt == 3:
+            for i in range(row_len):
+                left = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((left + previous[i]) // 2)) & 0xFF
+        elif filt == 4:
+            for i in range(row_len):
+                left = row[i - bpp] if i >= bpp else 0
+                above = previous[i]
+                upper_left = previous[i - bpp] if i >= bpp else 0
+                p = left + above - upper_left
+                pa, pb, pc = abs(p - left), abs(p - above), abs(p - upper_left)
+                pred = left if (pa <= pb and pa <= pc) else (above if pb <= pc else upper_left)
+                row[i] = (row[i] + pred) & 0xFF
+        else:
+            raise ValueError(f"unsupported PNG predictor filter {filt}")
+        out += row
+        previous = row
+    return bytes(out)
+
+
+def _pdf_decode_stream(raw: bytes, dict_bytes, objects=None):
+    """Decode one PDF stream through its /Filter and /DecodeParms."""
+    if dict_bytes is None:
+        try:
+            dec = _inflate_bounded(raw)
+            return dec if dec is not None else None
+        except zlib.error:
+            return raw
+    filters = _pdf_stream_filters(dict_bytes, objects)
+    if not filters:
+        # A stream dictionary that carries no /Filter is uncompressed per spec,
+        # but some producers (and the historical fixtures) zlib-compress the
+        # XFA packet without declaring it. Keep the old inflate-then-raw
+        # fallback for both shapes.
+        try:
+            dec = _inflate_bounded(raw)
+            if dec is not None:
+                return dec
+        except zlib.error:
+            pass
+        return raw
+    parms = _pdf_stream_parms(dict_bytes, len(filters), objects)
+    data = raw
+    for i, name in enumerate(filters):
+        short = name.lstrip("/")
+        if short in ("FlateDecode", "Fl"):
+            try:
+                inflated = _inflate_bounded(data)
+            except zlib.error:
+                return None
+            if inflated is None:
+                return None
+            data = _pdf_apply_predictor(inflated,
+                                        _pdf_parms_dict(parms[i], objects))
+        elif short in ("ASCIIHexDecode", "AHx"):
+            body = data.split(b">", 1)[0]
+            body = b"".join(body.split())
+            if len(body) % 2:
+                body += b"0"
+            try:
+                data = bytes.fromhex(body.decode("ascii"))
+            except (ValueError, UnicodeDecodeError):
+                return None
+        elif short in ("ASCII85Decode", "A85"):
+            body = data.strip()
+            if body.startswith(b"<~"):
+                body = body[2:]
+            if body.endswith(b"~>"):
+                body = body[:-2]
+            try:
+                data = base64.a85decode(body)
+            except Exception:                                        # noqa: BLE001
+                return None
+        elif short in ("RunLengthDecode", "RL"):
+            out = bytearray()
+            i = 0
+            while i < len(data):
+                n = data[i]
+                i += 1
+                if n == 128:
+                    break
+                if n < 128:
+                    chunk = data[i:i + n + 1]
+                    if len(out) + len(chunk) > MAX_PDF_PART_BYTES:
+                        return None
+                    out += chunk
+                    i += n + 1
+                elif i < len(data):
+                    count = 257 - n
+                    if len(out) + count > MAX_PDF_PART_BYTES:
+                        return None
+                    out += bytes([data[i]]) * count
+                    i += 1
+            data = bytes(out)
+        else:
+            return None
+    return data
+
+
+def _pdf_stream_raw(data: bytes, start: int, dict_bytes, objects=None):
+    """The raw bytes of a stream starting after its `stream` keyword."""
+    length = _pdf_dict_int(dict_bytes, b"Length", objects)
+    if length is not None and start + length <= len(data):
+        return data[start:start + length]
+    end = data.find(b"endstream", start)
+    if end < 0:
+        return None
+    raw = data[start:end]
+    if raw.endswith(b"\r\n"):
+        raw = raw[:-2]
+    elif raw.endswith(b"\r") or raw.endswith(b"\n"):
+        raw = raw[:-1]
+    return raw
+
+
+def _pdf_decoded_streams(data: bytes):
+    """Yield (stream_start, decoded bytes) for every decodable PDF stream."""
+    objects = _pdf_object_table(data)
+    for m in re.finditer(rb"(?<!end)stream(?:\r\n|\r|\n)", data):
+        dict_bytes = _pdf_stream_dict_at(data, m.start())
+        raw = _pdf_stream_raw(data, m.end(), dict_bytes, objects)
+        if raw is None:
+            continue
+        try:
+            dec = _pdf_decode_stream(raw, dict_bytes, objects)
+        except Exception:                                            # noqa: BLE001
+            dec = None
+        if dec is None:
+            continue
+        yield m.end(), dec
+
+
+def _xfa_dataset_packet_records(data: bytes) -> list:
+    records = []
+    spans = _pdf_object_body_spans(data)
+    for start, dec in _pdf_decoded_streams(data):
+        if b"xfa:datasets" in dec:
+            object_num = None
+            for num, bstart, bend in spans:
+                if bstart <= start <= bend:
+                    object_num = num
+                    break
+            records.append({"offset": start, "text": dec.decode("utf-8", "replace"),
+                            "object": object_num})
+    return records
+
+
 def _xfa_dataset_packets(data: bytes) -> list:
     """Every decompressed `xfa:datasets` packet in a PDF, as (offset, text).
 
@@ -6518,24 +6962,7 @@ def _xfa_dataset_packets(data: bytes) -> list:
     Summary was reported as UNFILLED by both the round-1 review and the
     publish-time scanner.
     """
-    packets = []
-    for m in re.finditer(rb"(?<!end)stream(?:\r\n|\r|\n)", data):
-        start = m.end()
-        end = data.find(b"endstream", start)
-        if end < 0:
-            continue
-        raw = data[start:end]
-        try:
-            dec = _inflate_bounded(raw)
-        except zlib.error:
-            # An UNCOMPRESSED stream is legal (`/Length` with no `/Filter`) and
-            # the XFA packet set may be written that way by a non-Adobe tool:
-            # skipping it made `all_datasets` read 0 on a form that carries two
-            # packet sets (the 2026-10-15 hand-off test).
-            dec = raw
-        if dec is not None and b"xfa:datasets" in dec:
-            packets.append((start, dec.decode("utf-8", "replace")))
-    return packets
+    return [(rec["offset"], rec["text"]) for rec in _xfa_dataset_packet_records(data)]
 
 
 # XFA answers serialize with whitespace before the closing bracket
@@ -6546,7 +6973,33 @@ def _xfa_dataset_packets(data: bytes) -> list:
 # backtrack over. The old `{1,400}` cap made a LONGER answer invisible -- a
 # filled form whose answer ran past 400 characters counted as UNFILLED
 # (FMT-PDF2) and `xfa_export_text` (which promises "every answer") dropped it.
-XFA_LEAF_RE = re.compile(r"<([A-Za-z_][\w.\-]*)\s*>\s*([^<>]*?)\s*</\1\s*>")
+XFA_LEAF_RE = re.compile(
+    r"<(?:[A-Za-z_][\w.\-]*:)?([A-Za-z_][\w.\-]*)"
+    r"(?:\s(?:[^<>\"']|\"[^\"]*\"|'[^']*')*?)?>\s*([^<>]*?)\s*"
+    r"</(?:[A-Za-z_][\w.\-]*:)?\1\s*>")
+_XML_ENTITY_RE = re.compile(r"&(#x[0-9A-Fa-f]+|#[0-9]+|amp|lt|gt|quot|apos);")
+
+
+def _xfa_unescape(text: str) -> str:
+    def _repl(m):
+        token = m.group(1)
+        if token.startswith("#x"):
+            code = int(token[2:], 16)
+        elif token.startswith("#"):
+            code = int(token[1:])
+        else:
+            return {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}[token]
+        try:
+            return chr(code)
+        except ValueError:
+            return m.group(0)
+    return _XML_ENTITY_RE.sub(_repl, text)
+
+
+def _xfa_leaf_values(text: str):
+    """Yield (local field name, decoded answer) for every text-only leaf."""
+    for em in XFA_LEAF_RE.finditer(text):
+        yield em.group(1), _xfa_unescape(em.group(2).strip())
 
 # A package PDF is scanned (not trusted) input. Reading it whole with no cap
 # let a 10 GiB/sparse/FIFO PDF exhaust memory in the formatter (the 2026-10-28
@@ -6640,20 +7093,12 @@ def _xfa_dataset_report(path: Path):
     packets = _xfa_dataset_packets(data) if is_xfa else []
     non_empty = -1 if is_xfa and not packets else 0
     for _off, text in packets:
-        for em in XFA_LEAF_RE.finditer(text):
-            if em.group(2).strip():
+        for _name, value in _xfa_leaf_values(text):
+            if value.strip():
                 non_empty += 1
     if not is_shell:
-        for m in re.finditer(rb"(?<!end)stream(?:\r\n|\r|\n)", data):
-            start = m.end()
-            end = data.find(b"endstream", start)
-            if end < 0:
-                continue
-            try:
-                dec = _inflate_bounded(data[start:end])
-            except zlib.error:
-                continue
-            if dec is not None and PDF_PLACEHOLDER_BYTES_RE.search(dec):
+        for _start, dec in _pdf_decoded_streams(data):
+            if PDF_PLACEHOLDER_BYTES_RE.search(dec):
                 # The placeholder lives in a COMPRESSED stream: the shell is
                 # real even when pdftotext cannot render the page.
                 is_shell = True
@@ -6677,6 +7122,40 @@ def _pdf_small_int(token, max_digits: int = 18):
     return int(raw)
 
 
+def _pdf_object_end(data: bytes, start: int) -> int:
+    """Index of the `endobj` ending the object whose body begins at `start`."""
+    stream_match = re.search(rb"(?<!end)stream(?:\r\n|\r|\n)", data[start:])
+    first_end = data.find(b"endobj", start)
+    if stream_match is not None:
+        stream_kw = start + stream_match.start()
+        if first_end < 0 or stream_kw < first_end:
+            dict_bytes = _pdf_stream_dict_at(data, stream_kw)
+            raw_start = start + stream_match.end()
+            raw = _pdf_stream_raw(data, raw_start, dict_bytes)
+            scan_from = raw_start + (len(raw) if raw is not None else 0)
+            end = data.find(b"endobj", scan_from)
+            return end if end >= 0 else len(data)
+    return first_end if first_end >= 0 else len(data)
+
+
+def _pdf_object_body_spans(data: bytes) -> list:
+    spans = []
+    cursor = 0
+    while cursor < len(data):
+        m = re.search(rb"(\d+)\s+0\s+obj\b", data[cursor:])
+        if not m:
+            break
+        if len(m.group(1)) > 18:
+            cursor += m.end()
+            continue
+        num = int(m.group(1))
+        start = cursor + m.end()
+        end = _pdf_object_end(data, start)
+        spans.append((num, start, end))
+        cursor = end + 6 if end < len(data) else len(data)
+    return spans
+
+
 def _pdf_object_bodies(data: bytes) -> dict:
     """{object number: raw body} for a PDF, object streams expanded.
 
@@ -6688,21 +7167,8 @@ def _pdf_object_bodies(data: bytes) -> dict:
     made a form's live dataset unidentifiable (2026-10-15).
     """
     objs: dict = {}
-    # NOT line-anchored: a PDF may use `\r` line endings, and `(?m)^` then
-    # matches almost nothing (two top-level objects out of 54 in this file's
-    # case), so the object carrying the live /XFA array was never read. A wrong
-    # hit inside a stream is harmless as long as it is not the LAST definition
-    # of the number we resolve -- the dictionary guard below drops those.
-    for m in re.finditer(rb"(\d+)\s+0\s+obj", data):
-        # A crafted number longer than CPython's int() digit limit raised
-        # ValueError out of `check_pdf`; an unusable object number is just a
-        # non-object, so skip it.
-        if len(m.group(1)) > 18:
-            continue
-        num = int(m.group(1))
-        start = m.end()
-        end = data.find(b"endobj", start)
-        body = data[start:end if end >= 0 else len(data)]
+    raw_objects = _pdf_object_table(data)
+    for num, body in raw_objects.items():
         stripped = body.lstrip(b"\r\n \t")
         if not stripped.startswith(b"<<") and b"stream" not in body[:200]:
             continue
@@ -6715,21 +7181,11 @@ def _pdf_object_bodies(data: bytes) -> dict:
         body = objs[num]
         if b"/ObjStm" not in body[:400]:
             continue
-        sm = re.search(rb"(?<!end)stream(?:\r\n|\r|\n)", body)
-        if not sm:
-            continue
-        raw = body[sm.end():]
-        stop = raw.find(b"endstream")
-        if stop >= 0:
-            raw = raw[:stop]
-        try:
-            dec = _inflate_bounded(raw)
-        except zlib.error:
-            continue
+        dec = _obj_stream_text(body, objects={**raw_objects, **objs})
         if dec is None:
             continue
-        fm = re.search(rb"/First (\d+)", body)
-        nm = re.search(rb"/N (\d+)", body)
+        fm = re.search(rb"/First\s+(\d+)", body)
+        nm = re.search(rb"/N\s+(\d+)", body)
         if not (fm and nm):
             continue
         first = _pdf_small_int(fm.group(1))
@@ -6756,19 +7212,19 @@ def _pdf_object_bodies(data: bytes) -> dict:
     return objs
 
 
-def _obj_stream_text(body: bytes):
+def _obj_stream_text(body: bytes, objects=None):
     """The decompressed (or plain) stream of one object body, or None."""
     sm = re.search(rb"(?<!end)stream(?:\r\n|\r|\n)", body)
     if not sm:
         return None
-    raw = body[sm.end():]
-    stop = raw.find(b"endstream")
-    if stop >= 0:
-        raw = raw[:stop]
+    dict_bytes = _pdf_stream_dict_at(body, sm.start())
+    raw = _pdf_stream_raw(body, sm.end(), dict_bytes, objects)
+    if raw is None:
+        return None
     try:
-        return _inflate_bounded(raw)
-    except zlib.error:
-        return raw
+        return _pdf_decode_stream(raw, dict_bytes, objects)
+    except Exception:                                                # noqa: BLE001
+        return None
 
 
 def xfa_live_packets(path: Path) -> dict:
@@ -6786,13 +7242,32 @@ def xfa_live_packets(path: Path) -> dict:
     if data is None:
         return out
     objs = _pdf_object_bodies(data)
+    resolve = {**_pdf_object_table(data), **objs}
     out["all_datasets"] = len(_xfa_dataset_packets(data))
-    acro = [(num, body) for num, body in objs.items() if re.search(rb"/XFA[\s/\[]", body)]
-    if not acro:
-        return out
-    # An incremental update appends: the object with the HIGHEST number is the
-    # live AcroForm (a later save never lowers an object number).
-    num, body = max(acro, key=lambda kv: kv[0])
+    body = None
+    root_match = list(re.finditer(rb"/Root\s+(\d+)\s+0\s+R", data))
+    if root_match:
+        root_num = _pdf_small_int(root_match[-1].group(1))
+        catalog = objs.get(root_num) if root_num is not None else None
+        if catalog is not None:
+            acro_match = re.search(rb"/AcroForm\s+(\d+)\s+0\s+R", catalog)
+            if acro_match:
+                acro_num = _pdf_small_int(acro_match.group(1))
+                candidate = objs.get(acro_num) if acro_num is not None else None
+                if candidate is not None and re.search(rb"/XFA[\s/\[]", candidate):
+                    body = candidate
+            else:
+                direct = re.search(rb"/AcroForm\s*(<<.*?>>)", catalog, re.S)
+                if direct and re.search(rb"/XFA[\s/\[]", direct.group(1)):
+                    body = direct.group(1)
+    if body is None:
+        acro = [(num, body) for num, body in objs.items()
+                if re.search(rb"/XFA[\s/\[]", body)]
+        if not acro:
+            return out
+        # Fallback for a file whose catalog/AcroForm reference cannot be read:
+        # an incremental update appends a later object number.
+        num, body = max(acro, key=lambda kv: kv[0])
     m = re.search(rb"/XFA\s*\[(.*?)\]", body, re.S)
     if m:
         for name, onum in re.findall(rb"\(([^)]*)\)\s*(\d+)\s+0\s+R", m.group(1)):
@@ -6803,13 +7278,15 @@ def xfa_live_packets(path: Path) -> dict:
             if onum is None:
                 continue
             pbody = objs.get(onum)
-            text = _obj_stream_text(pbody) if pbody is not None else None
+            text = (_obj_stream_text(pbody, objects=resolve)
+                    if pbody is not None else None)
             if text is None:
                 continue
             if b"xfa:datasets" in text or b"<xfa:data" in text:
-                answers = [(em.group(1), em.group(2).strip())
-                           for em in XFA_LEAF_RE.finditer(text.decode("utf-8", "replace"))
-                           if em.group(2).strip()]
+                answers = [(name, value)
+                           for name, value in _xfa_leaf_values(
+                               text.decode("utf-8", "replace"))
+                           if value.strip()]
                 out["packets"][pname] = (onum, len(answers), text)
             else:
                 out["packets"][pname] = (onum, 0, text)
@@ -6821,11 +7298,12 @@ def xfa_live_packets(path: Path) -> dict:
         if sm:
             onum = _pdf_small_int(sm.group(1))
             if onum is not None:
-                text = _obj_stream_text(objs.get(onum, b""))
+                text = _obj_stream_text(objs.get(onum, b""), objects=resolve)
                 if text and b"xfa:data" in text:
-                    answers = [(em.group(1), em.group(2).strip())
-                               for em in XFA_LEAF_RE.finditer(text.decode("utf-8", "replace"))
-                               if em.group(2).strip()]
+                    answers = [(name, value)
+                               for name, value in _xfa_leaf_values(
+                                   text.decode("utf-8", "replace"))
+                               if value.strip()]
                     out["packets"]["<single-stream>"] = (onum, len(answers), text)
                     out["resolved"] = True
     out["live_datasets"] = [k for k, v in out["packets"].items()
@@ -6864,14 +7342,20 @@ def _xfa_packet_summary(path: Path) -> dict:
         out["live_answers"] = max(out["live_answers"], int(count))
     live_texts = {v[2].decode("utf-8", "replace")
                   for v in (live.get("packets") or {}).values() if v[2]}
-    for _off, text in _xfa_dataset_packets(data):
+    for rec in _xfa_dataset_packet_records(data):
+        text = rec["text"]
         if not out["resolved"] or text in live_texts:
             continue
         # A dataset packet the /XFA array does not name: a stale copy from an
         # earlier save. Its own answer count is what a reader taking "the first
         # packet" would see.
-        answers = sum(1 for em in XFA_LEAF_RE.finditer(text) if em.group(2).strip())
+        answers = sum(1 for _name, value in _xfa_leaf_values(text)
+                      if value.strip())
         out["stale_answers"] = max(out["stale_answers"], answers)
+        onum = rec.get("object")
+        if onum is not None and onum not in out["stale_objects"]:
+            out["stale_objects"].append(onum)
+    out["stale_objects"].sort()
     return out
 
 
@@ -6897,15 +7381,16 @@ def xfa_dataset_answers(path: Path, limit: int = 400) -> list:
             text = live["packets"].get(name, (None, 0, None))[2]
             if not text:
                 continue
-            answers = [(em.group(1), em.group(2).strip())
-                       for em in XFA_LEAF_RE.finditer(text.decode("utf-8", "replace"))
-                       if em.group(2).strip()]
+            answers = [(name, value)
+                       for name, value in _xfa_leaf_values(
+                           text.decode("utf-8", "replace"))
+                       if value.strip()]
             if answers:
                 return answers if limit is None else answers[:limit]
     best = []
     for _off, text in _xfa_dataset_packets(data):
-        answers = [(em.group(1), em.group(2).strip())
-                   for em in XFA_LEAF_RE.finditer(text) if em.group(2).strip()]
+        answers = [(name, value) for name, value in _xfa_leaf_values(text)
+                   if value.strip()]
         if len(answers) > len(best):
             best = answers
     return best if limit is None else best[:limit]

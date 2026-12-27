@@ -39,6 +39,7 @@ import stat
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+import xml.parsers.expat as expat
 import zlib
 from pathlib import Path
 from typing import Optional
@@ -269,16 +270,20 @@ class _Parser:
             raise PdfError("expected a PDF hex string")
         self.pos += 1
         chars = bytearray()
+        closed = False
         while self.pos < len(data):
             ch = data[self.pos]
             self.pos += 1
             if ch == 0x3E:
+                closed = True
                 break
             if ch in _WS:
                 continue
             if chr(ch) not in "0123456789abcdefABCDEF":
                 raise PdfError("invalid PDF hex string")
             chars.append(ch)
+        if not closed:
+            raise PdfError("unterminated PDF hex string")
         if len(chars) % 2:
             chars.append(0x30)
         return bytes.fromhex(chars.decode("ascii"))
@@ -363,14 +368,53 @@ def _apply_predictor(data: bytes, parms) -> bytes:
     row_len = (columns * colors * bits + 7) // 8
     bpp = max(1, (colors * bits + 7) // 8)
     if predictor == 2:
-        rows = len(data) // row_len
+        if bits <= 0 or colors <= 0 or columns <= 0:
+            raise PdfError("TIFF-predictor PDF stream has invalid parameters")
         if len(data) % row_len:
             raise PdfError("TIFF-predictor PDF stream has a partial row")
-        out = bytearray(data)
+        rows = len(data) // row_len
+        sample_count = columns * colors
+        mask = (1 << bits) - 1
+        if bits == 8:
+            out = bytearray(data)
+            for r in range(rows):
+                base = r * row_len
+                for i in range(colors, row_len):
+                    out[base + i] = (out[base + i] + out[base + i - colors]) & 0xFF
+            return bytes(out)
+        out = bytearray()
+        if bits % 8 == 0:
+            sample_bytes = bits // 8
+            for r in range(rows):
+                row = data[r * row_len:(r + 1) * row_len]
+                vals = [
+                    int.from_bytes(row[i * sample_bytes:(i + 1) * sample_bytes], "big")
+                    for i in range(sample_count)
+                ]
+                for i in range(colors, sample_count):
+                    vals[i] = (vals[i] + vals[i - colors]) & mask
+                out += b"".join(v.to_bytes(sample_bytes, "big") for v in vals)
+            return bytes(out)
+        total_bits = row_len * 8
+        pad_bits = total_bits - sample_count * bits
+        if pad_bits < 0:
+            raise PdfError("TIFF-predictor PDF stream row is too short")
         for r in range(rows):
-            base = r * row_len
-            for i in range(bpp, row_len):
-                out[base + i] = (out[base + i] + out[base + i - bpp]) & 0xFF
+            row = data[r * row_len:(r + 1) * row_len]
+            row_bits = int.from_bytes(row, "big")
+            vals = []
+            shift = total_bits - bits
+            for _ in range(sample_count):
+                vals.append((row_bits >> shift) & mask)
+                shift -= bits
+            for i in range(colors, sample_count):
+                vals[i] = (vals[i] + vals[i - colors]) & mask
+            packed = 0
+            for value in vals:
+                packed = (packed << bits) | value
+            if pad_bits:
+                packed = (packed << pad_bits) | (row_bits & ((1 << pad_bits) - 1))
+            out += packed.to_bytes(row_len, "big")
         return bytes(out)
     if predictor < 10 or predictor > 15:
         raise PdfError(f"unsupported PDF predictor {predictor}")
@@ -465,11 +509,17 @@ def _decode_stream_data(raw: bytes, dictionary: dict, doc=None) -> bytes:
                 if n == 128:
                     break
                 if n < 128:
-                    out += data[i:i + n + 1]
+                    chunk = data[i:i + n + 1]
+                    if len(out) + len(chunk) > MAX_PART_BYTES:
+                        raise PdfError("RunLengthDecode PDF stream exceeds the part budget")
+                    out += chunk
                     i += n + 1
                 else:
                     if i < len(data):
-                        out += bytes([data[i]]) * (257 - n)
+                        count = 257 - n
+                        if len(out) + count > MAX_PART_BYTES:
+                            raise PdfError("RunLengthDecode PDF stream exceeds the part budget")
+                        out += bytes([data[i]]) * count
                         i += 1
             data = bytes(out)
         else:
@@ -545,8 +595,8 @@ def _xref_stream_entries(stream: PdfStream):
                 cursor += width
             typ = fields[0] if fields[0] is not None else 1
             if typ == 0:
-                continue
-            if typ == 1:
+                entries[start + i] = (0, 0, 0)
+            elif typ == 1:
                 entries[start + i] = (1, int(fields[1] or 0), int(fields[2] or 0))
             elif typ == 2:
                 entries[start + i] = (2, int(fields[1] or 0), int(fields[2] or 0))
@@ -571,6 +621,9 @@ class PdfDocument:
         self._load_xref()
         if "/Encrypt" in self.trailer:
             raise PdfError("encrypted PDFs are not edited by this helper")
+        if self._is_pdfa():
+            raise PdfError(
+                "PDF/A documents are never edited by this helper (E14)")
 
     def _read_startxref(self) -> int:
         matches = list(re.finditer(rb"startxref\s+(\d+)", self.data))
@@ -610,6 +663,8 @@ class PdfDocument:
                         raise PdfError("invalid cross-reference entry")
                     if m2.group(3) == b"n":
                         entries[start + i] = (1, int(m2.group(1)), int(m2.group(2)))
+                    else:
+                        entries[start + i] = (0, 0, 0)
                     p.pos += m2.end()
         num, gen, obj = _parse_indirect(data, offset, None)
         if not isinstance(obj, PdfStream) or str(obj.dictionary.get("/Type")) != "/XRef":
@@ -660,6 +715,8 @@ class PdfDocument:
         if entry is None:
             raise PdfError(f"PDF object {num} is not in the cross-reference table")
         typ, second, third = entry
+        if typ == 0:
+            raise PdfError(f"PDF object {num} is free in the cross-reference table")
         if typ == 1:
             got_num, _got_gen, value = _parse_indirect(self.data, second, self)
             if got_num != num:
@@ -690,6 +747,49 @@ class PdfDocument:
             return value
         raise PdfError(f"unsupported xref entry type {typ} for object {num}")
 
+    def _is_pdfa(self) -> bool:
+        try:
+            root = self.catalog()
+        except Exception:
+            return False
+        try:
+            intents = self.resolve(root.get("/OutputIntents"))
+            if isinstance(intents, list):
+                for item in intents:
+                    intent = self.resolve(item)
+                    if (isinstance(intent, dict)
+                            and str(intent.get("/S")) in ("/GTS_PDFA1", "/GTS_PDFA2")):
+                        return True
+        except Exception:
+            pass
+        try:
+            meta = root.get("/Metadata")
+            if meta is not None:
+                meta_obj = self.resolve(meta)
+                if isinstance(meta_obj, PdfStream):
+                    data = meta_obj.data()
+                elif isinstance(meta_obj, bytes):
+                    data = meta_obj
+                else:
+                    data = b""
+                if re.search(
+                        rb"pdfaid\s*:\s*(?:part|conformance)\b"
+                        rb"|www\.aiim\.org/pdfa/ns/id",
+                        data, re.I):
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def _acroform_has_field_layer(self, acro: dict) -> bool:
+        try:
+            fields = self.resolve(acro.get("/Fields"))
+        except Exception:
+            return False
+        if isinstance(fields, list) and fields:
+            return True
+        return acro.get("/V") is not None
+
     def catalog(self) -> dict:
         root = self.resolve(self.trailer.get("/Root"))
         if not isinstance(root, dict):
@@ -711,6 +811,11 @@ class PdfDocument:
             )
         if not isinstance(xfa, list) or len(xfa) % 2:
             raise XfaError("the XFA entry is not a valid packet array")
+        if self._acroform_has_field_layer(acro):
+            raise XfaError(
+                "this PDF is a hybrid AcroForm+XFA form whose answers need "
+                "AcroForm field updates; refusing to edit only the datasets "
+                "packet (record manual-required)")
         packets = {}
         refs = {}
         for i in range(0, len(xfa), 2):
@@ -776,6 +881,134 @@ def _serialize(root) -> bytes:
     # ElementTree writes a CR as a literal CR; the next XML parse would fold
     # it to LF, so preserve it as a character reference.
     return xml.replace(b"\r", b"&#13;")
+
+
+def _xml_escape_text(value: str) -> str:
+    return (value.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\r", "&#13;"))
+
+
+def _xml_start_tag_end(raw: bytes, start: int) -> int:
+    quote = None
+    i = start + 1
+    while i < len(raw):
+        ch = raw[i:i + 1]
+        if quote is not None:
+            if ch == quote:
+                quote = None
+        elif ch in (b'"', b"'"):
+            quote = ch
+        elif ch == b">":
+            return i + 1
+        i += 1
+    raise XfaError("the datasets packet has an unterminated XML tag")
+
+
+def _xml_layout_tree(raw: bytes) -> dict:
+    """Element tree with byte offsets, parsed by expat (comments/PIs preserved)."""
+    parser = expat.ParserCreate()
+    stack = []
+    roots = []
+
+    def start(name, attrs):
+        idx = parser.CurrentByteIndex
+        tag_end = _xml_start_tag_end(raw, idx)
+        qname = name
+        local = qname.rsplit(":", 1)[-1]
+        segment = raw[idx:tag_end]
+        self_closing = bool(re.search(rb"/\s*>$", segment))
+        node = {"name": local, "qname": qname, "start": idx,
+                "open_end": tag_end, "end": None,
+                "self_closing": self_closing, "children": []}
+        if stack:
+            stack[-1]["children"].append(node)
+        else:
+            roots.append(node)
+        stack.append(node)
+
+    def end(name):
+        idx = parser.CurrentByteIndex
+        if stack:
+            node = stack.pop()
+            node["end"] = idx
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    try:
+        parser.Parse(raw, True)
+    except expat.ExpatError as exc:
+        raise XfaError(f"the datasets packet is not valid XML: {exc}") from exc
+    if not roots:
+        raise XfaError("the datasets packet is empty")
+    return roots[0]
+
+
+def _xml_leaf_layout(root):
+    """path -> layout node for every leaf, matching `_walk_leaves` indices."""
+    out = {}
+
+    def walk(node, prefix=()):
+        children = node["children"]
+        if not children:
+            if prefix:
+                out["/".join(prefix)] = node
+            return
+        counts = {}
+        for child in children:
+            counts[child["name"]] = counts.get(child["name"], 0) + 1
+        seen = {}
+        for child in children:
+            name = child["name"]
+            seen[name] = seen.get(name, 0) + 1
+            segment = name if counts[name] == 1 else f"{name}[{seen[name]}]"
+            walk(child, prefix + (segment,))
+
+    walk(root)
+    return out
+
+
+def _serialize_leaf_edits(raw: bytes, targets: dict) -> bytes:
+    """Replace only the edited leaf text spans, preserving all other XML bytes."""
+    tree = _xml_layout_tree(raw)
+    data_node = None
+    for child in tree["children"]:
+        if child["name"] == "data":
+            data_node = child
+            break
+    if data_node is None:
+        raise XfaError("the datasets packet has no xfa:data element")
+    root_node = data_node["children"][0] if len(data_node["children"]) == 1 else data_node
+    spans = _xml_leaf_layout(root_node)
+    edits = []
+    for path, value in targets.items():
+        node = spans.get(path)
+        if node is None:
+            raise XfaError(f"internal check failed: field {path!r} has no XML span")
+        if node["self_closing"]:
+            if not value:
+                continue
+            open_tag = raw[node["start"]:node["open_end"]]
+            m = re.match(rb"<\s*([^\s/>]+)", open_tag)
+            qname = m.group(1) if m else node["qname"].encode("utf-8")
+            fixed = re.sub(rb"/\s*>$", b">", open_tag)
+            replacement = (fixed + _xml_escape_text(value).encode("utf-8")
+                           + b"</" + qname + b">")
+            edits.append((node["start"], node["open_end"], replacement))
+        else:
+            replacement = _xml_escape_text(value).encode("utf-8")
+            edits.append((node["open_end"], node["end"], replacement))
+    out = bytearray()
+    cursor = 0
+    for start, end, replacement in sorted(edits, key=lambda item: item[0]):
+        if start < cursor:
+            raise XfaError("internal check failed: overlapping XML edits")
+        out += raw[cursor:start]
+        out += replacement
+        cursor = end
+    out += raw[cursor:]
+    return bytes(out)
 
 
 def _walk_leaves(el, prefix=()):
@@ -968,13 +1201,18 @@ def _collect_edits(args):
                 edits.append((str(path), _text_value(value, str(path))))
         elif isinstance(payload, list):
             for entry in payload:
-                if not isinstance(entry, dict) or "path" not in entry:
+                if (not isinstance(entry, dict) or "path" not in entry
+                        or "value" not in entry):
                     raise XfaError(
                         "edits JSON list entries must be objects with a 'path' "
                         "and 'value'"
                     )
+                if entry["value"] is None:
+                    raise XfaError(
+                        f"{entry['path']}: value must be a string or number, got null"
+                    )
                 edits.append(
-                    (str(entry["path"]), _text_value(entry.get("value"), str(entry["path"])))
+                    (str(entry["path"]), _text_value(entry["value"], str(entry["path"])))
                 )
         else:
             raise XfaError("edits JSON must be an object or a list of objects")
@@ -1160,7 +1398,7 @@ def cmd_set(args):
             "internal check failed: serializing the XML changed fields other "
             "than the requested ones"
         )
-    xml = _serialize(datasets_root)
+    xml = _serialize_leaf_edits(stream.data(), targets)
     new_data = _replace_dataset_stream(doc, ref, stream, xml)
     if new_data[8:len(doc.data)] != doc.data[8:]:
         raise XfaError(

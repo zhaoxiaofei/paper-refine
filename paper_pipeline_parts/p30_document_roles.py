@@ -5,6 +5,8 @@
 # string literal would REPLACE that module's `__doc__` with this file's text
 # (the pre-existing parts made the same choice for the same reason).
 #
+from __future__ import annotations
+
 # The run's DECLARED DOCUMENT ROLES. A package records which file is the main
 # manuscript, which is the cover letter, which is the supplement and which are
 # attachments, so no file-NAME heuristic has to guess. The guess is what dropped

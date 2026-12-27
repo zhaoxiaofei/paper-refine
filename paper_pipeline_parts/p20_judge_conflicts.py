@@ -1968,6 +1968,9 @@ def _increment_counter_name(name: str):
 
     index = None
     for candidate in (1, 2):
+        if candidate == 2 and not re.fullmatch(
+                r"(?i)(?:submit|submission|submitted)[A-Za-z0-9_]*", parts[0] or ""):
+            continue
         if candidate < len(parts) and re.fullmatch(r"0*[1-9]\d*", parts[candidate] or ""):
             if _in_date_run(candidate):
                 continue
@@ -2028,8 +2031,11 @@ def _increment_final_clean_counters(dirp: Path) -> dict:
     for p in sorted(_iter_tree_files(dirp, gaps=_walk_gaps)):
         if not p.is_file():
             continue
-        if is_evidence_rel(p.relative_to(dirp).as_posix()):
+        rel = p.relative_to(dirp).as_posix()
+        if is_evidence_rel(rel):
             raw_data_skipped += 1
+            continue
+        if any(part in ("code", "figures") for part in Path(rel).parts[:-1]):
             continue
         files.append(p)
     # The counter runs on the pipeline's OWN copy of the package, so it owns the

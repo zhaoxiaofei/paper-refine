@@ -2821,6 +2821,8 @@ def docx_document_role(name, manuscript_names=()) -> str:
         return "main"
     if "letter" in tokens and not _reply:
         return "cover"
+    if "scope" in tokens and "statement" in tokens:
+        return "other"
     return "main"
 
 
@@ -2829,6 +2831,11 @@ _DECLARED_ROLE_TEMPLATE = {
     "cover_letter": "cover",
     "supplementary_information": "supp",
     "supplementary_file": "supp",
+    "response_to_reviewers": "other",
+    "figure": "other",
+    "archive": "other",
+    "evidence": "other",
+    "other": "other",
 }
 
 
@@ -4098,8 +4105,10 @@ def scan_template_conformance(sources: list, requirements: dict,
                     want = supp_ids or main_ids
                     want_tpl = (word_template_supplementary
                                 if supp_ids else word_template)
-                else:
+                elif role == "main":
                     want, want_tpl = main_ids, word_template
+                else:
+                    continue
                 if not want or want_tpl is None:
                     continue
                 missing = sorted(want - set(_docx_style_ids(path)))

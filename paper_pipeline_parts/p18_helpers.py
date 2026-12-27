@@ -3495,8 +3495,13 @@ def scan_lengths_in_sources(sources: list, profile=None) -> dict:
                 continue
             doc = prefix + rel
             ext = p.suffix.lower()
-            if package_document_role(p.name, manuscript_names) == "supp":
-                skipped.append(doc)         # supplementary text is not under the article caps
+            role = package_document_role(p.name, manuscript_names)
+            try:
+                declared = declared_document_role(p.name)
+            except NameError:
+                declared = ()
+            if role in ("supp", "other") or (declared and role not in ("main", "cover")):
+                skipped.append(doc)         # supplementary/attachment text is not under the article caps
                 continue
             lines, caption_spans, abstract_end = None, [], None
             if ext in LENGTH_DOCX_EXTS:
@@ -3559,16 +3564,18 @@ def scan_lengths_in_sources(sources: list, profile=None) -> dict:
                 continue
             else:
                 continue
-            if _is_cover_letter_lines(lines, p.name, manuscript_names):
+            is_cover = ((role == "cover") if declared
+                        else _is_cover_letter_lines(lines, p.name, manuscript_names))
+            if is_cover:
                 docs.add(doc)
                 rows.append(_cover_letter_row(lines, doc, limits=limits, profile=prof))
                 continue
+            whole_doc_as_main = (role == "main") if declared else bool(
+                _name_is_article_type_manuscript(p.name, manuscript_names))
             found = _length_rows_for_lines(lines, doc, caption_spans=caption_spans,
                                            abstract_end=abstract_end, limits=limits,
                                            counting=prof.counting,
-                                           whole_doc_as_main=bool(
-                                               _name_is_article_type_manuscript(
-                                                   p.name, manuscript_names)))
+                                           whole_doc_as_main=whole_doc_as_main)
             if not found:
                 skipped.append(doc)
                 continue

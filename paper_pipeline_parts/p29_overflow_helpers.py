@@ -879,8 +879,11 @@ def final_clean_readme_text(ctx: Ctx, certification: dict, final: dict,
         _sz = fc.get("submission_zip")
         _sz = _sz if isinstance(_sz, dict) else {}
         if _sz.get("ok") and _sz.get("path"):
+            _extra = [str(x) for x in (_sz.get("extra_files") or [])]
+            _extra_txt = (" + " + ", ".join(f"`{x}`" for x in _extra)) if _extra else ""
             L.append(f"- the uploadable submission is `{_sz['path']}` "
-                     f"({_sz.get('files', '?')} `submi*` file(s), {_sz.get('bytes', '?')} bytes); "
+                     f"({_sz.get('submitted_files', _sz.get('files', '?'))} submitted "
+                     f"file(s){_extra_txt}, {_sz.get('bytes', '?')} bytes); "
                      f"the corpus archive above is for hand-over, not for the journal.")
         elif _sz.get("path") and not _sz.get("ok"):
             L.append(f"- NO submission archive was written ({_sz.get('error') or 'unknown error'}).")
@@ -3103,6 +3106,21 @@ def _final_clean_file_counts(final_clean: dict) -> tuple:
         except OSError:
             total = judged
     return judged, max(0, total - judged), max(total, judged)
+
+
+def _pdf_text_with_xfa_answers(path: Path) -> str:
+    """PDF text with the live XFA datasets answers appended (PKG-16 forms)."""
+    text = _pdf_text(path)
+    fmt = _format_module()
+    if fmt is not None and hasattr(fmt, "xfa_dataset_answers"):
+        try:
+            answers = fmt.xfa_dataset_answers(path, limit=None)
+        except Exception:                                            # noqa: BLE001
+            answers = []
+        if answers:
+            extra = "\n".join(f"{name}: {value}" for name, value in answers)
+            text = (text + "\n" + extra) if text else extra
+    return text
 
 
 def handoff_todo_readiness_findings(hyg, final_clean, atc, handoff_recorded) -> list:

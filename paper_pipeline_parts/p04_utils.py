@@ -4779,8 +4779,8 @@ def normalize_formatting_in_dir(dirp: Path, policy: dict, label: str,
                 cover = template.get("cover")
                 return Path(cover) if cover else None
             supp = template.get("supplementary")
-            if supp and role == "supp":
-                return supp
+            if supp and role == "supp": return supp
+            if role not in ("main", "supp"): return None
             return template.get("main")
         p = Path(template)
         # A single template path: it may be the cover-letter template itself,
@@ -6768,9 +6768,9 @@ def template_for_package_file(path: Path, templates: dict, manuscript_names=()):
     if role == "cover":
         cover = templates.get("cover")
         return Path(cover) if cover else None
+    if role not in ("main", "supp"): return None
     supp = templates.get("supplementary")
-    if supp and role == "supp":
-        return Path(supp)
+    if supp and role == "supp": return Path(supp)
     main = templates.get("main")
     return Path(main) if main else None
 
@@ -6925,26 +6925,28 @@ def rebuild_package_from_templates(templates: dict, src: Path, dest: Path,
             shutil.copy2(p, target)
             files.append({"file": p.relative_to(src).as_posix(), "kind": "copied"})
             continue
+        role = package_document_role(p.name, manuscript_names)
         tpl = template_for_package_file(p, templates, manuscript_names)
-        if tpl is None and package_document_role(p.name, manuscript_names) == "cover":
-            # The venue ships no cover-letter template: the letter follows the
-            # guideline/academic-convention chain, so it is carried as authored
-            # -- NOT an error, and never restyled with the manuscript template.
-            note = ("cover letter: no cover-letter template for this venue; kept as "
-                    "authored (journal guidelines, then academic convention)")
+        if tpl is None and role in ("cover", "other"):
+            # A role with no template is carried as authored, not restyled.
             warning = ""
-            if templates.get("main"):
-                carried = sorted(_manuscript_front_matter_styles(Path(templates["main"]))
-                                 & _style_usage(p))
-                if carried:
-                    warning = ("the letter still carries the manuscript template's front-matter "
-                               f"style(s) {', '.join(carried)}: restyle it as a plain submission "
-                               "letter")
+            if role == "cover":
+                note = ("cover letter: no cover-letter template for this venue; kept as "
+                        "authored (journal guidelines, then academic convention)")
+                if templates.get("main"):
+                    carried = sorted(_manuscript_front_matter_styles(Path(templates["main"]))
+                                     & _style_usage(p))
+                    if carried:
+                        warning = ("the letter still carries the manuscript template's "
+                                   f"front-matter style(s) {', '.join(carried)}: restyle it "
+                                   "as a plain submission letter")
+            else:
+                note = ("non-manuscript document role: no Word template applies; "
+                        "kept as authored")
             shutil.copy2(p, target)
             entry = {"file": p.relative_to(src).as_posix(), "kind": "copied",
                      "ok": True, "note": note}
-            if warning:
-                entry["warning"] = warning
+            if warning: entry["warning"] = warning
             files.append(entry)
             continue
         rep = mod.apply_word_template(p, target, tpl, containers=containers) if tpl else \
@@ -9638,7 +9640,8 @@ def is_author_to_complete_readme_name(name: str) -> bool:
     The distinct predicate exists because the PACKAGE-side hygiene must NOT
     treat it like an author's stray internal note: it is the deliberate
     hand-off surface of `author_to_complete: readme`, it sits beside the cover
-    letter and main text, and it must survive into the published package.
+    letter and main text; it survives as the delivered author checklist SIBLING
+    (`corpus.author_to_complete.md`, bookkeeping for judged corpus/digest/submission).
     """
     return (str(name or "").strip().lower()
             == AUTHOR_TO_COMPLETE_README.lower())

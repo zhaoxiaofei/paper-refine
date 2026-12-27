@@ -1926,7 +1926,7 @@ def _tool_tokens(text: str) -> set:
 
 def _form_text(path: Path) -> str:
     if path.suffix.lower() == ".pdf":
-        return _pdf_text(path)
+        return _pdf_text_with_xfa_answers(path)
     if path.suffix.lower() == ".docx":
         return "\n".join(_docx_paragraphs(path) or [])
     if path.suffix.lower() == ".doc":
@@ -1944,11 +1944,15 @@ def _form_text(path: Path) -> str:
 def scan_form_software_coverage(root: Path, limit: int = 12) -> list:
     """PKG-16: the required form's software list omits tools the paper names."""
     root = Path(root)
+    _decl, is_submitted = declared_submission_filter(root)
     forms = []
     mains = []
     other_mains = []
     for p in sorted(_iter_tree_files(root)):
         if not p.is_file():
+            continue
+        rel = p.relative_to(root).as_posix()
+        if is_evidence_rel(rel) or is_non_manuscript_rel(rel) or not is_submitted(rel):
             continue
         low = p.name.lower()
         if ("reporting" in low and "summary" in low) and p.suffix.lower() in (
@@ -5433,9 +5437,11 @@ def package_display_item_rows(root: Path, areas=None, limit: int = 20) -> list:
     embedded = sum(len(v) for v in embedded_media_digests(root, doc_rels).values()) \
         if cited and doc_rels else 0
     for label, (rel, line, text) in sorted(cited.items()):
-        if label in carried_labels:
+        base_label = re.sub(r"[a-z]$", "", label)
+        if label in carried_labels or (base_label and base_label in carried_labels):
             continue
-        where = absent_labels.get(label) or []
+        where = (absent_labels.get(label)
+                 or (absent_labels.get(base_label) if base_label else None) or [])
         detail = (f"this document cites {text!r}, and the submission carries no figure file for "
                   f"that item")
         if where:
@@ -6201,9 +6207,8 @@ def publish_final_clean(ctx: Ctx, final: dict, certified: bool, reason: str = ""
             _hreadme = write_published_handoff_readme(
                 tmp, open_items, _pub_remap_obj(residuals),
                 target_path=ctx.root / FINAL_CLEAN_AUTHOR_README_NAME,
-                # The pinned corpus still carries the stage's own checklist; the
-                # sibling is the ONE authoritative one and starts from those rows
-                # so the two cannot disagree (F68).
+                # The stage checklist is bookkeeping (not in the published corpus);
+                # open items supply sibling rows (or a present stage copy merges).
                 existing_from=tmp / AUTHOR_TO_COMPLETE_README,
                 remap_text=_pub_remap_text)
             if _hreadme:

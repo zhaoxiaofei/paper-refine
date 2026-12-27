@@ -7310,6 +7310,30 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
     root = Path(root)
     items, problems = [], []
     oi = open_items if isinstance(open_items, dict) else {}
+    _target_probe = (Path(target_path) if target_path is not None
+                     else root / AUTHOR_TO_COMPLETE_README)
+
+    def _external_checklist_text(p: Path) -> bool:
+        """Whether `p` carries stage/author checklist rows (not only the
+        publisher's own previous managed block, which is regenerated)."""
+        if p is None or not Path(p).is_file():
+            return False
+        text = read_text_bounded(Path(p))
+        if not text:
+            return False
+        outer, _managed, _had = _split_managed_handoff_readme(text)
+        prev = AUTHOR_TO_COMPLETE_GENERATED_RE.search(outer)
+        if prev:
+            ids = {x.strip() for x in prev.group(1).split(",") if x.strip()}
+            outer = AUTHOR_TO_COMPLETE_GENERATED_RE.sub("", outer, count=1)
+            if ids:
+                outer = _drop_manual_todo_rows(outer, ids)
+        return bool(manual_todo_rows_from_text(outer)[0]
+                    or _readme_action_rows(outer))
+
+    _has_external_checklist = bool(
+        (existing_from is not None and Path(existing_from).is_file())
+        or _external_checklist_text(_target_probe))
     # "discarded" rows are findings the auditor refused, not work the author
     # owes. Re-emitting one as a checklist item would make it impossible for
     # the author to clear the checklist, and readiness already reports the
@@ -7321,7 +7345,8 @@ def write_published_handoff_readme(root: Path, open_items: dict = None,
         # Rows collected FROM the stage's README checklist (F11) are already
         # in the external text; re-emitting them as ledger rows would duplicate
         # the whole inventory under fresh T-ids.
-        if str(it.get("check") or "").strip() == "author hand-off checklist":
+        if (str(it.get("check") or "").strip() == "author hand-off checklist"
+                and _has_external_checklist):
             continue
         _oi_ledger_items.append(it)
         fid = str(it.get("id") or "").strip()
