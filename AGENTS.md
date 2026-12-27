@@ -49,7 +49,13 @@ changes, follow this order, which is also the rule precedence.
   explicit off is a named gap. Record the setup revision-audit opt-out as a named gap. Champion
   audit is not staged in concern-scoped or auto-promoted rounds, or with fewer than two
   candidates. The post-publication change-history summary is on by default for
-  `decide`/`run-decide`; `--no-change-history` disables it.
+  `decide`/`run-decide`; `--no-change-history` disables it. Its report is a sibling of the
+  published corpus, outside the submission folder.
+- Keep state-revealing bookkeeping outside the submission folder: change history is a sibling of
+  the published corpus, and `setup` moves other bookkeeping artifacts (author-to-complete/
+  author-todo, reports, ledgers, completion signals and the embedded venue record) out of
+  `non-revised/` into `<root>/reports/source-excluded/`. The read-only instruction families and
+  the generated directory manifest stay in `non-revised/`.
 - Preserve source, pristine copy, raw data and external feedback as read-only evidence. Use the
   hierarchy and admitted scope; apply only recorded venue/article-type requirements. Only recorded
   venue rules establish a venue violation; conformance may use academic conventions for

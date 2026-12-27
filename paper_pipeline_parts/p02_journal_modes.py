@@ -996,6 +996,12 @@ PAPER_REFINE_CONFIG_NAME = "paper-refine.config.json"
 # so the certification verdict and the package's provenance live beside it.
 FINAL_CLEAN_README_NAME = FINAL_CLEAN_DIRNAME + ".readme.md"
 FINAL_CLEAN_AUTHOR_README_NAME = FINAL_CLEAN_DIRNAME + ".author_to_complete.md"
+# The change-history summary is a persistent SIBLING, never inside the published
+# corpus: the corpus stays the byte-clean manuscript that the next run reads, and
+# the summary cannot influence a round. Deliberately not in
+# `decision_artifact_name_matches`: a later decision appends to it, never
+# supersedes/archives it.
+FINAL_CLEAN_CHANGE_HISTORY_NAME = FINAL_CLEAN_DIRNAME + ".change_history.md"
 
 
 def _token_doc_in_scope(dirp: Path, rel: str, submitted_only: bool) -> bool:
@@ -1418,6 +1424,52 @@ def is_bookkeeping_name_version(name: str, version=None) -> bool:
     if fn is not None:
         return bool(fn(base, version))
     return bool(BOOKKEEPING_NAME_RE.match(base))
+
+
+# Bookkeeping families `setup` must keep in non-revised/: the stages consume
+# them as read-only inputs, not as submission state. Everything else classified
+# as bookkeeping (author-to-complete/author-todo, change history, reports,
+# ledgers, scan records, completion signals, embedded config) is a state
+# artifact: setup moves it to `<root>/reports/source-excluded/` so it is outside
+# the submission folder every agent reads.
+_SETUP_KEEP_SOURCE_BOOKKEEPING = frozenset({
+    "readme-directory-structure.md",
+    "readme-directory-strucure.md",              # pre-rename spelling
+    "paper-refine-guideline.md",
+    "readme-revision-guideline.md",              # legacy guideline aliases
+    "readme-author-completed-revision-guideline.md",
+    "readme-author-provided-instruction.xml",
+    "readme-author-provided-instruction.md",
+})
+# The decision-status siblings are also state: if a source directory happens to
+# carry them (an operator passed the root's parent, or a hand-built bundle), they
+# must not enter the submission folder. They are not `is_bookkeeping_name`
+# families (they start with `corpus.`), so list them explicitly.
+_SETUP_STATE_SIBLING_NAMES = frozenset({
+    FINAL_CLEAN_README_NAME,
+    FINAL_CLEAN_AUTHOR_README_NAME,
+    FINAL_CLEAN_CHANGE_HISTORY_NAME,
+    FINAL_CLEAN_DIRNAME + ".manifest.json",
+    FINAL_CLEAN_DIRNAME + ".manual_steps.md",
+    FINAL_CLEAN_DIRNAME + ".manual_todo.csv",
+})
+
+
+def is_source_state_bookkeeping(name: str) -> bool:
+    """True for a bookkeeping file that must stay outside the submission folder.
+
+    `setup` keeps the read-only instruction/manifest families in non-revised/
+    and moves every other bookkeeping artifact to reports/source-excluded/.
+    `paper-refine.config.json` is deliberately in the excluded family: setup
+    reads it from --source before the copy, while the submission folder does not
+    need to show the next run's venue/provenance record.
+    """
+    base = str(name or "").strip()
+    if base.lower() in _SETUP_KEEP_SOURCE_BOOKKEEPING:
+        return False
+    if base.lower() in _SETUP_STATE_SIBLING_NAMES:
+        return True
+    return is_bookkeeping_name(base)
 
 
 # Caption start patterns: "Figure 1 |", "Fig. 2.", "Supplementary Figure 3:", ...

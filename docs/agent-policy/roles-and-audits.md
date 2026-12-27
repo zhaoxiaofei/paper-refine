@@ -79,13 +79,13 @@ contain sessions of different classes.
   when repairable rows pass; unresolved residuals or introduced regressions still withhold it.
 * CHANGE-HISTORY SUMMARY — **READ-ONLY.** A post-publication report session, outside the round
   DAG. It reads a deterministic manifest of the submission-file changes and appends one
-  git-commit-style summary to its bookkeeping report `change-history.md` in the published corpus.
-  It edits no submission file and generates no finding, verdict or gate. The orchestrator seeds the
-  prior history file, enforces the append-only prefix, applies only the appended delta, uses a
-  deterministic fallback when an available backend returns no valid summary, and records a
+  git-commit-style summary to the sibling `corpus.change_history.md` outside the published
+  corpus. It edits no submission file and generates no finding, verdict or gate. The orchestrator
+  seeds the prior history file, enforces the append-only prefix, applies only the appended delta,
+  uses a deterministic fallback when an available backend returns no valid summary, and records a
   skipped report when no backend is available. On by default for `decide`/`run-decide`;
-  `--no-change-history` disables it. The report is bookkeeping, excluded from the judged corpus
-  identity and from the submitted set.
+  `--no-change-history` disables it. The sibling report is bookkeeping, outside the submission
+  folder and excluded from the judged corpus identity and the submitted set.
 * JUDGE — **READ-ONLY.** Scores the anonymized comparison (never a finding list or provenance,
   rule 4), re-derives its own bounded discovery pass and files rows on the shared scale (rule 6).
   The scoring result selects the champion under rule 6.

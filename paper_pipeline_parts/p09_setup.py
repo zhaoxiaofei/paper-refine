@@ -848,6 +848,101 @@ def ensure_source_area_dirs(ctx) -> dict:
               f"in {PRISTINE_DIR}/")
     return info
 
+# State-revealing bookkeeping is preserved outside the submission folder. The
+# source copy keeps the read-only instruction/manifest families; every other
+# bookkeeping artifact is moved to `<root>/reports/source-excluded/` so no stage
+# or judge sandbox reads it as submission state.
+SOURCE_EXCLUDED_DIRNAME = "source-excluded"
+
+
+def _source_state_area_protected(rel: str) -> bool:
+    """True when rel lives in an evidence area, including a pre-rename spelling.
+
+    The canonical names are covered by `is_evidence_rel`; this helper is called
+    before setup's legacy-area migrations, so `raw_data/`,
+    `human_review_feedback/` and `llm_review_feedback/` (and their inert
+    `.disabled`/`.off` spellings) must be protected too. Evidence is read-only:
+    moving a bookkeeping-named file out of it would silently drop source data.
+    """
+    if is_evidence_rel(rel):
+        return True
+    top = str(rel or "").replace("\\", "/").lstrip("/").split("/", 1)[0]
+    legacy = [RAW_DATA_SOURCE_LEGACY_DIR,
+              *(old for old, _canonical in LEGACY_FEEDBACK_AREA_NAMES)]
+    for name in legacy:
+        if top == name:
+            return True
+        suffix = top[len(name) + 1:] if top.startswith(name + ".") else ""
+        if suffix.strip().lower() in DISABLED_EVIDENCE_SUFFIXES:
+            return True
+    return False
+
+
+def _move_source_state_bookkeeping(ctx) -> list:
+    """Move non-evidence state bookkeeping out of non-revised/.
+
+    Returns the package-relative paths moved. The files are copied to
+    `<root>/reports/source-excluded/` with that relative layout, then removed
+    from the pristine copy. The protected evidence areas (raw-data/ and the
+    feedback areas) are never touched. A legacy in-corpus `change-history.md`
+    is also seeded into the root's sibling history file for append continuity.
+    """
+    root = Path(ctx.pristine)
+    excluded_root = Path(ctx.reports_dir) / SOURCE_EXCLUDED_DIRNAME
+    moved = []
+    try:
+        files = _iter_tree_files(root)
+    except OSError as exc:
+        print(f"[setup] WARNING: could not scan {root} for source-state files: {exc}",
+              file=sys.stderr)
+        return moved
+    for p in files:
+        try:
+            rel = p.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        if _source_state_area_protected(rel) or not is_source_state_bookkeeping(p.name):
+            continue
+        target = excluded_root / rel
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_bytes_atomic(target, p.read_bytes())
+            try:
+                p.unlink()
+            except OSError:
+                # A copied source directory may still carry its read-only mode;
+                # restore it after removing our own copy of the state file.
+                _mode = stat.S_IMODE(p.parent.stat().st_mode)
+                os.chmod(p.parent, _mode | stat.S_IWUSR | stat.S_IXUSR)
+                try:
+                    p.unlink()
+                finally:
+                    os.chmod(p.parent, _mode)
+        except OSError as exc:
+            print(f"[setup] WARNING: could not move source state file {rel} out of "
+                  f"{PRISTINE_DIR}/: {exc}", file=sys.stderr)
+            continue
+        moved.append(rel)
+    # A pre-relocation in-corpus history becomes the new root's persistent
+    # sibling history; the sibling is outside the submission and `decide`
+    # appends to it there.
+    for rel in moved:
+        p = Path(rel)
+        if p.parent.as_posix() not in ("", ".") or p.name.lower() not in (
+                "change-history.md", "change_history.md",
+                FINAL_CLEAN_CHANGE_HISTORY_NAME):
+            continue
+        target = Path(ctx.root) / FINAL_CLEAN_CHANGE_HISTORY_NAME
+        if target.exists() or target.is_symlink():
+            continue
+        try:
+            write_bytes_atomic(target, (excluded_root / rel).read_bytes())
+        except OSError as exc:
+            print(f"[setup] WARNING: could not keep the legacy change history "
+                  f"outside {PRISTINE_DIR}/: {exc}", file=sys.stderr)
+    return moved
+
+
 AUTO_INFER = "auto-infer"
 # Any of these at a level means "not decided here; ask the next level".
 AUTO_TRIGGERS = ("auto-infer", "auto", "infer")
@@ -3604,6 +3699,11 @@ def cmd_setup(args) -> None:
     # from-setup-source redline compare the operator's tree against a DIFFERENT
     # (migrated) tree and claim the operator had changed it (F11).
     source_manifest_raw = hash_manifest(ctx.pristine)
+    source_state_excluded = _move_source_state_bookkeeping(ctx)
+    if source_state_excluded:
+        print(f"[setup] source state files:      moved {len(source_state_excluded)} "
+              f"bookkeeping file(s) out of {PRISTINE_DIR}/ into "
+              f"reports/{SOURCE_EXCLUDED_DIRNAME}/")
     _raw_mig = migrate_legacy_raw_data_area(ctx)
     report_raw_data_migration(_raw_mig, "setup")
     _fb_mig = migrate_legacy_feedback_areas(ctx)
@@ -4072,6 +4172,7 @@ def cmd_setup(args) -> None:
     ctx.state = {"version": STATE_VERSION, "runs": {}, "rounds": {}, "pinned": [], "log": [],
                  "source_manifest": hash_manifest(ctx.pristine),
                  "source_manifest_raw": source_manifest_raw,
+                 "source_state_excluded": list(source_state_excluded),
                  "original_digest":
                      manifest_digest(manifest_for_sources([(original, "", CORPUS_EXCLUDE_TOP)])),
                  "original_content_fingerprint":

@@ -1519,14 +1519,15 @@ def evidence_area_of(rel: str) -> str:
 # =====================================================================
 # CHANGE-HISTORY SUMMARY (post-publication, report-only)
 # =====================================================================
-# The final corpus carries a bookkeeping `change-history.md`. A lightweight LLM
+# The final corpus's change record is the persistent SIBLING
+# `corpus.change_history.md`, outside the submission folder. A lightweight LLM
 # session receives a DETERMINISTIC manifest of the submission-file changes and
-# appends one git-commit-style summary to the staged history file. The
-# orchestrator seeds that file from the previous publication, enforces the
-# append-only prefix, and applies only the appended delta to the final corpus.
-# All facts, the fallback summary, the idempotency marker and the write scope
-# are deterministic code; the LLM writes prose only. This stage is not in the
-# round DAG and never feeds selection, ranking, certification or readiness.
+# appends one git-commit-style summary to its staged `change-history.md`; the
+# orchestrator seeds that file from the previous sibling history, enforces the
+# append-only prefix, and applies only the appended delta to the sibling. All
+# facts, the fallback summary, the idempotency marker and the write scope are
+# deterministic code; the LLM writes prose only. This stage is not in the round
+# DAG and never feeds selection, ranking, certification or readiness.
 CHANGE_HISTORY_FILENAME = "change-history.md"
 CHANGE_HISTORY_TITLE = "# Change history\n\n"
 CHANGE_HISTORY_TIMEOUT = 6 * 3600
@@ -1889,7 +1890,9 @@ def _change_history_manifest(ctx, tmp: Path, dst: Path, digest: str,
     lines = [
         "# Deterministic change manifest",
         "",
-        "Use only these facts. The published corpus file is `change-history.md`.",
+        "Use only these facts. The deliverable in this sandbox is `change-history.md`; "
+        f"the orchestrator publishes it to the sibling `{FINAL_CLEAN_CHANGE_HISTORY_NAME}`, "
+        "outside the submission folder.",
         "",
         f"- Root: `{Path(getattr(ctx, 'root', '')).name}`",
         f"- Final corpus: `{dst.name}`",
@@ -2201,22 +2204,43 @@ def _publish_change_history_impl(ctx, tmp: Path, dst: Path, renamed: int = 0) ->
     cfg = getattr(ctx, "_change_history", None)
     cfg = cfg if isinstance(cfg, dict) else None
     enabled = bool(cfg.get("enabled")) if cfg else False
-    old_bytes = _change_history_read(dst / CHANGE_HISTORY_FILENAME)
+    history_path = Path(ctx.root) / FINAL_CLEAN_CHANGE_HISTORY_NAME
+    # The persistent history is the root-level sibling, never a file in the
+    # submission folder. A pre-relocation root may still carry it inside the
+    # final corpus; migrate it once so no bytes are lost.
+    old_bytes = _change_history_read(history_path)
     if old_bytes is None:
-        old_bytes = _change_history_read(tmp / CHANGE_HISTORY_FILENAME)
-    if old_bytes is None:
+        legacy = [dst / CHANGE_HISTORY_FILENAME, tmp / CHANGE_HISTORY_FILENAME]
         pristine = getattr(ctx, "pristine", None)
         if pristine:
-            old_bytes = _change_history_read(Path(pristine) / CHANGE_HISTORY_FILENAME)
+            legacy.append(Path(pristine) / CHANGE_HISTORY_FILENAME)
+        for candidate in legacy:
+            old_bytes = _change_history_read(candidate)
+            if old_bytes is None:
+                continue
+            try:
+                write_bytes_atomic(history_path, old_bytes)
+            except OSError as exc:
+                print(f"[decide] change-history: WARNING: could not move the previous "
+                      f"history out of the submission folder ({exc})")
+                _change_history_write_report(ctx, {
+                    "generated": utcnow(), "enabled": enabled, "status": "error",
+                    "history_path": str(history_path), "final_corpus": str(dst),
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "agent": None, "fallback": False, "summary": None})
+                return
+            break
+    # The staged final corpus must stay free of the state file even if a
+    # pre-relocation winner/source carried it; its bytes were migrated above.
+    legacy_tmp = tmp / CHANGE_HISTORY_FILENAME
+    if legacy_tmp.is_file() or legacy_tmp.is_symlink():
+        try:
+            rmtree_force(legacy_tmp)
+        except OSError as exc:
+            print(f"[decide] change-history: WARNING: could not remove the legacy "
+                  f"in-corpus history ({exc})")
     old_exists = old_bytes is not None
     old_text = old_bytes.decode("utf-8", "replace") if old_exists else ""
-    if old_exists:
-        try:
-            write_bytes_atomic(tmp / CHANGE_HISTORY_FILENAME, old_bytes)
-        except OSError as exc:
-            print(f"[decide] change-history: WARNING: could not preserve the previous "
-                  f"history ({exc})")
-            return
     if cfg is None:
         return
     if not enabled:
@@ -2224,7 +2248,7 @@ def _publish_change_history_impl(ctx, tmp: Path, dst: Path, renamed: int = 0) ->
               + (" (existing history preserved)" if old_exists else ""))
         _change_history_write_report(ctx, {
             "generated": utcnow(), "enabled": False, "status": "off",
-            "history_path": str(dst / CHANGE_HISTORY_FILENAME),
+            "history_path": str(history_path),
             "final_corpus": str(dst), "preserved": old_exists,
             "agent": None, "fallback": False, "summary": None})
         return
@@ -2232,10 +2256,10 @@ def _publish_change_history_impl(ctx, tmp: Path, dst: Path, renamed: int = 0) ->
     marker = _change_history_marker(digest)
     if old_exists and marker in old_text:
         print(f"[decide] change-history: current corpus already recorded; "
-              f"preserved {dst.name}/{CHANGE_HISTORY_FILENAME}")
+              f"preserved {history_path.name}")
         _change_history_write_report(ctx, {
             "generated": utcnow(), "enabled": True, "status": "reused",
-            "history_path": str(dst / CHANGE_HISTORY_FILENAME),
+            "history_path": str(history_path),
             "final_corpus": str(dst), "digest": digest, "marker": marker,
             "agent": None, "fallback": False, "summary": None})
         return
@@ -2244,7 +2268,7 @@ def _publish_change_history_impl(ctx, tmp: Path, dst: Path, renamed: int = 0) ->
         print(f"[decide] change-history: skipped ({cfg.get('error') or 'no agent backend'})")
         _change_history_write_report(ctx, {
             "generated": utcnow(), "enabled": True, "status": "skipped",
-            "history_path": str(dst / CHANGE_HISTORY_FILENAME),
+            "history_path": str(history_path),
             "final_corpus": str(dst), "digest": digest,
             "error": cfg.get("error") or "no agent backend",
             "agent": None, "fallback": False, "summary": None})
@@ -2276,9 +2300,9 @@ def _publish_change_history_impl(ctx, tmp: Path, dst: Path, renamed: int = 0) ->
     if not tail:
         fallback = True
         tail = _change_history_fallback_summary(data)
-    # Append the agent's summary (or deterministic fallback) to the staged
-    # final-corpus file. The HTML marker is deterministic and makes a repeat
-    # decide over the same final corpus idempotent without an LLM call.
+    # Append the agent's summary (or deterministic fallback) to the root-level
+    # sibling. The HTML marker makes a repeat decide over the same final corpus
+    # idempotent without an LLM call. The submission folder is never touched.
     prefix = ""
     if old_text:
         if not old_text.endswith("\n"):
@@ -2288,25 +2312,25 @@ def _publish_change_history_impl(ctx, tmp: Path, dst: Path, renamed: int = 0) ->
     block = prefix + marker + "\n" + tail.rstrip() + "\n"
     try:
         if old_exists:
-            append_text_no_follow(tmp / CHANGE_HISTORY_FILENAME, block)
+            append_text_no_follow(history_path, block)
         else:
-            write_text_atomic(tmp / CHANGE_HISTORY_FILENAME, old_text + block)
+            write_text_atomic(history_path, old_text + block)
     except OSError as exc:
         print(f"[decide] change-history: WARNING: could not append the summary "
               f"({exc})")
         _change_history_write_report(ctx, {
             "generated": utcnow(), "enabled": True, "status": "error",
-            "history_path": str(dst / CHANGE_HISTORY_FILENAME),
+            "history_path": str(history_path),
             "final_corpus": str(dst), "digest": digest, "marker": marker,
             "agent": agent_info, "fallback": fallback,
             "error": f"{type(exc).__name__}: {exc}", "summary": None})
         return
     status = "fallback" if fallback else "appended"
-    print(f"[decide] change-history: {status} -> {dst.name}/{CHANGE_HISTORY_FILENAME}"
+    print(f"[decide] change-history: {status} -> {history_path.name}"
           + (" (deterministic fallback)" if fallback else ""))
     _change_history_write_report(ctx, {
         "generated": utcnow(), "enabled": True, "status": status,
-        "history_path": str(dst / CHANGE_HISTORY_FILENAME),
+        "history_path": str(history_path),
         "final_corpus": str(dst), "digest": digest, "marker": marker,
         "agent": agent_info, "fallback": fallback, "summary": tail,
         "changed_files": len(data.get("changes") or [])})

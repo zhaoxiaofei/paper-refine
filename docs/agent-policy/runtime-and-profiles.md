@@ -114,6 +114,11 @@ postcheck.
   the absolute priority while read-only/evidence constraints still apply. Outside the judge
   exception, a stage retried blind is a defect: a prompt builder not inlining `prior_failure`, or a
   materializer not calling `prior_failure_block`, is not wired.
+* **Source-state isolation.** `setup` keeps the read-only instruction families and the generated
+  directory manifest in `non-revised/`, and moves state-revealing bookkeeping (change history,
+  author-to-complete/author-todo, reports, ledgers, completion signals and the embedded venue
+  record) to `<root>/reports/source-excluded/`. A whole agent round therefore reads only the
+  submission and its admitted read-only inputs, never the state of the previous decision.
 * **The DAG.** `deps` names products a stage reads; `deps_settled` names ordering only. A consumer
   may read declared upstream products its role requires. An independent discovery pass or judge
   cannot read another current-round session's findings (the prior frozen list is rule 8's dependent
@@ -122,10 +127,10 @@ postcheck.
   filtering -> revise -> revision audit -> bounded repair -> verification -> integration -> judge
   wave -> champion audit -> champion bounded repair -> pre/post-repair champion judge -> decision ->
   next base from this round's pin. After the final corpus is published, the report-only
-  change-history session may append its summary to the corpus bookkeeping; it is outside the round
-  DAG and cannot feed a round, ranking, gate or decision. Concern-scoped and
-  `--champion-select revise|integrate` rounds
-  plan no judge panel or champion audit; concern-scoped and `revise` also plan no integration arm.
+  change-history session may append its summary to the sibling `corpus.change_history.md`, outside
+  the submission folder; it is outside the round DAG and cannot feed a round, ranking, gate or
+  decision. Concern-scoped and `--champion-select revise|integrate` rounds plan no judge panel or
+  champion audit; concern-scoped and `revise` also plan no integration arm.
   Fewer than two deduplicated candidates skips judge and champion audit. The optional feedback
   stage depends on the base and feeds rewrites and, where planned, guided review and response
   draft. Cold-start starts from the base. Guided review, cold-start and filtering require a

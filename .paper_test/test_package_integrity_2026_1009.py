@@ -346,11 +346,13 @@ def test_a1_base_with_bookkeeping_byproduct():
     round 1 (regression, 2026-10-11).
 
     The published package of a previous round carries `REPLACEMENT_LEDGER-
-    c27c42e.md` -- the name the pipeline's own filename counter produces -- and a
-    continue root copies it into `non-revised/`. The original's version digest
-    and the A1 base digest must BOTH use the corpus rule (`manifest_for_sources`,
-    which strips it); when `setup` recorded the whole-tree digest instead, the
-    byte-identical base copy died with "A1_1 base/ does not match its source".
+    c27c42e.md` -- the name the pipeline's own filename counter produces. Setup
+    now moves that state bookkeeping out of `non-revised/` into
+    `reports/source-excluded/`, so it is not part of the live submission. The
+    original's version digest and the A1 base digest must still BOTH use the
+    corpus rule (`manifest_for_sources`, which strips it); when `setup` recorded
+    the whole-tree digest instead, the base copy died with "A1_1 base/ does not
+    match its source".
     """
     tmp = scratch("pi_a1_digest_")
     src = tmp / "src"
@@ -372,6 +374,10 @@ def test_a1_base_with_bookkeeping_byproduct():
     corpus_digest = pp.manifest_digest(pp.manifest_for_sources([(pristine, "", ())]))
     tree_digest = pp.corpus_tree_digest(pristine)
     state = json.loads((root / "state.json").read_text(encoding="utf-8"))
+    check("setup moves the ledger outside the submission folder",
+          not (pristine / "REPLACEMENT_LEDGER-c27c42e.md").exists()
+          and (root / "reports" / pp.SOURCE_EXCLUDED_DIRNAME
+               / "REPLACEMENT_LEDGER-c27c42e.md").is_file())
     check("setup records the original digest under the corpus rule (ledger stripped)",
           state.get("original_digest") == corpus_digest != tree_digest,
           f"{str(state.get('original_digest'))[:12]} vs tree {tree_digest[:12]}")
@@ -387,8 +393,8 @@ def test_a1_base_with_bookkeeping_byproduct():
     if rec is None:
         return
     base = root / "runs" / "r1_a1" / "base"
-    check("the base keeps the ledger and hashes under the corpus rule",
-          (base / "REPLACEMENT_LEDGER-c27c42e.md").is_file()
+    check("the base omits the moved ledger and hashes under the corpus rule",
+          not (base / "REPLACEMENT_LEDGER-c27c42e.md").exists()
           and pp.manifest_digest(pp.manifest_for_sources([(base, "", ())])) == corpus_digest
           and rec.get("corpus_digest") == corpus_digest,
           str(rec.get("corpus_digest"))[:12])

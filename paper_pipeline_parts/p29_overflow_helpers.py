@@ -440,9 +440,6 @@ _DIRECTORY_SPECIAL_ENTRIES = (
      "was built for (and its decision sources). The next `setup --source` "
      "inherits them. READ-ONLY, never submitted, excluded from the corpus "
      "identity"),
-    (("change-history.md",), "change-history.md",
-     "append-only pipeline bookkeeping: the post-publication git-commit-style "
-     "change summary; never submitted, excluded from the corpus identity"),
     (("PAPER-REFINE-GUIDELINE.md", "raw-data/PAPER-REFINE-GUIDELINE.md"),
      "PAPER-REFINE-GUIDELINE.md",
      "READ-ONLY legacy alias of "

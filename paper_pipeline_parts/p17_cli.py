@@ -1357,12 +1357,12 @@ def build_parser() -> argparse.ArgumentParser:
     decide_opts.add_argument("--change-history", dest="change_history",
                              action="store_const", const=True, default=None,
                              help="append a git-commit-style summary of submission-file "
-                                  "changes to change-history.md in the published corpus "
-                                  "(ON by default; `decide`/`run-decide`)")
+                                  "changes to the sibling corpus.change_history.md outside "
+                                  "the published corpus (ON by default; `decide`/`run-decide`)")
     decide_opts.add_argument("--no-change-history", dest="change_history",
                              action="store_const", const=False,
                              help="do not run the change-history agent; leave any existing "
-                                  "change-history.md content unchanged")
+                                  "corpus.change_history.md content unchanged")
     decide_opts.add_argument("--change-history-agent-cmd", default=None, metavar="JSON",
                              help="JSON argv list for the lightweight change-history agent; "
                                   "otherwise PAPER_CHANGE_HISTORY_CMD, then the recorded "

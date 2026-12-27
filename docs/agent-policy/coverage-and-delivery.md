@@ -82,8 +82,12 @@ area to resolve a reference.
 publishable champion corpus exists (champion or pin on disk, non-empty corpus, and a matching
 digest when the pin records one); its sibling `corpus.readme.md` records the certification verdict
 or why no package was published when reporting completes. Neither means the decision passed. The
-published directory also carries pipeline bookkeeping such as `change-history.md`; bookkeeping is
-excluded from the judged corpus identity and from the submitted set.
+published directory carries just its read-only author guideline, the required
+`README-DIRECTORY-STRUCTURE.md` and the embedded venue record; state-revealing files such as change
+history and author-to-complete/author-todo stay out of it. `setup` moves state-revealing bookkeeping
+out of `non-revised/` into `<root>/reports/source-excluded/` (and change history is a sibling), so a
+later round's agents do not read submission state. Bookkeeping is excluded from the judged corpus
+identity and from the submitted set.
 `decide` refuses `--unlink-zotero-fields`: the corpus copy's pre-increment judged content must match
 the pin, and a post-pin flatten would publish different content (the refusal names the reason and
 pre-run route). The only permitted post-pin step for judged payload is the generation-counter

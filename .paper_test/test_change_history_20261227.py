@@ -6,6 +6,8 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -79,10 +81,10 @@ class ChangeHistoryTests(unittest.TestCase):
         dst = self.root / "corpus_demo-0xabc"
         self._call(tmp, dst)
         after = {p.name: pp.sha256_file(p) for p in tmp.iterdir() if p.is_file()}
-        self.assertEqual(
-            {k: v for k, v in after.items()
-             if k != pp.CHANGE_HISTORY_FILENAME}, before)
-        history = (tmp / pp.CHANGE_HISTORY_FILENAME).read_text(encoding="utf-8")
+        self.assertEqual(after, before)
+        self.assertFalse((tmp / pp.CHANGE_HISTORY_FILENAME).exists())
+        history = (self.root / pp.FINAL_CLEAN_CHANGE_HISTORY_NAME).read_text(
+            encoding="utf-8")
         self.assertTrue(history.startswith(pp.CHANGE_HISTORY_TITLE))
         self.assertIn("paper-refine change-history: corpus=", history)
         self.assertIn("docs: update submission", history)
@@ -107,21 +109,35 @@ class ChangeHistoryTests(unittest.TestCase):
             old, encoding="utf-8")
         tmp = self._final_tmp()
         self._call(tmp, previous)
-        history = (tmp / pp.CHANGE_HISTORY_FILENAME).read_text(encoding="utf-8")
+        history_file = self.root / pp.FINAL_CLEAN_CHANGE_HISTORY_NAME
+        history = history_file.read_text(encoding="utf-8")
         self.assertTrue(history.startswith(old))
         self.assertIn("docs: update submission", history)
+        self.assertFalse((tmp / pp.CHANGE_HISTORY_FILENAME).exists())
         self.assertEqual(self.counter.read_text(), "1")
         # A repeat publication of the same final bytes sees the marker and does
         # not call the agent again.
         next_tmp = self._final_tmp()
         self._call(next_tmp, tmp)
-        self.assertEqual(
-            (next_tmp / pp.CHANGE_HISTORY_FILENAME).read_text(encoding="utf-8"),
-            history)
+        self.assertEqual(history_file.read_text(encoding="utf-8"), history)
+        self.assertFalse((next_tmp / pp.CHANGE_HISTORY_FILENAME).exists())
         self.assertEqual(self.counter.read_text(), "1")
         report = json.loads(
             (self.root / "reports" / "change_history.json").read_text())
         self.assertEqual(report["status"], "reused")
+
+    def test_legacy_history_in_staged_corpus_is_migrated_and_removed(self):
+        self._configure()
+        tmp = self._final_tmp()
+        old = "# Change history\n\nlegacy.\n"
+        (tmp / pp.CHANGE_HISTORY_FILENAME).write_text(old, encoding="utf-8")
+        dst = self.root / "corpus_demo-0xabc"
+        self._call(tmp, dst)
+        sibling = self.root / pp.FINAL_CLEAN_CHANGE_HISTORY_NAME
+        history = sibling.read_text(encoding="utf-8")
+        self.assertTrue(history.startswith(old))
+        self.assertIn("docs: update submission", history)
+        self.assertFalse((tmp / pp.CHANGE_HISTORY_FILENAME).exists())
 
     def test_off_preserves_history_and_does_not_call_agent(self):
         self._configure(enabled=False)
@@ -133,8 +149,10 @@ class ChangeHistoryTests(unittest.TestCase):
         tmp = self._final_tmp()
         self._call(tmp, previous)
         self.assertEqual(
-            (tmp / pp.CHANGE_HISTORY_FILENAME).read_text(encoding="utf-8"),
+            (self.root / pp.FINAL_CLEAN_CHANGE_HISTORY_NAME).read_text(
+                encoding="utf-8"),
             old)
+        self.assertFalse((tmp / pp.CHANGE_HISTORY_FILENAME).exists())
         self.assertFalse(self.counter.exists())
         report = json.loads(
             (self.root / "reports" / "change_history.json").read_text())
@@ -155,9 +173,11 @@ class ChangeHistoryTests(unittest.TestCase):
             old, encoding="utf-8")
         tmp = self._final_tmp()
         self._call(tmp, previous)
-        history = (tmp / pp.CHANGE_HISTORY_FILENAME).read_text(encoding="utf-8")
+        history = (self.root / pp.FINAL_CLEAN_CHANGE_HISTORY_NAME).read_text(
+            encoding="utf-8")
         self.assertTrue(history.startswith(old))
         self.assertNotIn("oops", history)
+        self.assertFalse((tmp / pp.CHANGE_HISTORY_FILENAME).exists())
         self.assertIn("docs: update 1 submission file(s)", history)
         report = json.loads(
             (self.root / "reports" / "change_history.json").read_text())
@@ -174,6 +194,8 @@ class ChangeHistoryTests(unittest.TestCase):
         self._call(tmp, dst)
         self.assertFalse((tmp / pp.CHANGE_HISTORY_FILENAME).exists())
         self.assertFalse((dst / pp.CHANGE_HISTORY_FILENAME).exists())
+        self.assertFalse(
+            (self.root / pp.FINAL_CLEAN_CHANGE_HISTORY_NAME).exists())
         report = json.loads(
             (self.root / "reports" / "change_history.json").read_text())
         self.assertEqual(report["status"], "skipped")
@@ -187,12 +209,89 @@ class ChangeHistoryTests(unittest.TestCase):
         tmp2 = self._final_tmp()
         self._call(tmp2, previous)
         self.assertEqual(
-            (tmp2 / pp.CHANGE_HISTORY_FILENAME).read_text(encoding="utf-8"),
+            (self.root / pp.FINAL_CLEAN_CHANGE_HISTORY_NAME).read_text(
+                encoding="utf-8"),
             old)
+        self.assertFalse((tmp2 / pp.CHANGE_HISTORY_FILENAME).exists())
         report = json.loads(
             (self.root / "reports" / "change_history.json").read_text())
         self.assertEqual(report["status"], "skipped")
         self.assertFalse(self.counter.exists())
+
+    def test_setup_moves_state_bookkeeping_out_of_non_revised(self):
+        src = self.root / "setup_source"
+        src.mkdir()
+        (src / "manuscript.md").write_text(
+            "# Title\n\nBody.\n", encoding="utf-8")
+        state_files = {
+            "README-AUTHOR-TO-COMPLETE.md": "\n".join(
+                ["# Author to complete", "", "TODO item ID | severity | scope | "
+                 "author_action | description"]),
+            "MANUAL_TODO.csv": (
+                "TODO item ID,importance,author_action,description\n"
+                "T-001,major,fill,TODO item"),
+            "change-history.md": "# Change history\n\nold.\n",
+            "CHANGELOG.md": "old changelog\n",
+            "paper-refine.config.json": json.dumps(
+                {"venue": "generic", "journal": "Test Journal"}),
+        }
+        for name, text in state_files.items():
+            (src / name).write_text(text, encoding="utf-8")
+        # A pre-rename evidence area is still read-only evidence even when a
+        # file inside it carries a bookkeeping name; setup must not move it out
+        # before the area migration.
+        (src / "raw_data").mkdir()
+        (src / "raw_data" / "measurements.csv").write_text(
+            "x,y\n1,2\n", encoding="utf-8")
+        (src / "raw_data" / "CHANGELOG.md").write_text(
+            "author evidence\n", encoding="utf-8")
+        (src / "human_review_feedback").mkdir()
+        (src / "human_review_feedback" / "reviewer.txt").write_text(
+            "review\n", encoding="utf-8")
+        (src / "human_review_feedback" / "MANUAL_TODO.csv").write_text(
+            "TODO item ID,importance,author_action,description\n"
+            "T-002,major,fill,evidence\n", encoding="utf-8")
+        (src / "llm_review_feedback").mkdir()
+        (src / "llm_review_feedback" / "change-history.md").write_text(
+            "evidence history\n", encoding="utf-8")
+        root = self.root / "setup_root"
+        env = {k: v for k, v in os.environ.items() if k not in (
+            "PAPER_VENUE", "PAPER_DEFAULT_VENUE", "PAPER_JOURNAL",
+            "PAPER_ARTICLE_TYPE", "PAPER_INFER_AGENT_CMD",
+            "PAPER_PROFILE_AGENT_CMD")}
+        proc = subprocess.run(
+            [sys.executable, str(WS / "paper_refine_pipeline.py"), "setup",
+             "--source", str(src), "--root", str(root), "--rounds", "1",
+             "--venue", "generic", "--auto-journal", "off"],
+            capture_output=True, text=True, env=env, timeout=180)
+        text = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 0, text[-800:])
+        nonrev = root / "non-revised"
+        excluded = root / "reports" / pp.SOURCE_EXCLUDED_DIRNAME
+        for name in ("README-AUTHOR-TO-COMPLETE.md", "MANUAL_TODO.csv",
+                     "change-history.md", "CHANGELOG.md",
+                     "paper-refine.config.json"):
+            self.assertFalse((nonrev / name).exists(), name)
+            self.assertTrue((excluded / name).is_file(), name)
+        self.assertTrue((nonrev / "README-DIRECTORY-STRUCTURE.md").is_file())
+        self.assertTrue(
+            (nonrev / "README-AUTHOR-PROVIDED-INSTRUCTION.xml").is_file())
+        for rel in ("raw-data/measurements.csv", "raw-data/CHANGELOG.md",
+                    "human-review-feedback/reviewer.txt",
+                    "human-review-feedback/MANUAL_TODO.csv",
+                    "llm-review-feedback/change-history.md"):
+            self.assertTrue((nonrev / rel).is_file(), rel)
+        for rel in ("raw_data/measurements.csv", "raw_data/CHANGELOG.md",
+                    "human_review_feedback/MANUAL_TODO.csv",
+                    "llm_review_feedback/change-history.md"):
+            self.assertFalse((excluded / rel).exists(), rel)
+        self.assertEqual(
+            (root / pp.FINAL_CLEAN_CHANGE_HISTORY_NAME).read_text(
+                encoding="utf-8"),
+            state_files["change-history.md"])
+        state = json.loads((root / "state.json").read_text(encoding="utf-8"))
+        self.assertIn("README-AUTHOR-TO-COMPLETE.md",
+                      state.get("source_state_excluded") or [])
 
     def test_counter_keys_keep_figure_and_table_numbers(self):
         orig = self.root / "old_package"
@@ -296,6 +395,17 @@ class ChangeHistoryTests(unittest.TestCase):
         self.assertTrue(pp.is_bookkeeping_name("change-history.md"))
         self.assertFalse(
             pp.is_bookkeeping_name_version("change-history.md", 4))
+        self.assertFalse(pp.is_source_state_bookkeeping(
+            "README-AUTHOR-PROVIDED-INSTRUCTION.xml"))
+        self.assertFalse(pp.is_source_state_bookkeeping(
+            "README-DIRECTORY-STRUCTURE.md"))
+        self.assertTrue(pp.is_source_state_bookkeeping(
+            "README-AUTHOR-TO-COMPLETE.md"))
+        self.assertTrue(pp.is_source_state_bookkeeping(
+            "paper-refine.config.json"))
+        self.assertTrue(pp.is_source_state_bookkeeping(
+            pp.FINAL_CLEAN_CHANGE_HISTORY_NAME))
+        self.assertTrue(pp.is_source_state_bookkeeping("corpus.readme.md"))
         for rel in ("paper-skills/paper-review/scripts/convert_corpus.py",
                     "paper-skills/paper-revise/scripts/revision_token.py"):
             spec2 = importlib.util.spec_from_file_location(
@@ -319,9 +429,10 @@ class ChangeHistoryTests(unittest.TestCase):
             result = pp.publish_final_clean(self.ctx, final, True, "")
         published = Path(str(result.get("path") or ""))
         self.assertTrue(published.is_dir(), str(result))
-        history = published / pp.CHANGE_HISTORY_FILENAME
+        history = self.root / pp.FINAL_CLEAN_CHANGE_HISTORY_NAME
         self.assertTrue(history.is_file())
         self.assertIn("docs: update submission", history.read_text())
+        self.assertFalse((published / pp.CHANGE_HISTORY_FILENAME).exists())
         self.assertEqual(
             pp.manifest_digest(pp.corpus_dir_manifest(published)),
             result["digest"])
@@ -330,12 +441,13 @@ class ChangeHistoryTests(unittest.TestCase):
             pp.prefix_submission_set(published)["files"])
         readme = (published / "README-DIRECTORY-STRUCTURE.md").read_text(
             encoding="utf-8")
-        self.assertIn("change-history.md", readme)
+        self.assertNotIn(pp.CHANGE_HISTORY_FILENAME, readme)
         zip_path = Path(str((result.get("zip") or {}).get("path") or ""))
         self.assertTrue(zip_path.is_file())
         with zipfile.ZipFile(zip_path) as zf:
             names = zf.namelist()
-        self.assertIn(f"{published.name}/{pp.CHANGE_HISTORY_FILENAME}", names)
+        self.assertNotIn(
+            f"{published.name}/{pp.CHANGE_HISTORY_FILENAME}", names)
         sub_zip = Path(str((result.get("submission_zip") or {}).get("path") or ""))
         if sub_zip.is_file():
             with zipfile.ZipFile(sub_zip) as zf:

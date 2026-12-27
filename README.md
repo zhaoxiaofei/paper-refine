@@ -758,7 +758,9 @@ next level"; an empty value is simply unset. The levels:
 3. **config file** — `paper-refine.config.json` in the source package root,
    written by `publish_final_clean` into every published corpus. It is
    bookkeeping: excluded from the corpus identity, the judged bytes and the
-   archive's manuscript view.
+   archive's manuscript view. `setup` reads it from `--source` and moves it out
+   of `non-revised/` with the other state-revealing bookkeeping, so the live
+   submission folder does not display the next run's venue/provenance record.
 4. **the author-provided instruction** — `README-AUTHOR-PROVIDED-INSTRUCTION.xml`
    in the source package root or `raw-data/` may state `<venue>`, `<journal>` and
    `<article-type>`; those are the author's own decision and outrank the model.
@@ -1296,7 +1298,11 @@ select the two optional diagnostic LLM audits; both are off by default (enable t
 with `--defect-triage <backend>` or `--defect-triage-cmd JSON`). The post-publication change-history
 summary is on by default for `decide`/`run-decide`: `--no-change-history` disables it, and
 `--change-history-agent-cmd JSON` or `PAPER_CHANGE_HISTORY_CMD` overrides the recorded agent
-backend; it appends to the bookkeeping `change-history.md` in the published corpus. All
+backend; it appends to the sibling `corpus.change_history.md` outside the published corpus.
+Setup moves state-revealing bookkeeping (change history, author-to-complete/author-todo, reports,
+ledgers, completion signals and the embedded config) out of `non-revised/` into
+`reports/source-excluded/`; the read-only instruction files and the generated directory manifest
+stay. All
 agent-session timeouts default to 6 hours (21600 s): the run/judge timeout, venue
 inference/profile authoring, conform/add-venue, conflict audit, defect triage, scoped repair and
 continuation, and change history. Each command's `--timeout`, `--profile-timeout`,
@@ -1400,7 +1406,7 @@ boxes.
 | `judge` | `judge_t…_j…` | blind pairwise panels over the round's field (the id is an opaque token: it carries no round and no arm); when fewer than two deduplicated candidates remain, no judge wave is planned |
 | `champion_audit` / `champion_repair` | `r<r>_champion_audit` / `r<r>_champion_repair` | in a judged general round with at least two deduplicated candidates, when the champion audit is enabled, after the round selects its champion, an independent audit + ONE bounded repair produces `cr`; the pre-repair champion stays intact. **On by default** (`--champion-audit` defaults to `on-with-both-judged`; `--no-champion-audit` skips it). Author-work blockers are advisory and do not withhold a repaired champion; unresolved repairable residuals or a repair-introduced regression still withhold it |
 | `post_repair_judge` | `judge_t…_j…` | blinded pre/post comparisons. The champion pair uses `--post-repair-judge` judges per side (default: the round's `--judges`) and its winner is the round's final champion; the report-only rewrite/integrate/conform pairs use the round's `--judges` and never change the main field or champion. No pair judge is created when the audit accepted no repair or the accepted repair changed no bytes. The report-only rewrite/integrate/conform pairs can still materialize when the main field has fewer than two candidates; the champion pair requires a judged field of at least two and an accepted byte-changing repair, the revision pair requires both `a{k}` and `a{k}r` in the main field, and concern-scoped/auto-promoted rounds create no pair panel |
-| `change_history` | (post-publication; no round id) | after the final corpus is published, a lightweight **READ-ONLY** report session receives a deterministic manifest of the submission-file changes and appends one git-commit-style summary to the bookkeeping `change-history.md` in the final corpus. **On by default** for `decide`/`run-decide` (`--no-change-history` disables it; `--change-history-agent-cmd`/`PAPER_CHANGE_HISTORY_CMD` overrides the recorded agent backend). It never edits a submission file and never feeds selection, ranking, gates or certification; the orchestrator enforces the append-only prefix and uses a deterministic fallback when an available agent returns no valid summary. |
+| `change_history` | (post-publication; no round id) | after the final corpus is published, a lightweight **READ-ONLY** report session receives a deterministic manifest of the submission-file changes and appends one git-commit-style summary to the sibling `corpus.change_history.md` outside the final corpus. **On by default** for `decide`/`run-decide` (`--no-change-history` disables it; `--change-history-agent-cmd`/`PAPER_CHANGE_HISTORY_CMD` overrides the recorded agent backend). It never edits a submission file and never feeds selection, ranking, gates or certification; the orchestrator enforces the append-only prefix and uses a deterministic fallback when an available agent returns no valid summary. |
 | `concerns` | `r<r>_concerns` | (major/minor) the scoped reconciliation: one session writes the concern ledger and the only `JF` finding list the revise arm consumes. It sees HUMAN feedback only |
 | `concern_audit` | `r<r>_concern_audit` | **off by default** (`--concerns-audit on` enables the pair; an explicit skip is recorded): an INDEPENDENT session disposes every generated concern — `confirmed`, `defective` (with the exact current value, the replacement and a re-runnable basis) or `dropped` — against the HUMAN feedback and the base. It adds no concern; its observations go to `concern_audit/UNRESOLVED.md` |
 | `concern_repair` | `r<r>_concern_repair` | the ONE repair pass over the ledger + `JF` finding list: it re-validates every audit row (Rule 1B), applies only confirmed corrections/merges/removals, regenerates `SEED_COVERAGE.md` and the finding list, and records `concern_repair/REPAIR_LEDGER.json`. It never edits the manuscript |
