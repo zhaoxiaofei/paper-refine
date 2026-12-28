@@ -304,12 +304,13 @@ REF_HEAD_RE = re.compile(
     # LaTeX head forms: a sectioning command, the bibliography environment, or
     # a reference-list command.  Without these the list was swept as prose and
     # a cited title's p-value entered M4 (F269).
-    r"\\(?:section|subsection|chapter)\*?\s*\{\s*(?:references?|bibliography)\s*\}\s*(?:\\label\{[^{}]*\})?"
+    r"\\(?:section|subsection|chapter)\*?\s*\{\s*(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?(?:references?|bibliography)\s*\}\s*(?:\\label\{[^{}]*\})?"
     r"|\\begin\{thebibliography\}"
     r"|\\(?:bibliography|printbibliography)\b.*"
     # Plain/Markdown heading, optionally ATX and optionally emphasised:
     # "**References**" was not a boundary.
     r"|(?:#{1,6}\s*)?(?:\*{1,2}|_{1,2})?\s*(?:\d+(?:\.\d+)*[.)]?\s*)?"
+    r"(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?"
     r"(?:references?|bibliography|reference\s+list|literature\s+cited)"
     r"\s*(?:\*{1,2}|_{1,2})?\s*[:.\u2014\u2013-]?\s*"
     r")\s*(?:%.*)?$", re.I)
@@ -368,7 +369,7 @@ SECTION_PATTERNS = [
     # End-anchored: a prose line that merely starts with "References are …"
     # is not a heading and must stay in the sweep (its numbers were silently
     # dropped when the prefix alone was enough).
-    ("references", re.compile(r"^(?:references?|bibliography|reference list|literature cited)\s*$", re.I)),
+    ("references", re.compile(r"^(?:(?:supplementary|supplemental|extended data|appendix)\s+)?(?:references?|bibliography|reference list|literature cited)\s*$", re.I)),
     # Back-matter headings the citation/occurrence helpers and the acronym
     # sweep already recognize: without them a number in an acknowledgement,
     # contribution, competing-interesting/availability/funding statement kept

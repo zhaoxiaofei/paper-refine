@@ -1017,7 +1017,7 @@ def audit_artifact_problems(audit, frozen_ids, expected_round=None, base_dir=Non
             # Only ASCII decimals are parsed (U+00B2 passes isdigit, fails int).
             if len(digits) <= 18:
                 cat = int(digits)
-        if not isinstance(cat, int) or not 0 <= cat <= 5:
+        if isinstance(cat, bool) or not isinstance(cat, int) or not 0 <= cat <= 5:
             problems.append(f"{aid}: category must be an integer 0-5")
         if not str(row.get("check") or "").strip():
             problems.append(f"{aid}: the check id (M1-M36/J1-J5) is missing")

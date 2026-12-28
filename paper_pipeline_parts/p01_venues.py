@@ -2805,7 +2805,8 @@ def docx_document_role(name, manuscript_names=()) -> str:
             or ("supporting" in tokens and "information" in tokens) \
             or any(re.fullmatch(
                 r"supp(?:l(?:ement(?:s|al|ary|arymaterial|almaterial)?)?)?\d*", t)
-                for t in tokens):
+                for t in tokens) \
+            or any(re.fullmatch(r"suppl?\d+[a-z][a-z0-9]*", t) for t in tokens):
         # The last form is the concatenated `Supp1`/`Suppl2` spelling: the
         # tokenizer keeps the digit, so the exact-token tests missed it and a
         # supplementary document was counted as the MAIN manuscript.
@@ -2823,6 +2824,20 @@ def docx_document_role(name, manuscript_names=()) -> str:
         return "cover"
     if "scope" in tokens and "statement" in tokens:
         return "other"
+    if {"reporting", "summary"} <= tokens:
+        return "other"
+    # A PDF whose name carries no manuscript evidence is artwork/derived
+    # material (e.g. `swarmHeatmap_CopyNumber_gain_ROC_AUC_tumor_only.pdf`),
+    # not a main manuscript; explicit manuscript names (`main.pdf`,
+    # `submit-...pdf`, `manuscript.pdf`) stay main.
+    if Path(_base).suffix.lower() == ".pdf":
+        manuscript_tokens = {
+            "main", "manuscript", "paper", "article", "ms", "text", "submit",
+            "submission", "preprint", "thesis", "revised", "revision", "final",
+            "accepted", "camera", "ready"}
+        if not tokens & manuscript_tokens \
+                and not re.search(r"(?i)-0x[0-9a-f]{12}(?![0-9a-z])", _base):
+            return "other"
     return "main"
 
 

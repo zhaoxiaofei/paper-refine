@@ -15,7 +15,8 @@ from xml.sax.saxutils import escape as _esc
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
-_XML_MISC = r"<!--(?:[^-]|-(?!->))*-->|<\?(?:[^?]|\?(?!>))*\?>"
+_XML_MISC = (r"<!--(?:[^-]|-(?!->))*-->|<\?(?:[^?]|\?(?!>))*\?>"
+             r"|<!\[CDATA\[.*?\]\]>|<!DOCTYPE(?:[^>\[]|\[[^\]]*\])*>")
 _XML_ATTRIBUTES = r"""(?:[^>"']|"[^"]*"|'[^']*')*"""
 _CANON_TAG_RE = re.compile(
     rf"{_XML_MISC}|<(/?)([A-Za-z_][\w.\-]*(?::[A-Za-z_][\w.\-]*)?)({_XML_ATTRIBUTES})>",
@@ -106,152 +107,300 @@ def canonicalize_ooxml_prefixes(xml: str, *, qualify_word_attrs: bool = False) -
     required by the re-emitted attribute.  When `qualify_word_attrs` is true,
     unqualified `author`/`initials`/`date` ATTRIBUTES on Word elements are
     rewritten to `w:` attributes (inside start tags only, never prose).
+    Namespace declarations are resolved per element scope, so a nested
+    rebinding of a prefix is never rewritten under the outer binding.
     """
     if not xml or "xmlns" not in xml:
         return xml
-    bindings = _ooxml_ns_bindings(xml)
-    if not bindings:
-        return xml
-    renames, rename_decls, drop_decls, add_decls = {}, {}, set(), {}
-    for target, uri in (("w", W_NS), ("mc", MC_NS)):
-        current = bindings.get(target)
-        if current is not None and current != uri:
-            continue
-        canonical_is = current == uri
-        default_is = bindings.get("") == uri
-        aliases = [p for p, u in bindings.items()
-                   if u == uri and p not in ("", target)]
-        if default_is:
-            renames[""] = target
-        if canonical_is:
-            for prefix in aliases:
-                drop_decls.add(prefix)
-                renames[prefix] = target
-        elif aliases:
-            first = aliases[0]
-            rename_decls[first] = target
-            renames[first] = target
-            for prefix in aliases[1:]:
-                drop_decls.add(prefix)
-                renames[prefix] = target
-        elif default_is:
-            add_decls[target] = uri
-    if not renames and not drop_decls and not qualify_word_attrs:
-        return xml
+    targets = (("w", W_NS), ("mc", MC_NS))
 
-    qualified_any = False
+    def _resolve_uri(name, scope, is_attr=False):
+        if ":" in name:
+            prefix = name.split(":", 1)[0]
+            return scope.get(prefix)
+        if is_attr:
+            return None
+        return scope.get("")
 
-    def attr_value(value):
-        return str(value).replace('"', "&quot;")
-
-    def rewrite_attrs(attrs, word_element=False):
-        nonlocal qualified_any
-        trimmed = attrs.strip()
-        self_closing = trimmed.endswith("/")
-        body = trimmed[:-1] if self_closing else trimmed
-        parts = []
-        for name, value in _iter_attrs(body):
-            if name == "xmlns":
-                parts.append(f'xmlns="{attr_value(value)}"')
-                continue
-            if name.startswith("xmlns:"):
-                alias = name[len("xmlns:"):]
-                if alias in drop_decls:
-                    continue
-                if alias in rename_decls:
-                    parts.append(f'xmlns:{rename_decls[alias]}="{attr_value(value)}"')
-                else:
-                    parts.append(f'{name}="{attr_value(value)}"')
-                continue
-            if (qualify_word_attrs and word_element and ":" not in name
-                    and name in ("author", "initials", "date")):
-                target = "w:" + name
-                qualified_any = True
-            else:
-                target = _canonical_name(
-                    name, {p: t for p, t in renames.items() if p})
-            if target.startswith("mc:") and target.split(":", 1)[1] in _MC_QNAME_ATTRS:
-                value = _rename_qname_list(value, renames)
-            if value is None:
-                parts.append(target)
-            else:
-                parts.append(f'{target}="{attr_value(value)}"')
-        out = (" " + " ".join(parts)) if parts else ""
-        if self_closing:
-            out += " /"
+    def _usable(scope):
+        out = {}
+        for target, uri in targets:
+            bound = scope.get(target)
+            out[target] = bound is None or bound == uri
         return out
 
-    default_stack = [None]
-    word_prefix_stack = [None]
-    canonical_for_default = {"w": W_NS, "mc": MC_NS}
-
-    def _scoped_default_name(name, default_uri):
+    def _canonical_attr_name(name, scope, usable):
         if ":" in name:
-            return _canonical_name(name, renames)
-        target = next((p for p, u in canonical_for_default.items()
-                       if u == default_uri and renames.get("") == p), None)
-        if target:
-            return f"{target}:{name}"
+            prefix, local = name.split(":", 1)
+            uri = scope.get(prefix)
+            if uri == W_NS and usable["w"]:
+                return "w:" + local
+            if uri == MC_NS and usable["mc"]:
+                return "mc:" + local
+            return name
         return name
 
-    def _default_decl(attrs):
-        for _n, _v in _iter_attrs(attrs):
-            if _n == "xmlns":
-                return _v or ""
-        return None
+    def _canonical_value_token(token, scope, usable):
+        if ":" in token:
+            prefix, local = token.split(":", 1)
+            uri = scope.get(prefix)
+            if uri == W_NS and usable["w"]:
+                return "w:" + local
+            if uri == MC_NS and usable["mc"]:
+                return "mc:" + local
+            return token
+        uri = scope.get(token)
+        if uri == W_NS and usable["w"]:
+            return "w"
+        if uri == MC_NS and usable["mc"]:
+            return "mc"
+        return token
 
-    def _prefixed_decl(attrs, prefix):
-        want = "xmlns:" + prefix
-        for _n, _v in _iter_attrs(attrs):
-            if _n == want:
-                return _v or ""
-        return None
+    def _prefixes_in_name(name):
+        return {name.split(":", 1)[0]} if ":" in name else set()
 
-    def canon_tag(m):
+    # Tokenize into a small tree so namespace binding scopes and subtree
+    # residual-prefix usage can be computed before any declaration is dropped.
+    tokens = []
+    pos = 0
+    for m in _CANON_TAG_RE.finditer(xml):
+        if m.start() > pos:
+            tokens.append(("raw", xml[pos:m.start()], None, None, None))
         if m.group(2) is None:
-            return m.group(0)
-        closing, name, attrs = m.group(1), m.group(2), m.group(3)
-        self_closing = (not closing) and attrs.rstrip().endswith("/")
-        if closing:
-            new_name = _scoped_default_name(name, default_stack[-1])
-            word_uri = word_prefix_stack[-1]
-            if len(default_stack) > 1:
-                default_stack.pop()
-            if len(word_prefix_stack) > 1:
-                word_prefix_stack.pop()
+            tokens.append(("raw", m.group(0), None, None, None))
         else:
-            decl = _default_decl(attrs)
-            uri = decl if decl is not None else default_stack[-1]
-            w_decl = _prefixed_decl(attrs, "w")
-            word_uri = w_decl if w_decl is not None else word_prefix_stack[-1]
-            new_name = _scoped_default_name(name, uri)
-            if not self_closing:
-                default_stack.append(uri)
-                word_prefix_stack.append(word_uri)
-        if word_uri is None and ("w" in renames.values()
-                                or add_decls.get("w") == W_NS):
-            word_uri = W_NS
-        word_element = new_name.startswith("w:") and word_uri == W_NS
-        new_attrs = rewrite_attrs(attrs, word_element)
-        return f"<{closing}{new_name}{new_attrs}>"
+            closing = bool(m.group(1))
+            attrs = m.group(3)
+            self_closing = (not closing) and attrs.rstrip().endswith("/")
+            tokens.append(("tag", closing, m.group(2), attrs, self_closing))
+        pos = m.end()
+    if pos < len(xml):
+        tokens.append(("raw", xml[pos:], None, None, None))
 
-    out = _CANON_TAG_RE.sub(canon_tag, xml)
-    if not renames and not drop_decls and not qualified_any:
-        return xml
-    needed = dict(add_decls)
-    for prefix, target in renames.items():
-        if prefix != target:
-            needed.setdefault(target, W_NS if target == "w" else MC_NS)
-    root = _root_ns_declarations(out)
-    missing = {p: u for p, u in needed.items() if root.get(p) != u}
-    if missing:
-        insert = "".join(f' xmlns:{p}="{_esc(u)}"' for p, u in sorted(missing.items()))
-        for m in _CANON_TAG_RE.finditer(out):
-            if m.group(2) is None or m.group(1):
+    root = {"kind": "root", "children": []}
+    stack = [root]
+    for kind, a, b, c, d in tokens:
+        if kind == "raw":
+            stack[-1]["children"].append(
+                {"kind": "raw", "text": a if b is None else a})
+            # tuple layout for raw is (kind, text, ...)
+            stack[-1]["children"][-1] = {"kind": "raw", "text": a}
+            continue
+        closing, name, attrs, self_closing = a, b, c, d
+        if closing:
+            if stack[-1].get("kind") == "elem" and stack[-1]["name"] == name:
+                stack.pop()
+            else:
+                stack[-1]["children"].append(
+                    {"kind": "raw", "text": f"</{name}>"})
+            continue
+        node = {"kind": "elem", "name": name, "attrs": attrs,
+                "self_closing": self_closing, "children": []}
+        stack[-1]["children"].append(node)
+        if not self_closing:
+            stack.append(node)
+
+    def _parse_decls(attrs, scope):
+        trimmed = (attrs or "").strip()
+        if trimmed.endswith("/"):
+            trimmed = trimmed[:-1]
+        decls = []
+        for name, value in _iter_attrs(trimmed):
+            if name == "xmlns":
+                prefix = ""
+            elif name.startswith("xmlns:"):
+                prefix = name[len("xmlns:"):]
+            else:
                 continue
-            out = (f"{out[:m.start()]}<{m.group(2)}{insert}{m.group(3)}>"
-                   f"{out[m.end():]}")
-            break
+            decls.append((prefix, value or ""))
+        return decls
+
+    def prepare(node, parent_scope):
+        if node["kind"] == "raw":
+            return
+        if node["kind"] == "root":
+            used, needs = set(), set()
+            for child in node["children"]:
+                prepare(child, parent_scope)
+                if child["kind"] == "elem":
+                    used.update(child.get("subtree_used", set()))
+                    needs.update(child.get("subtree_needs", set()))
+            node["subtree_used"] = used
+            node["subtree_needs"] = needs
+            return
+        decls = _parse_decls(node["attrs"], parent_scope)
+        scope = dict(parent_scope)
+        for prefix, value in decls:
+            if prefix == "" and value == "":
+                scope.pop("", None)
+            else:
+                scope[prefix] = value
+        node["scope"] = scope
+        usable = _usable(scope)
+        node["usable"] = usable
+        # element name
+        orig_name = node["name"]
+        new_name = orig_name
+        if ":" in orig_name:
+            prefix, local = orig_name.split(":", 1)
+            uri = scope.get(prefix)
+            if uri == W_NS and usable["w"]:
+                new_name = "w:" + local
+            elif uri == MC_NS and usable["mc"]:
+                new_name = "mc:" + local
+        else:
+            uri = scope.get("")
+            if uri == W_NS and usable["w"]:
+                new_name = "w:" + orig_name
+            elif uri == MC_NS and usable["mc"]:
+                new_name = "mc:" + orig_name
+        node["new_name"] = new_name
+        elem_uri = _resolve_uri(orig_name, scope, is_attr=False)
+        own_used = set(_prefixes_in_name(new_name))
+        own_needs = set()
+        if ":" in new_name:
+            new_pref = new_name.split(":", 1)[0]
+            for target, uri in targets:
+                if new_pref == target and usable[target]:
+                    own_needs.add(target)
+        trimmed = (node["attrs"] or "").strip()
+        if trimmed.endswith("/"):
+            trimmed = trimmed[:-1]
+        items = []
+        for name, value in _iter_attrs(trimmed):
+            if name == "xmlns" or name.startswith("xmlns:"):
+                items.append({"decl": True, "name": name, "value": value})
+                continue
+            newname = _canonical_attr_name(name, scope, usable)
+            newvalue = value
+            if (qualify_word_attrs and ":" not in name
+                    and name in ("author", "initials", "date")
+                    and elem_uri == W_NS and usable["w"]):
+                newname = "w:" + name
+            if (newname.startswith("mc:")
+                    and newname.split(":", 1)[1] in _MC_QNAME_ATTRS
+                    and value is not None):
+                toks = [_canonical_value_token(tok, scope, usable)
+                        for tok in str(value).split()]
+                newvalue = " ".join(toks)
+            if newname != name:
+                own_needs.update(
+                    (p for p in [newname.split(":", 1)[0]]
+                     if p in ("w", "mc")))
+            own_used.update(_prefixes_in_name(newname))
+            if newname.startswith("mc:") and newvalue is not None:
+                for tok in str(newvalue).split():
+                    if ":" in tok:
+                        own_used.add(tok.split(":", 1)[0])
+                    elif tok in ("w", "mc"):
+                        own_used.add(tok)
+            if newname.startswith("mc:") and newvalue is not None:
+                for tok in str(newvalue).split():
+                    tok_prefix = tok.split(":", 1)[0]
+                    if tok_prefix in ("w", "mc"):
+                        own_needs.add(tok_prefix)
+            items.append({"decl": False, "name": name, "newname": newname,
+                          "value": value, "newvalue": newvalue})
+        node["items"] = items
+        node["own_used"] = own_used
+        node["own_needs"] = own_needs
+        used = set(own_used)
+        needs = set(own_needs)
+        for child in node["children"]:
+            prepare(child, scope)
+            if child["kind"] == "elem":
+                used.update(child.get("subtree_used", set()))
+                needs.update(child.get("subtree_needs", set()))
+        node["subtree_used"] = used
+        node["subtree_needs"] = needs
+
+    prepare(root, {})
+    changed = False
+
+    def _attr_value(value):
+        return str(value).replace('"', "&quot;")
+
+    def emit(node, parent_scope, parent_out_scope):
+        nonlocal changed
+        if node["kind"] == "root":
+            return "".join(emit(c, parent_scope, parent_out_scope)
+                           for c in node["children"])
+        if node["kind"] == "raw":
+            return node["text"]
+        scope = node["scope"]
+        usable = node["usable"]
+        out_items = []
+        emitted_decls = []
+        renamed_targets = set()
+        for item in node["items"]:
+            if item["decl"]:
+                name = item["name"]
+                value = item["value"]
+                if name == "xmlns":
+                    prefix = ""
+                else:
+                    prefix = name[len("xmlns:"):]
+                uri_val = value or ""
+                target = None
+                for t, uri in targets:
+                    if uri_val == uri:
+                        target = (t, uri)
+                        break
+                keep = True
+                if target is not None and prefix not in ("", target[0]):
+                    t, uri = target
+                    if usable.get(t) and prefix not in node["subtree_used"]:
+                        # Alias no longer needed by any rewritten QName.
+                        already = (scope.get(t) == uri) or (t in renamed_targets)
+                        if already:
+                            keep = False
+                            changed = True
+                        else:
+                            name = "xmlns:" + t
+                            renamed_targets.add(t)
+                            changed = True
+                    else:
+                        keep = True
+                if keep:
+                    out_items.append((name, _attr_value(uri_val)))
+                    decl_prefix = "" if name == "xmlns" else name[len("xmlns:"):]
+                    emitted_decls.append((decl_prefix, uri_val))
+            else:
+                out_items.append((item["newname"],
+                                  None if item["value"] is None
+                                  else _attr_value(item["newvalue"])))
+                if item["newname"] != item["name"] or item["newvalue"] != item["value"]:
+                    changed = True
+        out_scope = dict(parent_out_scope)
+        for prefix, value in emitted_decls:
+            if prefix == "" and value == "":
+                out_scope.pop("", None)
+            else:
+                out_scope[prefix] = value
+        for target, uri in targets:
+            if target in node["own_needs"] and out_scope.get(target) != uri:
+                if out_scope.get(target) not in (None, uri):
+                    continue
+                out_items.append(("xmlns:" + target, _attr_value(uri)))
+                emitted_decls.append((target, uri))
+                out_scope[target] = uri
+                changed = True
+        if node["new_name"] != node["name"]:
+            changed = True
+        attrs_text = " ".join(
+            name if value is None else f'{name}="{value}"'
+            for name, value in out_items)
+        if attrs_text:
+            attrs_text = " " + attrs_text
+        if node["self_closing"]:
+            opening = f"<{node['new_name']}{attrs_text} />"
+            return opening
+        inner = "".join(emit(c, scope, out_scope) for c in node["children"])
+        return f"<{node['new_name']}{attrs_text}>{inner}</{node['new_name']}>"
+
+    out = emit(root, {}, {})
+    if not changed:
+        return xml
     return out
 
 

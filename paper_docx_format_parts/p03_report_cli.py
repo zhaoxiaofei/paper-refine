@@ -1389,7 +1389,7 @@ def analyse_package(path: Path, policy: dict) -> dict:
             pages, src = app_pages, "the cached docProps/app.xml value -- render to confirm"
         _pb = (policy or {}).get("page_budget") or {}
         _max = _pb.get("cover_letter_max_pages") if isinstance(_pb, dict) else None
-        if pages and isinstance(_max, int) and pages > _max:
+        if pages and isinstance(_max, int) and not isinstance(_max, bool) and pages > _max:
             res["rows"].append(cover_letter_page_row(path, pages, src, _max))
         elif pages is None and _max is not None:
             # Neither the rendered PDF nor the cached page count could state the
@@ -7251,7 +7251,13 @@ def _xfa_packet_summary(path: Path) -> dict:
                   for v in (live.get("packets") or {}).values() if v[2]}
     for rec in _xfa_dataset_packet_records(data):
         text = rec["text"]
+        onum = rec.get("object")
+        # An older definition of a live object number is shadowed by that
+        # object's newest definition (PDF resolution is newest-wins), not a
+        # separate stale packet.
         if not out["resolved"] or text in live_texts:
+            continue
+        if onum is not None and onum in live_nums:
             continue
         # A dataset packet the /XFA array does not name: a stale copy from an
         # earlier save. Its own answer count is what a reader taking "the first
@@ -7259,7 +7265,6 @@ def _xfa_packet_summary(path: Path) -> dict:
         answers = sum(1 for _name, value in _xfa_leaf_values(text)
                       if value.strip())
         out["stale_answers"] = max(out["stale_answers"], answers)
-        onum = rec.get("object")
         if onum is not None and onum not in out["stale_objects"]:
             out["stale_objects"].append(onum)
     out["stale_objects"].sort()
@@ -8147,6 +8152,11 @@ BIB_PROSE_FIELDS = ("title", "journaltitle", "booktitle", "maintitle", "subtitle
                     "eventtitle")
 
 
+class _BibProseParagraphs(list):
+    """A list of .bib title/venue fields: reference data, never body prose."""
+    _reference_fields = True
+
+
 def bib_prose_paragraphs(text: str) -> list:
     """The PROSE fields of a .bib file, without abstracts/keywords/authors/DOIs.
 
@@ -8171,17 +8181,18 @@ def bib_prose_paragraphs(text: str) -> list:
         if value:
             out.append(value)
     if out:
-        return out
+        return _BibProseParagraphs(out)
     if saw_field:
         # Recognised fields WERE present; only nested/empty values were skipped.
         # Falling back to the whole-text scan would re-introduce the truncated
         # nested value the loop just refused.
-        return []
+        return _BibProseParagraphs()
     # No recognised field: fall back to the old cleaning rather than silently
     # scanning nothing (a class the file does carry must not disappear).
     cleaned = BIB_SKIP_FIELD_RE.sub(" ", text or "")
     cleaned = re.sub(r"[{}@]", " ", cleaned)
-    return [p.strip() for p in re.split(r"\n\s*\n", cleaned) if p.strip()]
+    return _BibProseParagraphs(
+        [p.strip() for p in re.split(r"\n\s*\n", cleaned) if p.strip()])
 
 
 def _ocr_text(path: Path, psm: str = "3") -> str | None:
@@ -8730,16 +8741,40 @@ def logic_rows(paras: list, is_ref: list = None) -> list:
                                "paragraph states no premise; add the premise or drop the "
                                "connective"),
                     "fix": "manual", "protected": False, "tier": tier_of("FMT-T9L")})
-        # "the X described above" requires an earlier X.
+        # "the X described above" requires an earlier X (singular/plural lemma
+        # forms count as the same antecedent).
         for m in re.finditer(r"\bthe\s+([a-z][a-z-]{3,})\s+described\s+above\b",
                              text or "", re.I):
             term = m.group(1)
             before = "\n".join(paras[:i]) + "\n" + (text or "")[:m.start()]
-            if len(re.findall(r"\b" + re.escape(term) + r"\b", before, re.I)) <= 0:
+            _variants = {term.lower()}
+            _low = term.lower()
+            if _low.endswith("ies"):
+                _variants.add(_low[:-3] + "y")
+            elif _low.endswith("s") and not _low.endswith("ss"):
+                _variants.add(_low[:-1])
+            elif _low.endswith("y"):
+                _variants.add(_low[:-1] + "ies")
+            else:
+                _variants.add(_low + "s")
+            _pat = r"\b(?:" + "|".join(
+                re.escape(v) for v in sorted(_variants, key=len, reverse=True)) + r")\b"
+            if len(re.findall(_pat, before, re.I)) <= 0:
+                _start = max(0, m.start() - 80)
+                if _start > 0:
+                    _ws = re.search(r"\s", (text or "")[_start:m.start()])
+                    if _ws:
+                        _start += _ws.end()
+                _end = min(len(text or ""), m.end() + 80)
+                if _end < len(text or ""):
+                    _tail = (text or "")[m.end():_end]
+                    _last = max((_j for _j, _ch in enumerate(_tail) if _ch.isspace()),
+                                default=-1)
+                    _end = m.end() + _last if _last >= 0 else m.end()
                 rows.append({
                     "rule": "FMT-T9A", "severity": "medium", "document": "-",
                     "location": f"p{i}",
-                    "evidence": (text or "")[max(0, m.start() - 80):m.end() + 80],
+                    "evidence": (text or "")[_start:_end],
                     "detail": (f"the phrase points at {term!r} 'described above', but that "
                                "term does not occur in the preceding text"),
                     "fix": "manual", "protected": False, "tier": tier_of("FMT-T9A")})

@@ -4165,7 +4165,7 @@ def _page_budget_rules(block: dict) -> list:
                      "the abstract AND the keywords together (and a keywords line that starts "
                      "page 2, or an abstract that spills, is the finding)")
     max_pages = block.get("cover_letter_max_pages")
-    if isinstance(max_pages, int) and max_pages > 0:
+    if isinstance(max_pages, int) and not isinstance(max_pages, bool) and max_pages > 0:
         rules.append(f"the COVER LETTER must render to at most {max_pages} page(s)")
     return rules
 
@@ -4193,7 +4193,7 @@ def standing_exemptions_text(profile=None) -> str:
     page_rule = (
         f"must render to at most {_max_pages} page(s) (a page over that is a Major "
         f"formatting defect; the venue profile states it: {_budget.get('source')})"
-        if isinstance(_max_pages, int) and _max_pages > 0 else
+        if isinstance(_max_pages, int) and not isinstance(_max_pages, bool) and _max_pages > 0 else
         "is rendered and its page count recorded, but this venue profile states no page "
         "budget: file a page-budget finding only when the target journal's own guidelines "
         "state one, and cite the guideline")

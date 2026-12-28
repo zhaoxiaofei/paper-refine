@@ -4250,6 +4250,111 @@ def _pdf_stream_dict_start(data: bytes, keyword_start: int):
     return False
 
 
+def _pdf_stream_declared_length(data: bytes, dict_bytes: bytes):
+    """Resolve a stream dictionary's /Length (direct or indirect), or None."""
+    if not dict_bytes:
+        return None
+    m = re.search(rb"/Length\s+(\d+)\b", dict_bytes)
+    if not m:
+        return None
+    token = m.group(1)
+    if len(token) > 12:
+        return None
+    tail = dict_bytes[m.end():]
+    rm = re.match(rb"\s+(\d+)\s+R\b", tail)
+    if rm is not None:
+        if len(rm.group(1)) > 12:
+            return None
+        num, gen = token, rm.group(1)
+        pat = (rb"(?<![\d.])" + num + rb"\s+" + gen + rb"\s+obj\b")
+        for om in re.finditer(pat, data):
+            rest = data[om.end():om.end() + 128].lstrip(b"\x00\t\r\n ")
+            vm = re.match(rb"(\d+)\b", rest)
+            if vm and len(vm.group(1)) <= 12:
+                return int(vm.group(1))
+        return None
+    try:
+        return int(token)
+    except ValueError:
+        return None
+
+
+def _pdf_stream_bounds_for_keyword(data: bytes, m):
+    """(dict_start, payload_start, payload_end, header, kw_start, endstream).
+
+    Uses /Length (including an indirect length) to find the real `endstream`;
+    when the declared length is absent or inconsistent, locates an `endstream`
+    that terminates the object (followed by `endobj`), never an earlier
+    `endstream` literal inside the payload.
+    """
+    kw_start = m.start()
+    payload_start = m.end()
+    start = _pdf_stream_dict_start(data, kw_start)
+    if start is None:
+        return None
+
+    def _locate(length):
+        endstream = None
+        if length is not None and length >= 0:
+            de = payload_start + length
+            if de <= len(data):
+                if data.startswith(b"endstream", de):
+                    endstream = de
+                elif data.startswith(b"\r\n", de) and data.startswith(b"endstream", de + 2):
+                    endstream = de + 2
+                elif data[de:de + 1] in (b"\n", b"\r") and data.startswith(b"endstream", de + 1):
+                    endstream = de + 1
+        if endstream is None:
+            # Bound the fallback scan at the next PDF object header (or the
+            # trailer/xref/EOF) so a later object's `endstream` cannot be
+            # mistaken for this stream's terminator.
+            stop = re.search(
+                rb"(?m)^\s*(?:\d+\s+\d+\s+obj\b|trailer\b|xref\b|"
+                rb"startxref\b|%%EOF\b)", data[payload_start:])
+            limit = payload_start + stop.start() if stop is not None else len(data)
+            candidates = []
+            search = payload_start
+            while search < limit:
+                es = data.find(b"endstream", search, limit)
+                if es < 0:
+                    break
+                after = es + len(b"endstream")
+                rest = data[after:min(after + 128, limit)].lstrip(
+                    b"\x00\t\r\n ")
+                candidates.append((es, rest.startswith(b"endobj")))
+                search = after
+            object_level = [pos for pos, is_obj in candidates if is_obj]
+            if len(candidates) == 1:
+                endstream = candidates[0][0]
+            elif (len(object_level) == 1
+                  and candidates[-1][0] == object_level[0]):
+                # A literal `endstream` inside the payload may precede the
+                # real object terminator; anything AFTER it is ambiguous.
+                endstream = object_level[0]
+            elif candidates:
+                # Ambiguous boundary (for example a payload-internal
+                # `endstream endobj`): fail closed instead of guessing.
+                return -1
+        return endstream
+
+    if start is False:
+        endstream = _locate(None)
+        return (False, payload_start, payload_start, b"", kw_start, endstream)
+    dict_bytes = data[start:kw_start]
+    length = _pdf_stream_declared_length(data, dict_bytes)
+    endstream = _locate(length)
+    if endstream is None:
+        return (start, payload_start, None, dict_bytes, kw_start, None)
+    if endstream < 0:
+        return (start, payload_start, None, dict_bytes, kw_start, -1)
+    payload_end = endstream
+    if data[payload_end - 2:payload_end] == b"\r\n":
+        payload_end -= 2
+    elif data[payload_end - 1:payload_end] in (b"\n", b"\r"):
+        payload_end -= 1
+    return (start, payload_start, payload_end, dict_bytes, kw_start, endstream)
+
+
 def _pdf_stream_objects(data: bytes):
     """Yield `(dictionary, payload)` for every PDF stream object.
 
@@ -4264,24 +4369,25 @@ def _pdf_stream_objects(data: bytes):
         m = _PDF_STREAM_KEYWORD_RE.search(data, pos)
         if not m:
             return
-        endstream = data.find(b"endstream", m.end())
-        if endstream < 0:
+        bounds = _pdf_stream_bounds_for_keyword(data, m)
+        if bounds is None:
             pos = m.end()
             continue
-        start = _pdf_stream_dict_start(data, m.start())
-        if start is None:
-            # A bare `stream` token, not a stream object.
+        start, ps, pe, header, _ks, endstream = bounds
+        if endstream is None:
+            pos = m.end()
+            continue
+        if endstream < 0:
+            # Ambiguous stream boundary: uninspectable, so callers fail closed.
+            yield None, b""
             pos = m.end()
             continue
         if start is False:
             yield None, b""
+        elif pe is None:
+            yield None, b""
         else:
-            payload = data[m.end():endstream]
-            if payload.endswith(b"\r\n"):
-                payload = payload[:-2]
-            elif payload.endswith((b"\n", b"\r")):
-                payload = payload[:-1]
-            yield data[start:m.start()], payload
+            yield header, data[ps:pe]
         pos = endstream + len(b"endstream")
 
 
@@ -4458,8 +4564,21 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
     # array outside a stream body (a literal in a content stream is text, not
     # the document ID), so the blind view cannot be correlated by file ID.
     # Both the hex `<...>` and the string `(...)` spellings are accepted.
-    stream_spans = [(m.start(), m.end())
-                    for m in re.finditer(rb"stream\r?\n.*?endstream", data, re.S)]
+    stream_spans = []
+    _spos = 0
+    while True:
+        _sm = _PDF_STREAM_KEYWORD_RE.search(data, _spos)
+        if not _sm:
+            break
+        _bounds = _pdf_stream_bounds_for_keyword(data, _sm)
+        _es = (_bounds[5] if _bounds is not None else None)
+        if _es is None or _es < 0:
+            _es = data.find(b"endstream", _sm.end())
+        if _es >= 0:
+            stream_spans.append((_sm.start(), _es + len(b"endstream")))
+            _spos = _es + len(b"endstream")
+        else:
+            _spos = _sm.end()
 
     def _not_in_stream(pos: int) -> bool:
         return not any(a <= pos < b for a, b in stream_spans)

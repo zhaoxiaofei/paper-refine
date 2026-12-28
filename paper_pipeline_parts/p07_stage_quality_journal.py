@@ -7385,6 +7385,10 @@ def content_edit_problems(ctx, base_package: Path, candidate_package: Path,
 # mode with no unit-level check, and the mode where a deletion is allowed
 # precisely because it is supposed to be redundant.
 # ---------------------------------------------------------------------
+_FACT_LATEX_SCI_RE = re.compile(
+    r"(?<![\w.])(?P<mant>[+\-\u2212]?\d[\d,]*(?:\.\d+)?)\s*"
+    r"(?:\\times|[\u00d7xX])\s*10\s*\^\s*\{?\s*"
+    r"(?P<sign>[+\-\u2212])?\s*(?P<exp>\d+)\s*\}?")
 _FACT_SURVIVAL_NUMBER_RE = re.compile(
     r"(?<![\w.])(?P<sign>[+\-\u2212])?\d[\d,]*(?:\.\d+)?"
     r"(?:[eE][+\-]?\d+)?(?!\w|\.\d)")
@@ -7690,7 +7694,13 @@ def _fact_survival_tokens(text) -> list:
     """Numeric values and identifiers a text carries, in printing order."""
     found = []
     text = str(text or "")
+    _sci = [(m.start(), m.end(), m.group(0))
+            for m in _FACT_LATEX_SCI_RE.finditer(text)]
+    for start, _end, raw in _sci:
+        found.append(raw)
     for match in _FACT_SURVIVAL_NUMBER_RE.finditer(text):
+        if any(a <= match.start() < b for a, b, _r in _sci):
+            continue
         raw = match.group(0)
         if _fact_number_is_display_marker(text, match):
             continue
@@ -7710,7 +7720,18 @@ def _fact_survival_keys(units) -> set:
     keys = set()
     for unit in units or ():
         text = str(unit.get("text") or "")
+        _sci_spans = []
+        for sm in _FACT_LATEX_SCI_RE.finditer(text):
+            mant = sm.group("mant").replace(",", "")
+            sign = sm.group("sign") or ""
+            if sign == "\u2212":
+                sign = "-"
+            raw_combined = f"{mant}e{sign}{sm.group('exp')}"
+            keys.add(_fact_survival_key(raw_combined))
+            _sci_spans.append((sm.start(), sm.end()))
         for match in _FACT_SURVIVAL_NUMBER_RE.finditer(text):
+            if any(a <= match.start() < b for a, b in _sci_spans):
+                continue
             raw = match.group(0)
             if _fact_number_is_display_marker(text, match):
                 # `Fig. 12` / `Note 1` numbers are labels, not facts: deleting
@@ -7737,7 +7758,20 @@ def _fact_survival_lost_tokens(text, surviving_keys, handoff_keys=()) -> list:
     lost = []
     text = str(text or "")
     handoff_keys = set(handoff_keys or ())
+    _sci_spans = [(sm.start(), sm.end())
+                  for sm in _FACT_LATEX_SCI_RE.finditer(text)]
+    for sm in _FACT_LATEX_SCI_RE.finditer(text):
+        raw = (f"{sm.group('mant').replace(',', '')}e"
+               f"{(sm.group('sign') or '').replace(chr(0x2212), '-')}{sm.group('exp')}")
+        num_key = _fact_survival_key(raw)
+        unit = _fact_survival_unit_after(text, sm.end())
+        if ((unit and _fact_survival_value_key(raw, unit) in surviving_keys)
+                or num_key in surviving_keys or num_key in handoff_keys):
+            continue
+        lost.append(num_key)
     for match in _FACT_SURVIVAL_NUMBER_RE.finditer(text):
+        if any(a <= match.start() < b for a, b in _sci_spans):
+            continue
         raw = match.group(0)
         if _fact_number_is_display_marker(text, match):
             continue
@@ -7777,7 +7811,16 @@ def _fact_number_units(units) -> dict:
     out = {}
     for unit in units or ():
         text = str(unit.get("text") or "")
+        _sci_spans = [(sm.start(), sm.end())
+                      for sm in _FACT_LATEX_SCI_RE.finditer(text)]
+        for sm in _FACT_LATEX_SCI_RE.finditer(text):
+            raw = (f"{sm.group('mant').replace(',', '')}e"
+                   f"{(sm.group('sign') or '').replace(chr(0x2212), '-')}{sm.group('exp')}")
+            out.setdefault(_fact_survival_key(raw), set()).add(
+                _fact_survival_unit_after(text, sm.end()))
         for match in _FACT_SURVIVAL_NUMBER_RE.finditer(text):
+            if any(a <= match.start() < b for a, b in _sci_spans):
+                continue
             raw = match.group(0)
             if len(re.sub(r"\D", "", raw)) < _FACT_SURVIVAL_MIN_DIGITS \
                     and not _fact_single_digit_is_fact(text, match):
@@ -8166,7 +8209,20 @@ def _fact_pair_values(text):
         token = match.group("accession") or match.group(0)
         idents.append((_fact_survival_key(token), token))
         ident_spans.append((match.start(), match.end()))
+    _sci_spans = []
+    for sm in _FACT_LATEX_SCI_RE.finditer(text):
+        mant = sm.group("mant").replace(",", "")
+        sign = sm.group("sign") or ""
+        if sign == "\u2212":
+            sign = "-"
+        exp = sm.group("exp")
+        raw_combined = f"{mant}e{sign}{exp}"
+        nums.append((_fact_survival_key(raw_combined),
+                     sm.group(0).strip()))
+        _sci_spans.append((sm.start(), sm.end()))
     for match in _FACT_SURVIVAL_NUMBER_RE.finditer(text):
+        if any(a <= match.start() < b for a, b in _sci_spans):
+            continue
         raw = match.group(0)
         ndig = len(re.sub(r"\D", "", raw))
         if ndig < 1:

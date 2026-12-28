@@ -2293,6 +2293,29 @@ def _candidate_author_work_warnings(rec: dict) -> list:
         f"candidate; the full list is in write_quality/RESULT.json): {ids}{more}"]
 
 
+def _archived_quality_problem(ctx, rec: dict, data: dict, sb: Path) -> str:
+    """Provenance check for an archived write-quality record after prune.
+
+    Shape alone is not provenance: accept the record only when its MAC is
+    authentic for this run root, or its artifact digest matches the digest the
+    orchestrator recorded in `rec['write_quality_pruned']` when it archived it.
+    """
+    if not isinstance(data, dict):
+        return "the archived write-quality record is not a JSON object"
+    root = getattr(ctx, "root", None)
+    anchor = Path(root) if isinstance(root, (str, Path)) and Path(root).is_dir() else sb
+    try:
+        authentic = _write_receipt_authentic(data, anchor)
+    except Exception:                                             # noqa: BLE001
+        authentic = False
+    pruned = str(rec.get("write_quality_pruned") or "")
+    bound = bool(pruned) and str(data.get("artifact_digest") or "") == pruned
+    if not (authentic or bound):
+        return ("the archived write-quality record is not authenticated and does not "
+                "match the recorded pruned digest")
+    return ""
+
+
 def required_writer_problem(ctx, rec: dict) -> str:
     # The response writer's internal write-audit chain is always on and
     # advisory: its unresolved plan is flagged for the downstream
@@ -2325,6 +2348,9 @@ def required_writer_problem(ctx, rec: dict) -> str:
             return f"the archived write-quality record names role {data.get('role')!r}"
         if not str(data.get("artifact_digest") or ""):
             return "the archived write-quality record carries no artifact digest"
+        _archived_problem = _archived_quality_problem(ctx, rec, data, sb)
+        if _archived_problem:
+            return _archived_problem
         return ""
     if kind in WRITE_ARTIFACTS:
         # Every other audited writer kind is validated from its exact-byte
@@ -2355,6 +2381,9 @@ def required_writer_problem(ctx, rec: dict) -> str:
                 return f"the archived write-quality record names role {data.get('role')!r}"
             if not str(data.get("artifact_digest") or ""):
                 return "the archived write-quality record carries no artifact digest"
+            _archived_problem = _archived_quality_problem(ctx, rec, data, sb)
+            if _archived_problem:
+                return _archived_problem
             return ""
         return write_quality_problem(sb, kind, rec)
     return ""

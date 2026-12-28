@@ -905,6 +905,19 @@ def postcheck_champion_audit(ctx: Ctx, rec: dict):
     elif not str(result.get("artifact_digest") or "") \
             or not str(result.get("audited_digest") or ""):
         errs.append("write_quality receipt carries no artifact/audited digest")
+    else:
+        if not _write_receipt_authentic(result, sb):
+            errs.append("write_quality receipt is not an authenticated audit receipt "
+                        "(missing or invalid MAC)")
+        _actual_digest = ""
+        try:
+            if pkg.is_dir() and not pkg.is_symlink():
+                _actual_digest = _write_owned_digest(pkg)
+        except (OSError, ValueError, TypeError):
+            _actual_digest = ""
+        if not _actual_digest or str(result.get("artifact_digest") or "") != _actual_digest:
+            errs.append("write_quality receipt artifact digest does not match the "
+                        "champion bytes")
     _adv = rec.get("author_work_advisory")
     if isinstance(_adv, list) and _adv:
         _ids = ", ".join(str(item.get("id") or item.get("issue") or "?")

@@ -427,7 +427,11 @@ def test_postcheck_requires_write_quality_and_surfaces_advisory():
     ok, errs, warns, _ = pp.postcheck_champion_audit(ctx, rec)
     check("F13 a missing write_quality receipt is rejected by the postcheck",
           not ok and any("write_quality" in e for e in errs), str(errs))
-    rec["write_quality"] = {"status": "done", "role": "champion_audit", "artifact_digest": "d", "audited_digest": "d"}
+    _wq = {"status": "done", "role": "champion_audit",
+           "artifact_digest": pp._write_owned_digest(sb / pp.CHAMPION_DIR),
+           "audited_digest": pp._write_owned_digest(sb / pp.CHAMPION_DIR)}
+    _wq["_pipeline_receipt_mac"] = pp._write_receipt_mac(_wq, sb)
+    rec["write_quality"] = _wq
     rec["author_work_advisory"] = [{"id": "V-001", "issue": "residual"}]
     rec["champion_withheld"] = {"reason": "withheld"}
     ok, errs, warns, _ = pp.postcheck_champion_audit(ctx, rec)

@@ -1397,7 +1397,11 @@ def test_f21_f22_champion_stage_selection_and_postchecks():
     check("F13 champion_audit postcheck requires a non-empty write_quality receipt",
           ok_missing is False and any("write_quality" in e for e in errs_missing),
           str(errs_missing))
-    rec_a["write_quality"] = {"status": "done", "role": "champion_audit", "artifact_digest": "d", "audited_digest": "d"}
+    _wq_a = {"status": "done", "role": "champion_audit",
+             "artifact_digest": pp._write_owned_digest(sb / "champion"),
+             "audited_digest": pp._write_owned_digest(sb / "champion")}
+    _wq_a["_pipeline_receipt_mac"] = pp._write_receipt_mac(_wq_a, sb)
+    rec_a["write_quality"] = _wq_a
     ok_a, errs_a, _w, _ = pp.POSTCHECK_HANDLERS["champion_audit"](fctx, rec_a)
     check("F22 champion_audit postcheck accepts a complete deliverable with its receipt",
           ok_a is True and not errs_a, str(errs_a))

@@ -244,9 +244,12 @@ def test_champion_reason_receipt_and_panel_renderers():
         pctx, dict(rec, write_quality={"status": "done", "role": "other"}))
     ok_dig, errs_dig, _w, _ = pp.postcheck_champion_audit(
         pctx, dict(rec, write_quality={"status": "done", "role": "champion_audit"}))
+    _good_wq = {"status": "done", "role": "champion_audit",
+                "artifact_digest": pp._write_owned_digest(sb / pp.CHAMPION_DIR),
+                "audited_digest": pp._write_owned_digest(sb / pp.CHAMPION_DIR)}
+    _good_wq["_pipeline_receipt_mac"] = pp._write_receipt_mac(_good_wq, sb)
     ok3, errs3, _w, _ = pp.postcheck_champion_audit(
-        pctx, dict(rec, write_quality={"status": "done", "role": "champion_audit",
-                                       "artifact_digest": "d", "audited_digest": "d"}))
+        pctx, dict(rec, write_quality=_good_wq))
     check("F07/F55 status-less, wrong-role or digest-less receipts are rejected",
           not ok1 and any("status" in e for e in errs1)
           and not ok2 and any("role" in e for e in errs2)
@@ -516,8 +519,11 @@ def test_required_writer_problem_and_prune_archive():
           pp.required_writer_problem(ctx, rec_missing))
     pp.write_json_atomic(root / "reports" / "write_quality" / "r1_far.json", {
         "status": "done", "role": "champion_audit", "artifact_digest": "abc"})
-    check("F15/F48 a verified archived receipt replays a missing sandbox",
-          pp.required_writer_problem(ctx, rec_missing) == "")
+    check("F15/F48 a shape-only archived receipt is NOT replayed",
+          pp.required_writer_problem(ctx, rec_missing) != "")
+    _bound_rec = dict(rec_missing, write_quality_pruned="abc")
+    check("F15/F48 an archived receipt bound to the recorded pruned digest replays",
+          pp.required_writer_problem(ctx, _bound_rec) == "")
     pp.write_json_atomic(root / "reports" / "write_quality" / "r1_far.json", {
         "status": "failed", "role": "champion_audit", "artifact_digest": "abc"})
     check("F15 a non-done archived receipt is rejected",

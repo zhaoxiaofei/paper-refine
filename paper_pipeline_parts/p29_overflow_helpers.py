@@ -2005,7 +2005,11 @@ def stage_evidence_delta(before: dict, after: dict, fixer_rules=None) -> dict:
 
     def _fmt_rows(ev):
         rows = ((ev or {}).get("format") or {}).get("rows") or []
-        return [r for r in rows if str(r.get("rule") or "") not in rules]
+        # Advisory rows (e.g. FMT-T9c policy gaps) are recorded and disposed,
+        # never finding-tier regressions: keep them out of the hard repair gate.
+        return [r for r in rows
+                if str(r.get("rule") or "") not in rules
+                and str(r.get("tier") or "").strip().lower() != "advisory"]
 
     def _fmt_high(ev):
         return sum(1 for r in _fmt_rows(ev)
@@ -4806,3 +4810,169 @@ def seed_evidence_stage_names(name: str) -> list:
     if base and base not in out:
         out.append(base)
     return out
+
+
+def _cover_letter_row(lines: list, doc: str, limits: dict = None, profile=None) -> dict:
+    """One M19 row for a cover letter's PERSUADING part (a user preference).
+
+    The configured venue profile states no official cover-letter word limit, so
+    the profile's range is the master prompt's own preference and is reported as
+    such. The persuading part excludes the salutation, the signature block and
+    the required disclosure lines (manuscript metadata, related manuscripts,
+    reviewer suggestions, ...).
+    """
+    limits = limits or length_limits()
+    prof = _as_profile(profile)
+    cover = limits["cover letter"]
+    pref_min, pref_max = cover.get("min"), cover.get("max")
+    start = 0
+    for i, raw in enumerate(lines[:12]):
+        if LENGTH_COVER_SALUTATION_RE.match((raw or "").strip()):
+            start = i + 1
+            break
+    end = len(lines)
+    for i in range(start, len(lines)):
+        if LENGTH_COVER_CLOSING_RE.match((lines[i] or "").strip()):
+            end = i
+            break
+    body = []
+    _in_reviewer_block = False
+    for ln in lines[start:end]:
+        _stripped = (ln or "").strip()
+        if not _stripped:
+            _in_reviewer_block = False
+            continue
+        if LENGTH_COVER_REVIEWER_BLOCK_RE.match(_stripped):
+            _in_reviewer_block = True
+            continue
+        if _in_reviewer_block and re.match(
+                r"^(?:\(?\d+[.)]\]?|[-*\u2022])\s+\S", _stripped):
+            continue
+        _in_reviewer_block = False
+        if LENGTH_COVER_DISCLOSURE_RE.match(_stripped):
+            continue
+        body.append(ln)
+    words = count_words(" ".join(body))
+    # The letter's TOTAL content is the operator's cap: every line counts
+    # (salutation, body, disclosures and signature), unlike the persuading-part
+    # preference above.
+    total_words = count_words(" ".join(lines))
+    total_max = cover.get("total_max")
+    over_total = total_max is not None and total_words > total_max
+    within = ((pref_min is None or words >= pref_min)
+              and (pref_max is None or words <= pref_max))
+    pref_text = _cover_bound_text(pref_min, pref_max)
+    if pref_min is not None and pref_max is not None:
+        pref_clause = (f"; the {pref_min}-{pref_max} range is the user's preference, not "
+                       f"{_indefinite(prof.short)} limit")
+    elif pref_text:
+        pref_clause = (f"; the user's preference is {pref_text}, not "
+                       f"{_indefinite(prof.short)} limit")
+    else:
+        pref_clause = "; this venue profile configures no cover-letter preference"
+    return {"document": doc, "section": "cover letter", "words": words,
+            "total_words": total_words, "total_max": total_max,
+            "relaxation": None, "cap": None,
+            "min": pref_min, "max": pref_max,
+            "within_preference": within,
+            # `over_limit` is the TOTAL-content cap only: the 300-500
+            # persuading range is a preference, not a venue cap, and marking it
+            # over_limit made `decide` warn about a "relaxed caps (cap None)"
+            # breach for a merely long letter.
+            "over_limit": over_total,
+            "over_total_cap": over_total,
+            "over_preference": pref_max is not None and words > pref_max,
+            "under_preference": pref_min is not None and words < pref_min,
+            "source": cover.get("source") or "",
+            "note": (f"persuading part only (salutation, signature and required disclosures "
+                     f"excluded)"
+                     + pref_clause
+                     + (f"; TOTAL content {total_words} words against the operator's "
+                        f"{total_max}-word cap" if total_max is not None else ""))}
+
+
+def scan_single_cell_citation_mismatch(root: Path, texts=None, limit: int = 8) -> list:
+    """PKG-23: a single-cell claim cited to a bulk genome ASSEMBLY.
+
+    Narrow on purpose: the sentence must say "single-cell", the citation number
+    must resolve to an entry whose title is an assembly/complete-sequence paper,
+    and that title must not itself be single-cell. (CopyNumBench cited Nurk et
+    al., the bulk CHM13 assembly, for "single-cell telomere-to-telomere
+    co-sequencing with other omics".)
+    """
+    root = Path(root)
+    docs = _package_document_texts(root, texts)
+    gap_rows = list(_document_read_gap_rows(docs, "PKG-23", limit))
+    extra_gaps = []
+    findings = []
+
+    def add_gap(row):
+        if len(extra_gaps) < limit:
+            extra_gaps.append(row)
+
+    def add_finding(row):
+        findings.append(row)
+        return len(findings) >= limit
+
+    for rel, paras, _text in docs:
+        if package_document_role(Path(rel).name) != "main":
+            continue
+        if Path(rel).suffix.lower() != ".docx":
+            add_gap({
+                "rule": "PKG-23", "severity": "low", "fix": "manual",
+                "advisory": True, "coverage_gap": True,
+                "file": rel, "line": 1, "reference": "non-DOCX main manuscript",
+                "detail": (f"{rel} is not a .docx main manuscript, so the PKG-23 "
+                           f"single-cell citation-numbering check was NOT run on it; "
+                           f"verify its single-cell citations by hand or ship the "
+                           f"document in DOCX form")})
+            continue
+        refs = _numbered_reference_titles(paras)
+        if not refs:
+            # A references heading whose entries could not be parsed (an
+            # author-year list, or an unsupported marker shape) leaves the whole
+            # numbered-citation class UNCHECKED. `continue` used to hide that
+            # (F075); record the gap so the run does not read as clean.
+            if any(REF_HEADING_RE.match(p or "") for p in paras):
+                add_gap({
+                    "rule": "PKG-23", "severity": "low", "fix": "manual",
+                    "advisory": True, "coverage_gap": True,
+                    "file": rel, "line": 1, "reference": "reference list",
+                    "detail": ("a references heading is present but no numbered "
+                               "reference entry could be parsed, so the "
+                               "citation-numbering class was NOT checked in this "
+                               "document; verify the numbering by hand or record the "
+                               "list in a supported numbered form")})
+            continue
+        for s in _sentences("\n".join(paras)):
+            if not SINGLE_CELL_RE.search(s):
+                continue
+            cited = []
+            for m in INLINE_CITATION_RE.finditer(s):
+                if m.group(1).lower() in CITATION_LABEL_WORDS:
+                    continue
+                cited.append(int(m.group(2)))
+            # A bracket citation is a real one whether or not the document also
+            # glues numbers to words; keep both forms, each number once (F97).
+            cited.extend(int(m.group(1)) for m in BRACKET_CITATION_RE.finditer(s))
+            for num in dict.fromkeys(cited):
+                title = refs.get(num, "")
+                if not title or SINGLE_CELL_RE.search(title):
+                    continue
+                if not ASSEMBLY_TITLE_RE.search(title):
+                    continue
+                if add_finding({
+                    "rule": "PKG-23", "severity": "medium", "fix": "manual",
+                    "advisory": True,
+                    "file": rel, "line": 1, "reference": f"ref. {num}",
+                    "detail": (f"the sentence claims single-cell capability "
+                               f"(\"{s[:180]}\") but its citation resolves to a bulk genome "
+                               f"assembly: ref. {num} \"{title[:180]}\". That work does not "
+                               f"demonstrate the single-cell (co-sequencing) claim; cite a "
+                               f"single-cell method or scope the sentence"),
+                }):
+                    return gap_rows + extra_gaps + findings
+            # The inline citation can also be a bare superscript number after a
+            # word ("omics43"); INLINE_CITATION_RE covers that form.
+    return gap_rows + extra_gaps + findings
+

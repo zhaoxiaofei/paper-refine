@@ -1050,8 +1050,12 @@ def number_ledger(paras: list) -> list:
         # Digit artifacts and spelled-out count artifacts go through the same
         # attribution: a word number is a NUMERIC artifact, so the ledger, the
         # M30 seed and the provenance report treat it like any other count.
+        masked = URL_RE.sub(lambda m: " " * len(m.group(0)), text)
+        masked = DOI_IN_TEXT_RE.sub(lambda m: " " * len(m.group(0)), masked)
+        masked = ORCID_RE.sub(lambda m: " " * len(m.group(0)), masked)
+        masked = ACCESSION_RE.sub(lambda m: " " * len(m.group(0)), masked)
         found = [(m.start(), m.end(), m.group(0), None)
-                 for m in NUMBER_RE.finditer(text)]
+                 for m in NUMBER_RE.finditer(masked)]
         found += [(r["start"], r["end"], r["number"], r["written"])
                   for r in word_number_rows(text)]
         for start, end, number, written in sorted(found):
@@ -1220,6 +1224,10 @@ def number_format_rows(paras: list) -> list:
         # bare `10.1000/...` path.
         masked = URL_RE.sub(" ", text or "")
         masked = DOI_IN_TEXT_RE.sub(" ", masked)
+        # ORCID iDs and accessions are identifiers, not quantities: their
+        # hyphenated groups must not enter the thousands-separator convention.
+        masked = ORCID_RE.sub(" ", masked)
+        masked = ACCESSION_RE.sub(" ", masked)
         # A chromosome/residue position or other identifier is not a quantity:
         # `Position 1234` beside `1,000 reads` must not be told to add a
         # thousands separator (F042).
@@ -1251,16 +1259,28 @@ def number_format_rows(paras: list) -> list:
         if "," in n and not re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", n):
             return False
         digits = n.replace(",", "")
+        integer_part = digits.split(".", 1)[0]
+        # Count only the integer part: `0.106` has one integer digit, not a
+        # five-character 4+-digit quantity. A leading-zero identifier group
+        # (`0000` in an ORCID) and a value below 1000 are not quantities either.
+        if len(integer_part) > 1 and integer_part.startswith("0"):
+            return False
         # The 4-digit year test must run BEFORE the <=4 return, which otherwise
         # made it unreachable ("2,019" was read as a separated quantity). It
         # must NOT run on a comma-grouped value: "1,999 cells" is a quantity,
         # not the year 1999.
-        if "," not in n and len(digits) == 4 and digits[:2] in ("19", "20"):
+        if "," not in n and "." not in n and len(integer_part) == 4 \
+                and integer_part[:2] in ("19", "20"):
             return False
         # The rule is about 4+-DIGIT numbers. An ordinary count (`3`, `42`,
         # `100`) is not a thousands-separator quantity: counting it reported
         # `1,000 samples and 3 replicates` as a mixed convention.
-        if len(digits) < 4:
+        if len(integer_part) < 4:
+            return False
+        try:
+            if int(integer_part) < 1000:
+                return False
+        except ValueError:
             return False
         # A plain 4-digit quantity participates exactly like a separated one:
         # `1,000 samples and 2500 cells` is the mixed convention this rule
@@ -2167,6 +2187,8 @@ def _is_reference_heading(line: str) -> bool:
     """True for a line that is ONLY a reference-list heading (any furniture)."""
     t = str(line or "").strip().strip("*_#=\\{}").strip()
     t = re.sub(r"^\d+[.)]\s*", "", t).strip().rstrip(":").strip()
+    t = re.sub(r"^(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)",
+               "", t, flags=re.I).strip()
     return t.lower() in REFERENCE_HEADING_WORDS
 
 
@@ -4173,6 +4195,8 @@ def text_style_rows(paras: list, is_ref: list = None, headings: list = None,
     hyphenation occurrence the fixer may not touch must make its row
     field-held, never mechanical.
     """
+    if is_ref is None and getattr(paras, "_reference_fields", False):
+        is_ref = [True] * len(paras)
     is_ref = list(is_ref or [False] * len(paras))
     prose = [t for i, t in enumerate(paras) if not (i < len(is_ref) and is_ref[i])]
     rows = []

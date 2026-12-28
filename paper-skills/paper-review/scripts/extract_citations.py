@@ -203,11 +203,12 @@ REF_HEAD_RE = re.compile(
     r"^\s*(?:"
     # LaTeX head forms (F269): without these a \bibitem's "Smith et al. 2019"
     # became a phantom M2 author-year call-out.
-    r"\\(?:section|subsection|chapter)\*?\s*\{\s*(?:references?|bibliography)\s*\}\s*(?:\\label\{[^{}]*\})?"
+    r"\\(?:section|subsection|chapter)\*?\s*\{\s*(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?(?:references?|bibliography)\s*\}\s*(?:\\label\{[^{}]*\})?"
     r"|\\begin\{thebibliography\}"
     r"|\\(?:bibliography|printbibliography)\b.*"
     # Plain/Markdown heading, optionally ATX and optionally emphasised.
     r"|(?:#{1,6}\s*)?(?:\*{1,2}|_{1,2})?\s*(?:\d+(?:\.\d+)*[.)]?\s*)?"
+    r"(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?"
     r"(?:references?|bibliography|reference\s+list|literature\s+cited)"
     r"\s*(?:\*{1,2}|_{1,2})?\s*[:.\u2014\u2013-]?\s*"
     r")\s*(?:%.*)?$", re.I)

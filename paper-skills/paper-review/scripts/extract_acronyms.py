@@ -193,11 +193,12 @@ REF_HEADING_RE = re.compile(
     r"^\s*(?:"
     # LaTeX head forms (F269): a \section{References} list was swept for
     # acronyms, so a cited title's token entered M1.
-    r"\\(?:section|subsection|chapter)\*?\s*\{\s*(?:references?|bibliography)\s*\}\s*(?:\\label\{[^{}]*\})?"
+    r"\\(?:section|subsection|chapter)\*?\s*\{\s*(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?(?:references?|bibliography)\s*\}\s*(?:\\label\{[^{}]*\})?"
     r"|\\begin\{thebibliography\}"
     r"|\\(?:bibliography|printbibliography)\b.*"
     # Plain/Markdown heading, optionally ATX and optionally emphasised.
     r"|(?:#{1,6}\s*)?(?:\*{1,2}|_{1,2})?\s*(?:\d+(?:\.\d+)*[.)]?\s*)?"
+    r"(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?"
     r"(?:references?|bibliography|reference\s+list|literature\s+cited)"
     r"\s*(?:\*{1,2}|_{1,2})?\s*[:.\u2014\u2013-]?\s*"
     r")\s*(?:%.*)?$", re.I)
@@ -240,7 +241,7 @@ SECTION_PATTERNS = [
     # End-anchored: a prose line that merely starts with "References are …"
     # is not a heading and must stay in the sweep (its tokens were silently
     # dropped when the prefix alone was enough).
-    ("references", re.compile(r"^(?:references?|bibliography|reference list|literature cited)\s*$", re.I)),
+    ("references", re.compile(r"^(?:(?:supplementary|supplemental|extended data|appendix)\s+)?(?:references?|bibliography|reference list|literature cited)\s*$", re.I)),
     ("acknowledgements", re.compile(r"^acknowledge?ments?\b", re.I)),
     ("author contributions", re.compile(r"^author contributions?\b", re.I)),
     ("competing interests", re.compile(r"^(?:competing interests?|conflicts? of interest|declaration of interests?)\b", re.I)),

@@ -191,11 +191,12 @@ def _candidate_key(token: str) -> str:
 # still point at the real file.
 _REF_HEADING_RE = re.compile(
     r"^\s*(?:#{1,6}\s*)?(?:\*{1,2}|_{1,2})?\s*(?:\d+(?:\.\d+)*[.)]?\s*)?"
+    r"(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?"
     r"(?:references?|reference\s+list|bibliography|"
     r"(?:literature|works) cited)\s*(?:\*{1,2}|_{1,2})?"
     r"\s*(?:[:.\u2014\u2013-]\s*|\s*$)", re.I)
 _REF_TEX_HEADING_RE = re.compile(
-    r"^\s*\\(?:section|subsection|chapter)\*?\s*\{\s*(?:references?|bibliography)\s*\}"
+    r"^\s*\\(?:section|subsection|chapter)\*?\s*\{\s*(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?(?:references?|bibliography)\s*\}"
     r"|^\s*\\begin\{thebibliography\}"
     r"|^\s*\\(?:bibliography|printbibliography)\b", re.I)
 _REF_END_RE = re.compile(

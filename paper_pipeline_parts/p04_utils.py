@@ -3237,10 +3237,19 @@ LENGTH_COVER_CLOSING_RE = re.compile(
     # whose COVER_CLOSING carries the same rule).
     r"^\s*thank you(?:\s+(?:very much|again))?[.,!]?\s*$", re.I)
 LENGTH_COVER_DISCLOSURE_RE = re.compile(
-    r"^\s*(?:manuscript title|title|authors?|author list|affiliations?|corresponding author|"
+    r"^\s*(?:"
+    r"(?:the\s+)?combined\s+supplementary\s+information\b|"
+    r"(?:the\s+)?supplementary\s+information\s*[:.\u2014\u2013-]|"
+    r"preprints?\s*[:.\u2014\u2013-]|"
+    r"we\s+(?:suggest|recommend)\b[^.\n]*\breviewers?\b|"
+    r"(?:manuscript title|title|authors?|author list|affiliations?|corresponding author|"
     r"running title|related manuscripts?|prior discussions?|suggested reviewers?|"
-    r"excluded reviewers?|reviewers?|double-anonymized|orcid|competing interests?|"
-    r"data availability|word counts?)\s*[:.\u2014\u2013-]", re.I)
+    r"reviewer suggestions?|excluded reviewers?|reviewers?|double-anonymized|orcid|"
+    r"competing interests?|data availability|word counts?)\s*[:.\u2014\u2013-]"
+    r")", re.I)
+LENGTH_COVER_REVIEWER_BLOCK_RE = re.compile(
+    r"(?i)^\s*(?:we\s+(?:suggest|recommend)\b[^.\n]*\breviewers?\b|"
+    r"suggested\s+reviewers?|reviewer\s+suggestions?|excluded\s+reviewers?)\b")
 
 
 TEX_CAPTION_TOKEN_RE = re.compile(
@@ -3614,70 +3623,6 @@ def _is_cover_letter_lines(lines: list, name: str = "", manuscript_names=()) -> 
     return False
 
 
-def _cover_letter_row(lines: list, doc: str, limits: dict = None, profile=None) -> dict:
-    """One M19 row for a cover letter's PERSUADING part (a user preference).
-
-    The configured venue profile states no official cover-letter word limit, so
-    the profile's range is the master prompt's own preference and is reported as
-    such. The persuading part excludes the salutation, the signature block and
-    the required disclosure lines (manuscript metadata, related manuscripts,
-    reviewer suggestions, ...).
-    """
-    limits = limits or length_limits()
-    prof = _as_profile(profile)
-    cover = limits["cover letter"]
-    pref_min, pref_max = cover.get("min"), cover.get("max")
-    start = 0
-    for i, raw in enumerate(lines[:12]):
-        if LENGTH_COVER_SALUTATION_RE.match((raw or "").strip()):
-            start = i + 1
-            break
-    end = len(lines)
-    for i in range(start, len(lines)):
-        if LENGTH_COVER_CLOSING_RE.match((lines[i] or "").strip()):
-            end = i
-            break
-    body = [ln for ln in lines[start:end]
-            if not LENGTH_COVER_DISCLOSURE_RE.match((ln or "").strip())]
-    words = count_words(" ".join(body))
-    # The letter's TOTAL content is the operator's cap: every line counts
-    # (salutation, body, disclosures and signature), unlike the persuading-part
-    # preference above.
-    total_words = count_words(" ".join(lines))
-    total_max = cover.get("total_max")
-    over_total = total_max is not None and total_words > total_max
-    within = ((pref_min is None or words >= pref_min)
-              and (pref_max is None or words <= pref_max))
-    pref_text = _cover_bound_text(pref_min, pref_max)
-    if pref_min is not None and pref_max is not None:
-        pref_clause = (f"; the {pref_min}-{pref_max} range is the user's preference, not "
-                       f"{_indefinite(prof.short)} limit")
-    elif pref_text:
-        pref_clause = (f"; the user's preference is {pref_text}, not "
-                       f"{_indefinite(prof.short)} limit")
-    else:
-        pref_clause = "; this venue profile configures no cover-letter preference"
-    return {"document": doc, "section": "cover letter", "words": words,
-            "total_words": total_words, "total_max": total_max,
-            "relaxation": None, "cap": None,
-            "min": pref_min, "max": pref_max,
-            "within_preference": within,
-            # `over_limit` is the TOTAL-content cap only: the 300-500
-            # persuading range is a preference, not a venue cap, and marking it
-            # over_limit made `decide` warn about a "relaxed caps (cap None)"
-            # breach for a merely long letter.
-            "over_limit": over_total,
-            "over_total_cap": over_total,
-            "over_preference": pref_max is not None and words > pref_max,
-            "under_preference": pref_min is not None and words < pref_min,
-            "source": cover.get("source") or "",
-            "note": (f"persuading part only (salutation, signature and required disclosures "
-                     f"excluded)"
-                     + pref_clause
-                     + (f"; TOTAL content {total_words} words against the operator's "
-                        f"{total_max}-word cap" if total_max is not None else ""))}
-
-
 # ---------------------------------------------------------------------
 # Code-side OOXML style/formatting scan (companion module).
 #
@@ -3765,6 +3710,13 @@ def format_policy_of(ctx: Ctx) -> dict:
                 policy["min_image_dpi"] = float(_dpi)
             except (TypeError, ValueError, OverflowError):
                 pass            # a non-numeric/overflowing min_dpi states no rule
+    if "min_figure_text_pt" not in configured or policy.get("min_figure_text_pt") is None:
+        _fig_pt = (policy.get("figure_text") or {}).get("min_pt")
+        if _fig_pt:
+            try:
+                policy["min_figure_text_pt"] = float(_fig_pt)
+            except (TypeError, ValueError, OverflowError):
+                policy.pop("min_figure_text_pt", None)
     if "empty_paragraph_slots" not in configured:
         policy["empty_paragraph_slots"] = _venue_empty_paragraph_slots(ctx)
     if "cover_letter" not in configured:
@@ -4224,7 +4176,20 @@ def scan_format_in_sources(sources: list, policy=None) -> dict:
             else:
                 paras = text_source_paragraphs(p, raw=raw)
             claim_docs.append((prefix + rel, "\n".join(paras)))
-            text_rows = list(mod.text_style_rows(paras, policy=policy))
+            _is_bib = p.suffix.lower() == ".bib"
+            if _is_bib:
+                # .bib title/venue fields are reference data, not manuscript
+                # prose: spelling/term/hyphenation rules must not fire on them.
+                # Keep the bibliography-specific comma-glue hygiene check below.
+                text_rows = list(mod.text_style_rows(
+                    paras, is_ref=[True] * len(paras), policy=policy))
+                for _bt in paras:
+                    for _br in mod.comma_glue_rows(_bt):
+                        text_rows.append({
+                            "rule": _br["rule"], "severity": _br["severity"],
+                            "evidence": _br["evidence"], "detail": _br["detail"]})
+            else:
+                text_rows = list(mod.text_style_rows(paras, policy=policy))
             if p.suffix.lower() in (".tex", ".ltx"):
                 # The siunitx and display-caption rules inspect COMMANDS
                 # (`\qty{...}`, `\begin{table}`), so they must see the raw

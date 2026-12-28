@@ -625,8 +625,11 @@ def test_second_batch():
     (c10.reports_dir / "write_quality" / "r1_a2_revise.json").write_text(
         json.dumps({"status": "done", "role": "revise", "artifact_digest": "abc"}),
         encoding="utf-8")
-    check("F10 a complete archived quality record is accepted",
-          pp.required_writer_problem(c10, rec) == "")
+    check("F10 a shape-only archived quality record is NOT accepted as provenance",
+          pp.required_writer_problem(c10, rec) != "")
+    rec_bound = dict(rec, write_quality_pruned="abc")
+    check("F10 an archived record bound to the recorded pruned digest is accepted",
+          pp.required_writer_problem(c10, rec_bound) == "")
 
     # F38/F39: the tool runner returns within a bounded time.
     import signal

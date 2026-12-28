@@ -1270,31 +1270,31 @@ def _pdf_stream_positions(data: bytes):
 
     `payload_end` excludes the optional EOL that precedes `endstream`, matching
     `/Length`. `header` is the dictionary bytes; `payload_start` is right after
-    the `stream` EOL.
+    the `stream` EOL. Uses /Length (including indirect) so an `endstream`
+    literal inside a payload does not truncate the stream.
     """
     pos = 0
     while True:
         m = _PDF_STREAM_KEYWORD_RE.search(data, pos)
         if not m:
             return
-        endstream = data.find(b"endstream", m.end())
+        bounds = _pdf_stream_bounds_for_keyword(data, m)
+        if bounds is None:
+            pos = m.end()
+            continue
+        start, ps, pe, header, ks, endstream = bounds
+        if endstream is None:
+            pos = m.end()
+            continue
         if endstream < 0:
+            # Ambiguous stream boundary: signal uninspectable to callers.
+            yield None, ps, ps, header, ks, None
             pos = m.end()
             continue
-        start = _pdf_stream_dict_start(data, m.start())
-        if start is None:
-            pos = m.end()
-            continue
-        if start is False:
-            yield None, m.end(), m.end(), b"", m.start(), endstream
-            pos = endstream + len(b"endstream")
-            continue
-        payload_end = endstream
-        if data[payload_end - 2:payload_end] == b"\r\n":
-            payload_end -= 2
-        elif data[payload_end - 1:payload_end] in (b"\n", b"\r"):
-            payload_end -= 1
-        yield start, m.end(), payload_end, data[start:m.start()], m.start(), endstream
+        if start is False or pe is None:
+            yield (None if start is False else start), ps, ps, header, ks, endstream
+        else:
+            yield start, ps, pe, header, ks, endstream
         pos = endstream + len(b"endstream")
 
 

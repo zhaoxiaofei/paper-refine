@@ -129,7 +129,7 @@ def _m30_ledger_state(path) -> dict:
     `_M30_DISPOSITION_OK_RE` (part 7) are in scope at call time.
     """
     block_problems = []
-    actionable = empty = 0
+    actionable = empty = truncated = 0
     rows, bad_dispositions = [], []
     text = read_text_bounded(path)
     blocks = parse_markdown_blocks(path) if text is not None else []
@@ -152,13 +152,18 @@ def _m30_ledger_state(path) -> dict:
             _rows, _widths, len(block["header"]))
         for row in block["rows"]:
             producer = str(row.get("candidate producer") or "").strip()
-            # A row the scan already recorded as "no shipped producer" is not an
-            # agent task; only rows with a real candidate need a disposition.
-            is_actionable = bool(producer
-                                 and not producer.startswith("(no shipped table column"))
+            no_producer = producer.startswith("(no shipped table column")
+            is_truncated = producer.startswith("(truncated")
+            # A row the scan already recorded as "no shipped producer" or as a
+            # truncated-inventory coverage gap is not an agent task; only rows
+            # with a real candidate need a disposition.
+            is_actionable = bool(producer and not no_producer and not is_truncated)
+            if producer and not no_producer:
+                rows.append(_m30_row_key(row))
             if is_actionable:
                 actionable += 1
-                rows.append(_m30_row_key(row))
+            if is_truncated:
+                truncated += 1
             disposition = str(row.get("disposition") or "").strip()
             if not disposition:
                 if is_actionable:
@@ -168,6 +173,13 @@ def _m30_ledger_state(path) -> dict:
             # is not a seeded instance with a disposition to check.
             if str(row.get("#") or "").strip() in ("-", "\u2014"):
                 continue
+            if is_truncated:
+                # A truncated coverage-gap row must stay an unable coverage gap;
+                # an agent's OK disposition cannot close a recorded coverage loss.
+                if not re.match(r"(?i)^unable\s*(?:--|\u2014|\u2013)\s*\S",
+                                disposition):
+                    bad_dispositions.append(disposition)
+                continue
             # The documented shape is checked on EVERY non-empty disposition in
             # EVERY seeded block -- Tables B and C (and a pre-filled-Table-A row
             # the agent rewrote) are seeded rows too (F11). The seed's untouched
@@ -176,8 +188,8 @@ def _m30_ledger_state(path) -> dict:
                     and not _M30_DISPOSITION_OK_RE.match(disposition):
                 bad_dispositions.append(disposition)
     return {"block_problems": block_problems, "actionable": actionable,
-            "empty": empty, "readable": readable, "rows": rows,
-            "bad_dispositions": bad_dispositions}
+            "empty": empty, "truncated": truncated, "readable": readable,
+            "rows": rows, "bad_dispositions": bad_dispositions}
 
 
 MAX_TOOL_OUTPUT_BYTES = 16 * 1024 * 1024
@@ -540,6 +552,150 @@ def _tex_expand_includes(text: str, base: Path, seen=None, source: Path = None,
 
 
 
+def _tex_expand_caption_macros(text: str) -> str:
+    r"""Blank simple macro definitions and expand caption-bearing invocations.
+
+    A caption inside `\newcommand{\page}[1]{\captionof{figure}{#1}}` or
+    `\def\page#1{\captionof{figure}{#1}}` is not a caption site; the
+    invocation `\page{Panel}` is. Only simple one-definition
+    `\newcommand`/`\renewcommand`/`\providecommand` and TeX
+    `\def`/`\gdef`/`\edef`/`\xdef` forms with braced arguments are expanded
+    (bounded, no recursion loops).
+    """
+    src = str(text or "")
+    macros = {}
+    spans = []
+
+    def _read_group(s, pos):
+        # s[pos] must be '{'; returns (content, end_pos_after_brace) or None
+        if pos >= len(s) or s[pos] != "{":
+            return None
+        depth, i = 1, pos + 1
+        while i < len(s):
+            ch = s[i]
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return s[pos + 1:i], i + 1
+            i += 1
+        return None
+
+    def _next_brace(s, pos):
+        while pos < len(s):
+            ch = s[pos]
+            if ch == "\\":
+                pos += 2
+                continue
+            if ch == "{":
+                return pos
+            pos += 1
+        return None
+
+    pat = re.compile(
+        r"\\(?:newcommand|renewcommand|providecommand)\*?\s*"
+        r"(?:\{\s*\\([A-Za-z@]+)\s*\}|\\([A-Za-z@]+))\s*"
+        r"(?:(\[\s*(\d+)\s*\]))?\s*")
+    def_pat = re.compile(
+        r"\\(?:(?:long|protected|outer)\s+)*(?:g|e|x)?def\s*"
+        r"\\([A-Za-z@]+)\s*")
+    pos = 0
+    while True:
+        mc = pat.search(src, pos)
+        md = def_pat.search(src, pos)
+        if mc is None and md is None:
+            break
+        if md is not None and (mc is None or md.start() < mc.start()):
+            m = md
+            name = m.group(1)
+            body_start = _next_brace(src, m.end())
+            if body_start is None:
+                pos = m.end()
+                continue
+            params = src[m.end():body_start].strip()
+            body_info = _read_group(src, body_start)
+            if body_info is None:
+                pos = m.end()
+                continue
+            body, end = body_info
+            spans.append((m.start(), end))
+            if re.fullmatch(r"(?:#\d\s*)*", params) \
+                    and re.search(r"\\caption(?:of)?\b", body):
+                nargs = max((int(d) for d in re.findall(r"#(\d)", params)),
+                            default=0)
+                macros[name] = (nargs, body)
+            pos = end
+            continue
+        m = mc
+        name = m.group(1) or m.group(2)
+        nargs = int(m.group(4) or 0)
+        body_info = _read_group(src, m.end())
+        if body_info is None:
+            pos = m.end()
+            continue
+        body, end = body_info
+        spans.append((m.start(), end))
+        if re.search(r"\\caption(?:of)?\b", body):
+            macros[name] = (nargs, body)
+        pos = end
+    if not macros:
+        # Still remove the definition bodies from the caption scan.
+        if spans:
+            chars = list(src)
+            for a, b in spans:
+                for i in range(a, b):
+                    if chars[i] not in "\r\n":
+                        chars[i] = " "
+            return "".join(chars)
+        return src
+    # Remove definition spans, then expand simple invocation sites in place.
+    chars = list(src)
+    for a, b in spans:
+        for i in range(a, b):
+            if chars[i] not in "\r\n":
+                chars[i] = " "
+    out = "".join(chars)
+    for _round in range(4):
+        changed = False
+        for name, (nargs, body) in sorted(macros.items(), key=lambda kv: -len(kv[0])):
+            inv_re = re.compile(r"\\" + re.escape(name) + r"(?![A-Za-z@])")
+            pieces, last = [], 0
+            for m in inv_re.finditer(out):
+                p = m.end()
+                args = []
+                ok = True
+                for _ in range(nargs):
+                    while p < len(out) and out[p].isspace():
+                        p += 1
+                    grp = _read_group(out, p)
+                    if grp is None:
+                        ok = False
+                        break
+                    args.append(grp[0])
+                    p = grp[1]
+                if not ok:
+                    continue
+                repl = body
+                for idx, arg in enumerate(args, 1):
+                    repl = repl.replace(f"#{idx}", arg)
+                if nargs == 0:
+                    repl = body
+                pieces.append(out[last:m.start()])
+                pieces.append(repl)
+                last = p
+                changed = True
+            if last:
+                pieces.append(out[last:])
+                out = "".join(pieces)
+        if not changed:
+            break
+    return out
+
+
 def _tex_caption_units(text: str) -> list:
     """(float kind, caption text) for \\caption / \\captionof, in file order.
 
@@ -551,6 +707,7 @@ def _tex_caption_units(text: str) -> list:
     # A commented-out `% \caption{...}` is not a caption: M19 strips comments
     # from the length scan, so the caption inventory must use the same text.
     text = _blank_tex_verbatim(text or "")
+    text = _tex_expand_caption_macros(text)
     # \*? -- \caption*{...} is the unnumbered form of the same caption.
     # The type argument exists ONLY on \captionof: treating it as optional on
     # \caption let `\caption{Alpha} {gamma}` capture the trailing body brace.
@@ -651,11 +808,13 @@ def _html_text_lines(text: str) -> list:
 
 
 _REFERENCE_HEADING_RE = re.compile(
-    r"(?i)^\s*(?:#{1,6}\s*)?(?:references?|bibliography|works\s+cited|"
+    r"(?i)^\s*(?:#{1,6}\s*)?(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?"
+    r"(?:references?|bibliography|works\s+cited|"
     r"literature\s+cited|cited\s+literature|"
     r"references?\s+(?:and|&)\s+notes|notes\s+(?:and|&)\s+references?)\s*$|"
     r"\\begin\{thebibliography\}|"
-    r"\\(?:sub)?section\*?\s*\{\s*(?:references?|bibliography|"
+    r"\\(?:sub)?section\*?\s*\{\s*(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?"
+    r"(?:references?|bibliography|"
     r"references?\s+(?:and|&)\s+notes)\s*\}")
 # A bracketed/parenthesised label may sit directly against the author surname
 # (`[1]Smith J.` is a legal, common rendered style); only a bare ordinal still
@@ -3841,6 +4000,11 @@ def m30_hierarchy_problems(sb: Path, frozen_all, pkg: str = "") -> tuple:
             f"budget, a symlink/non-regular file, or no markdown table): the source-hierarchy "
             f"reconciliation is unverified. Restore the seeded table and dispose every row.")
         return errs, warns
+    if judged_state.get("truncated"):
+        warns.append(
+            f"{judged}: {judged_state['truncated']} M30 truncation coverage-gap "
+            f"row(s) record omitted producers/rows; the M30 comparison is "
+            f"incomplete and those rows stay an unable coverage gap")
     actionable, empty = judged_state["actionable"], judged_state["empty"]
     # ROW IDENTITY: a candidate copy that drops seeded rows cannot pass on the
     # strength of the one row it kept. The old score compared only

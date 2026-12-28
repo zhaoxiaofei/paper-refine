@@ -96,10 +96,13 @@ class PdfStream:
 class _Parser:
     """A small PDF object lexer/parser (no encryption or content streams)."""
 
+    MAX_DEPTH = 256
+
     def __init__(self, data: bytes, pos: int = 0, doc=None):
         self.data = data
         self.pos = pos
         self.doc = doc
+        self.depth = 0
 
     def skip_ws(self) -> None:
         data = self.data
@@ -120,6 +123,17 @@ class _Parser:
         return self.doc.resolve(value)
 
     def parse_value(self):
+        self.depth += 1
+        if self.depth > self.MAX_DEPTH:
+            self.depth -= 1
+            raise PdfError(
+                f"PDF object nesting exceeds {self.MAX_DEPTH} levels")
+        try:
+            return self._parse_value_inner()
+        finally:
+            self.depth -= 1
+
+    def _parse_value_inner(self):
         self.skip_ws()
         data = self.data
         if self.pos >= len(data):

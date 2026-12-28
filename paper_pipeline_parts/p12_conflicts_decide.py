@@ -209,7 +209,11 @@ def _pkg2_name_resolution(ref: str, index: tuple):
     reader would have to reach into.
     """
     shipped_paths, shipped_names, absent_paths, absent_names = index[:4]
-    key = str(ref or "").strip().replace("\\", "/")
+    raw_ref = str(ref or "").strip()
+    # Unescape LaTeX filename escapes (`identify\_normal.R`, `50\%.pdf`)
+    # BEFORE turning remaining backslashes into path separators.
+    raw_ref = re.sub(r"\\([_%&#$])", r"\1", raw_ref)
+    key = raw_ref.replace("\\", "/")
     key = posixpath.normpath(key)
     while key.startswith("./"):
         key = key[2:]
@@ -2771,7 +2775,8 @@ CITATION_LABEL_WORDS = frozenset({
 
 
 REF_HEADING_RE = re.compile(
-    r"^\s*(?:references|refs|bibliography|works\s+cited|literature\s+cited|"
+    r"^\s*(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?"
+    r"(?:references|refs|bibliography|works\s+cited|literature\s+cited|"
     r"reference\s+list)(?:\s*\([^)]*\))?\s*[:.]?\s*$", re.I)
 REF_END_RE = re.compile(
     r"^\s*(?:methods?|materials\s+and\s+methods|results?|discussion|conclusions?|"
@@ -2864,86 +2869,6 @@ def _numbered_reference_titles(paras: list) -> dict:
             # that was lost from the entry text the citation check reads (F077).
             out[current] = (out[current] + " " + text.strip()).strip()
     return out
-
-
-def scan_single_cell_citation_mismatch(root: Path, texts=None, limit: int = 8) -> list:
-    """PKG-23: a single-cell claim cited to a bulk genome ASSEMBLY.
-
-    Narrow on purpose: the sentence must say "single-cell", the citation number
-    must resolve to an entry whose title is an assembly/complete-sequence paper,
-    and that title must not itself be single-cell. (CopyNumBench cited Nurk et
-    al., the bulk CHM13 assembly, for "single-cell telomere-to-telomere
-    co-sequencing with other omics".)
-    """
-    root = Path(root)
-    docs = _package_document_texts(root, texts)
-    rows = _document_read_gap_rows(docs, "PKG-23", limit)
-    for rel, paras, _text in docs:
-        if package_document_role(Path(rel).name) != "main":
-            continue
-        if Path(rel).suffix.lower() != ".docx":
-            rows.append({
-                "rule": "PKG-23", "severity": "low", "fix": "manual",
-                "advisory": True, "coverage_gap": True,
-                "file": rel, "line": 1, "reference": "non-DOCX main manuscript",
-                "detail": (f"{rel} is not a .docx main manuscript, so the PKG-23 "
-                           f"single-cell citation-numbering check was NOT run on it; "
-                           f"verify its single-cell citations by hand or ship the "
-                           f"document in DOCX form")})
-            if len(rows) >= limit:
-                return rows
-            continue
-        refs = _numbered_reference_titles(paras)
-        if not refs:
-            # A references heading whose entries could not be parsed (an
-            # author-year list, or an unsupported marker shape) leaves the whole
-            # numbered-citation class UNCHECKED. `continue` used to hide that
-            # (F075); record the gap so the run does not read as clean.
-            if any(REF_HEADING_RE.match(p or "") for p in paras):
-                rows.append({
-                    "rule": "PKG-23", "severity": "low", "fix": "manual",
-                    "advisory": True, "coverage_gap": True,
-                    "file": rel, "line": 1, "reference": "reference list",
-                    "detail": ("a references heading is present but no numbered "
-                               "reference entry could be parsed, so the "
-                               "citation-numbering class was NOT checked in this "
-                               "document; verify the numbering by hand or record the "
-                               "list in a supported numbered form")})
-                if len(rows) >= limit:
-                    return rows
-            continue
-        for s in _sentences("\n".join(paras)):
-            if not SINGLE_CELL_RE.search(s):
-                continue
-            cited = []
-            for m in INLINE_CITATION_RE.finditer(s):
-                if m.group(1).lower() in CITATION_LABEL_WORDS:
-                    continue
-                cited.append(int(m.group(2)))
-            # A bracket citation is a real one whether or not the document also
-            # glues numbers to words; keep both forms, each number once (F97).
-            cited.extend(int(m.group(1)) for m in BRACKET_CITATION_RE.finditer(s))
-            for num in dict.fromkeys(cited):
-                title = refs.get(num, "")
-                if not title or SINGLE_CELL_RE.search(title):
-                    continue
-                if not ASSEMBLY_TITLE_RE.search(title):
-                    continue
-                rows.append({
-                    "rule": "PKG-23", "severity": "medium", "fix": "manual",
-                    "advisory": True,
-                    "file": rel, "line": 1, "reference": f"ref. {num}",
-                    "detail": (f"the sentence claims single-cell capability "
-                               f"(\"{s[:180]}\") but its citation resolves to a bulk genome "
-                               f"assembly: ref. {num} \"{title[:180]}\". That work does not "
-                               f"demonstrate the single-cell (co-sequencing) claim; cite a "
-                               f"single-cell method or scope the sentence"),
-                })
-                if len(rows) >= limit:
-                    return rows
-            # The inline citation can also be a bare superscript number after a
-            # word ("omics43"); INLINE_CITATION_RE covers that form.
-    return rows
 
 
 def scan_caption_definition_gaps(root: Path, texts=None, limit: int = 8) -> list:
@@ -4892,7 +4817,27 @@ def truncated_identifier_rows(texts, limit: int = 8) -> list:
     # CAPS is the same identifier, and the scan used to go silent on it. The
     # prefix relation is compared case-insensitively; the evidence keeps the
     # document's own spelling.
+    def _rejoin_wrapped(text):
+        # A PDF text extraction may wrap a long hash onto a second line or put
+        # a page/line number between the two halves. Rejoin such runs before
+        # prefix comparison so a wrapped full hash is not read as a truncation.
+        pat = re.compile(
+            r"([0-9a-fA-F]{12,64})(?:(?:\s*\n\s*)|(?:\s+\d{1,6}\s+))"
+            r"([0-9a-fA-F]{12,64})")
+        for _ in range(4):
+            changed = False
+            def _join(mm):
+                nonlocal changed
+                if len(mm.group(1)) + len(mm.group(2)) <= 64:
+                    changed = True
+                    return mm.group(1) + mm.group(2)
+                return mm.group(0)
+            text = pat.sub(_join, text)
+            if not changed:
+                break
+        return text
     for rel, text in texts:
+        text = _rejoin_wrapped(str(text or ""))
         for m in re.finditer(r"[0-9a-fA-F]{12,64}", text):
             runs.append((rel, m.group(0), m.group(0).lower()))
     by_value = {}
@@ -9445,6 +9390,15 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
         gate_problems = _fc_remap_obj(gate_problems)
         rounds_data = _fc_remap_obj(rounds_data)
         final = rounds_data[-1]
+    # Publication advances generation counters and repoints references, which
+    # changes the content-derived revision token. Record the DELIVERED package's
+    # token (not the pre-publication winner's) in decision/report/manifest.
+    if not final_clean.get("skipped") and final_clean.get("path"):
+        _published_dir = Path(final_clean["path"])
+        if _published_dir.is_dir():
+            _published_token = revision_token_for_dir(_published_dir)
+            if _published_token.get("token"):
+                win_token = _published_token
     published_lengths = final_clean.get("lengths") or win_lengths
     readiness = package_readiness(
         final_clean, residuals=residuals,

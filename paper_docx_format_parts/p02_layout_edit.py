@@ -1031,8 +1031,10 @@ MECHANICAL_RULES = {"FMT-S1", "FMT-S3", "FMT-S5", "FMT-T1", "FMT-T2a", "FMT-T2b"
 # The cover-letter page count uses a rendered PDF beside the .docx when one
 # ships, and otherwise reports the cached `docProps/app.xml <Pages>` value.
 CAPTION_LIKE_RE = re.compile(
-    r"^\s*(?:fig(?:ure)?s?\.?|tables?|extended\s+data|supplementary\s+(?:fig(?:ure)?s?|tables?))"
-    r"\b", re.I)
+    r"^\s*(?:(?:supplementary|supp\.?|extended\s+data)\s+)?"
+    r"(?:fig(?:ure)?s?\.?|tables?)\.?\s+"
+    r"(?:S?\d+[A-Za-z]?|[IVXLCDM]+)"
+    r"\s*(?:\||:|\u2014|\u2013|-|\.)(?=\s|$)", re.I)
 KEYWORDS_RE = re.compile(r"^\s*(?:keywords?|key\s+words)\b", re.I)
 
 
@@ -4245,8 +4247,12 @@ def display_order_rows(paras: list, is_ref: list = None, is_caption: list = None
                     if (is_range and prev is not None and prev[0] == key[0]
                             and prev[1] == key[1]
                             and 0 < abs(key[2] - prev[2]) <= _DISPLAY_RANGE_MAX):
+                        _prefix_m = re.match(r"^([A-Za-z]+)\d+", key[3])
+                        _lead = (_prefix_m.group(1)
+                                 if _prefix_m and _prefix_m.group(1).upper() == "S"
+                                 else "")
                         if key[2] > prev[2]:
-                            filled.extend((key[0], key[1], n, str(n))
+                            filled.extend((key[0], key[1], n, f"{_lead}{n}")
                                           for n in range(prev[2] + 1, key[2]))
                             filled.append(key)
                         else:
@@ -4255,7 +4261,7 @@ def display_order_rows(paras: list, is_ref: list = None, is_caption: list = None
                             # itself a numbering violation.
                             if filled and filled[-1] == prev:
                                 filled.pop()
-                            filled.extend((key[0], key[1], n, str(n))
+                            filled.extend((key[0], key[1], n, f"{_lead}{n}")
                                           for n in range(key[2], prev[2] + 1))
                         prev = key
                         continue
@@ -4270,30 +4276,33 @@ def display_order_rows(paras: list, is_ref: list = None, is_caption: list = None
                     filled.append(key)
                     prev = key
                 for key in filled:
-                    if key not in first:
-                        # (paragraph, order within it). Sorting by the number
-                        # before this hid an inversion INSIDE one paragraph
-                        # ("Figure 3 is cited before Figure 1").
-                        first[key] = (idx, callout_order)
+                    identity = key[:3]
+                    if identity not in first:
+                        # (paragraph, order within it, display label). Sorting
+                        # by the number before this hid an inversion INSIDE one
+                        # paragraph ("Figure 3 is cited before Figure 1").
+                        first[identity] = (idx, callout_order, key[3])
                         callout_order += 1
     rows = []
     for (kind, family) in sorted({(k[0], k[1]) for k in first}):
-        seq = sorted(((slot, key) for key, slot in first.items()
-                      if key[0] == kind and key[1] == family))
+        seq = sorted(((slot, identity, label)
+                      for identity, (idx, order, label) in first.items()
+                      for slot in ((idx, order),)
+                      if identity[0] == kind and identity[1] == family))
         seen_after = []
-        for slot, key in seq:
+        for slot, key, label in seq:
             idx = slot[0]
-            for prev_slot, prev_key in seen_after:
+            for prev_slot, prev_key, prev_label in seen_after:
                 if key[2] < prev_key[2]:
                     rows.append({
                         "rule": "FMT-O1", "severity": "medium", "location": f"p{idx}",
-                        "evidence": f"{key[3]} first cited at p{idx} after {prev_key[3]} "
+                        "evidence": f"{label} first cited at p{idx} after {prev_label} "
                                     f"(p{prev_slot[0]})",
                         "detail": (f"the {kind} numbering does not follow the order of first "
-                                   f"citation: {prev_key[3]} is cited before {key[3]}"),
+                                   f"citation: {prev_label} is cited before {label}"),
                         "protected": False})
                     break
-            seen_after.append((slot, key))
+            seen_after.append((slot, key, label))
     return rows
 
 
@@ -4840,7 +4849,9 @@ ZOTERO_TOKEN_STOPWORDS = {"the", "and", "for", "with", "from", "into", "using", 
 # entry at rank N -- a healthy manuscript then reported FMT-Z2/FMT-Z3 rows
 # ("entry 1: 'Introduction' does not describe the cited item").
 BIBLIO_HEADING_RE = re.compile(
-    r"^\s*(?:\d+(?:\.\d+)*[.)]?\s*)?(?:references|bibliography|literature\s+cited|"
+    r"^\s*(?:\d+(?:\.\d+)*[.)]?\s*)?"
+    r"(?:(?:supplementary|supplemental|extended\s+data|appendix)\s+)?"
+    r"(?:references|bibliography|literature\s+cited|"
     r"works\s+cited|references\s+cited|bibliography\s+and\s+notes)\s*:?\s*$", re.I)
 
 # ---- ONE definition of a numbered bibliography ENTRY ------------------------
