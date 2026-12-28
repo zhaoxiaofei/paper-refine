@@ -2339,11 +2339,12 @@ def write_text_atomic(path: Path, text: str, encoding: str = "utf-8") -> None:
     _atomic_write_bytes(tmp, path, do, encoding=encoding)
 
 
-def write_bytes_atomic(path: Path, data: bytes) -> None:
+def write_bytes_atomic(path: Path, data: bytes, mode: int = None) -> None:
     """Write raw bytes atomically, replacing any entry (never writing through
     a symlink). The counterpart of `write_text_atomic` for content the caller
     must restore EXACTLY: an auxiliary session overwrites a file it shares with
-    its parent stage, and only the byte image round-trips for certain."""
+    its parent stage, and only the byte image round-trips for certain. `mode`,
+    when given, is applied to the replacement."""
     path = Path(path)
     _refuse_symlinked_parent(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -2352,7 +2353,7 @@ def write_bytes_atomic(path: Path, data: bytes) -> None:
     def do(f) -> None:
         f.write(bytes(data or b""))
 
-    _atomic_write_bytes(tmp, path, do, binary=True)
+    _atomic_write_bytes(tmp, path, do, binary=True, mode=mode)
 
 
 def md_table_cell(value, limit: int = None) -> str:

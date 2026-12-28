@@ -382,24 +382,22 @@ def migrate_legacy_raw_data_area(ctx) -> dict:
             continue
         new = new_text.encode("utf-8")
         try:
-            p.write_bytes(new)
+            # SECURITY: write atomically through the no-follow writer. A direct
+            # write_bytes followed a path swapped to a symlink after the
+            # pre-check and truncated the author's file in place on a crash.
+            # A read-only package file/directory is handled by the atomic
+            # replace (the author's recorded mode is applied to the new inode
+            # and the parent's temporary write bit is restored).
+            with writable_parent_for_replace(p):
+                write_bytes_atomic(p, new, mode=mode)
         except OSError:
-            # A read-only package file: widen only the owner's write bit for
-            # this one write, then put the author's mode back.
-            try:
-                os.chmod(p, mode | 0o200)
-                try:
-                    p.write_bytes(new)
-                finally:
-                    os.chmod(p, mode)
-            except OSError:
-                info["unreadable"].append(rel.as_posix())
-                continue
+            info["unreadable"].append(rel.as_posix())
+            continue
         # Keep the author's timestamps: the copy's mtimes are provenance the
         # anonymity checks read, and a name-only normalization must not move
         # them to the setup time.
-        with contextlib.suppress(OSError):
-            os.utime(p, ns=(atime_ns, mtime_ns))
+        with contextlib.suppress(OSError, NotImplementedError):
+            os.utime(p, ns=(atime_ns, mtime_ns), follow_symlinks=False)
         info["repointed_files"].append(rel.as_posix())
         info["repointed_refs"] += hits
     for _gap in _mig_gaps:

@@ -136,13 +136,16 @@ def canonicalize_ooxml_prefixes(xml: str, *, qualify_word_attrs: bool = False) -
                 renames[prefix] = target
         elif default_is:
             add_decls[target] = uri
-    if not renames and not drop_decls:
+    if not renames and not drop_decls and not qualify_word_attrs:
         return xml
+
+    qualified_any = False
 
     def attr_value(value):
         return str(value).replace('"', "&quot;")
 
     def rewrite_attrs(attrs, word_element=False):
+        nonlocal qualified_any
         trimmed = attrs.strip()
         self_closing = trimmed.endswith("/")
         body = trimmed[:-1] if self_closing else trimmed
@@ -163,6 +166,7 @@ def canonicalize_ooxml_prefixes(xml: str, *, qualify_word_attrs: bool = False) -
             if (qualify_word_attrs and word_element and ":" not in name
                     and name in ("author", "initials", "date")):
                 target = "w:" + name
+                qualified_any = True
             else:
                 target = _canonical_name(
                     name, {p: t for p, t in renames.items() if p})
@@ -178,6 +182,7 @@ def canonicalize_ooxml_prefixes(xml: str, *, qualify_word_attrs: bool = False) -
         return out
 
     default_stack = [None]
+    word_prefix_stack = [None]
     canonical_for_default = {"w": W_NS, "mc": MC_NS}
 
     def _scoped_default_name(name, default_uri):
@@ -195,6 +200,13 @@ def canonicalize_ooxml_prefixes(xml: str, *, qualify_word_attrs: bool = False) -
                 return _v or ""
         return None
 
+    def _prefixed_decl(attrs, prefix):
+        want = "xmlns:" + prefix
+        for _n, _v in _iter_attrs(attrs):
+            if _n == want:
+                return _v or ""
+        return None
+
     def canon_tag(m):
         if m.group(2) is None:
             return m.group(0)
@@ -202,19 +214,30 @@ def canonicalize_ooxml_prefixes(xml: str, *, qualify_word_attrs: bool = False) -
         self_closing = (not closing) and attrs.rstrip().endswith("/")
         if closing:
             new_name = _scoped_default_name(name, default_stack[-1])
+            word_uri = word_prefix_stack[-1]
             if len(default_stack) > 1:
                 default_stack.pop()
+            if len(word_prefix_stack) > 1:
+                word_prefix_stack.pop()
         else:
             decl = _default_decl(attrs)
             uri = decl if decl is not None else default_stack[-1]
+            w_decl = _prefixed_decl(attrs, "w")
+            word_uri = w_decl if w_decl is not None else word_prefix_stack[-1]
             new_name = _scoped_default_name(name, uri)
             if not self_closing:
                 default_stack.append(uri)
-        word_element = new_name.startswith("w:")
+                word_prefix_stack.append(word_uri)
+        if word_uri is None and ("w" in renames.values()
+                                or add_decls.get("w") == W_NS):
+            word_uri = W_NS
+        word_element = new_name.startswith("w:") and word_uri == W_NS
         new_attrs = rewrite_attrs(attrs, word_element)
         return f"<{closing}{new_name}{new_attrs}>"
 
     out = _CANON_TAG_RE.sub(canon_tag, xml)
+    if not renames and not drop_decls and not qualified_any:
+        return xml
     needed = dict(add_decls)
     for prefix, target in renames.items():
         if prefix != target:
