@@ -966,7 +966,10 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
             note = prior_failure_block(auxiliary, session) if auxiliary["last_error"] else ""
             write_text_atomic(session / PROMPT_FILE, note + "\n\n" + prompt if note else prompt)
             auxiliary["sandbox"] = str(session)
-            result = _execute_attempt_raw(session, auxiliary, _write_fresh_command(cmd), timeout)
+            result = run_with_provider_wait(
+                lambda: _execute_attempt_raw(
+                    session, auxiliary, _write_fresh_command(cmd), timeout),
+                auxiliary)
             metadata.update(command=auxiliary.get("agent_command"),
                             prompt_sha256=auxiliary.get("prompt_sha256"),
                             duration=result.get("dur"), log=result.get("log"))
@@ -2570,8 +2573,11 @@ def _execute_attempt_in(sb: Path, rec: dict, cmd: list, timeout: int,
             previous.unlink()
         elif previous.exists():
             _archive_write_quality(sb)
-    result = _execute_attempt_raw(sb, rec, cmd, timeout, prompt_name, log_name,
-                                   archive_marker, attempt=attempt, early_stop=early_stop)
+    result = run_with_provider_wait(
+        lambda: _execute_attempt_raw(sb, rec, cmd, timeout, prompt_name, log_name,
+                                     archive_marker, attempt=attempt,
+                                     early_stop=early_stop),
+        rec)
     if author and result.get("rc") == 0 and not result.get("error"):
         try:
             # Every audited writer gets the same audit -> one bounded repair ->

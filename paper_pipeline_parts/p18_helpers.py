@@ -6272,3 +6272,83 @@ def restore_stage_word_formatting(rec: dict, inp: Path, pkg_dir: Path,
         warns.append(f"FORMAT-FIX: could not pair {_item.get('file')} with a unique "
                      f"stage input document for the caption-weight check "
                      f"({_item.get('reason')})")
+
+
+def _fact_unit_location(item):
+    """A document:line location for a content unit, or the item text itself."""
+    unit = item[0] if (isinstance(item, (tuple, list)) and item) else item
+    if isinstance(unit, dict):
+        return f"{unit.get('document') or '?'}:{int(unit.get('line') or 0)}"
+    return str(unit)
+
+
+def _compact_fact_items(items, one, limit: int = 50) -> str:
+    """List a gate's items with bounded detail and LOCATIONS for the remainder.
+
+    Hiding the sixth item behind a bare `...` leaves the agent no location to
+    repair. The added-value message already used this shape; the loss/unit and
+    content-edit messages use it too so a fix-five-fail-on-the-sixth loop cannot
+    recur. The remainder is bounded to locations, not full sentence text.
+    """
+    items = list(items)
+    shown, rest = items[:limit], items[limit:]
+    body = "; ".join(one(x) for x in shown)
+    if rest:
+        locs = ", ".join(_fact_unit_location(x) for x in rest)
+        body += f"; and {len(rest)} more at {locs}"
+    return body
+
+
+def _fact_loss_message(lost, label: str) -> str:
+    def one(item):
+        unit, tokens = item
+        return (f"{unit.get('document') or '?'}:{int(unit.get('line') or 0)} lost "
+                f"{', '.join(sorted(set(tokens)))} "
+                f"({str(unit.get('text') or '')[:80]})")
+
+    return (f"{label}{len(lost)} deleted content unit(s) carry a value or identifier that no "
+            f"surviving sentence states: " + _compact_fact_items(lost, one)
+            + ". A wrong value, name, definition or claim is repaired by writing the CORRECT "
+              "fact in place (rule D8); removing the sentence that carries it is not a repair. "
+              "If the value cannot be decided from the package, record it in "
+              "README-AUTHOR-TO-COMPLETE.md or MANUAL_STEPS.md as manual-required with the "
+              "value to restore -- that record clears this gate; do not drop it silently.")
+
+
+def _fact_unit_change_message(changed, label: str) -> str:
+    def one(item):
+        unit, printed, others = item
+        return (f"{unit.get('document') or '?'}:{int(unit.get('line') or 0)} {printed!r} "
+                f"survives only as {', '.join(others)}")
+
+    return (f"{label}{len(changed)} measurement(s) keep the number but change its UNIT: "
+            + _compact_fact_items(changed, one)
+            + ". A unit is part of the fact: when the BASE unit was itself the defect, "
+              "record the corrected measurement (value AND unit) in "
+              "README-AUTHOR-TO-COMPLETE.md/MANUAL_STEPS.md with its evidence and make a "
+              "unit-only edit -- a RECORDED pure unit fix is a correction and passes this "
+              "gate; do not change a unit as a side effect of rewriting the sentence, and "
+              "do not let a surviving sentence in another unit hide the change.")
+
+
+def _fact_pair_added_message(added, label: str) -> str:
+    def one(item):
+        unit, tokens = item
+        return (f"{unit.get('document') or '?'}:{int(unit.get('line') or 0)} added "
+                f"{', '.join(sorted(set(tokens)))} "
+                f"({str(unit.get('text') or '')[:80]})")
+
+    shown = list(added[:50])
+    rest = list(added[50:])
+    body = "; ".join(one(x) for x in shown)
+    if rest:
+        locs = ", ".join(
+            f"{unit.get('document') or '?'}:{int(unit.get('line') or 0)}"
+            for unit, _tokens in rest)
+        body += f"; and {len(rest)} more at {locs}"
+    return (f"{label}{len(added)} surviving statement(s) gained a value or identifier that "
+            f"the base submitted sentence did not state and did not replace: " + body
+            + ". A measurement, count or identifier is corrected in place (one value replaces "
+              "another), never appended as a new fact. If the new fact is independently "
+              "evidenced, record it in README-AUTHOR-TO-COMPLETE.md or MANUAL_STEPS.md with "
+              "that evidence; otherwise remove it.")

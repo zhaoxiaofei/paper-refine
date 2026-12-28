@@ -10,7 +10,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from agent_common.dsh_events import line_turn_end_failed
+from agent_common.dsh_events import (
+    classify_turn_end,
+    line_turn_end_failed,
+    parse_event,
+)
 
 MAX_DSH_LINE_BYTES = 1 << 20
 
@@ -103,6 +107,29 @@ def _dsh_stdin():
     return _dsh_stream(sys.stdin)
 
 
+def _dsh_failure_line(line: bytes, adapter: str):
+    """The turn-end verdict plus a stderr line the pipeline can classify.
+
+    The dsh JSON event is on stdout, where the pipeline's error-shaped-line
+    filter does not read a `turn_end` record. Printing the classified provider
+    message on stderr gives the scheduler the same evidence a Codex/Claude
+    failure carries, without making the pipeline parse dsh's private schema.
+    """
+    failed = line_turn_end_failed(line)
+    if failed:
+        event = parse_event(line)
+        failure = classify_turn_end(event) if event is not None else None
+        if failure is not None:
+            status = failure.detail.get("status")
+            prefix = f"status {status}; " if status else ""
+            print(f"ERROR: {adapter}: dsh failure kind={failure.kind}; "
+                  f"{prefix}{failure.message}", file=sys.stderr, flush=True)
+        else:
+            print(f"ERROR: {adapter}: dsh ended the turn with an unclassified error",
+                  file=sys.stderr, flush=True)
+    return failed
+
+
 def run_dsh_streaming(cmd: list, env: dict, adapter: str) -> tuple:
     """(returncode, turn_failed) with the harness's stdout ECHOED, not buffered.
 
@@ -143,7 +170,7 @@ def run_dsh_streaming(cmd: list, env: dict, adapter: str) -> tuple:
                 carry += chunk
                 *lines, carry = carry.split(b"\n")
                 for line in lines:
-                    failed = line_turn_end_failed(line)
+                    failed = _dsh_failure_line(line, adapter)
                     if failed is not None:
                         turn_failed = failed
                         saw_turn_end = True
@@ -158,7 +185,7 @@ def run_dsh_streaming(cmd: list, env: dict, adapter: str) -> tuple:
             if proc.poll() is not None:
                 break
         if not terminal and carry:
-            failed = line_turn_end_failed(carry)
+            failed = _dsh_failure_line(carry, adapter)
             if failed is not None:
                 turn_failed = failed
                 saw_turn_end = True

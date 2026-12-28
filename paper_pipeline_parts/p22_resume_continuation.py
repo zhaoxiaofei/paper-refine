@@ -206,7 +206,15 @@ def resume_unfinished_reason(ctx: Ctx, rec: dict) -> str:
         return ""
     # The pipeline's OWN audit/verification step failed after the agent exited:
     # the session is not unfinished, so it is not a continuation candidate.
-    if str(rec.get("last_failure_kind") or "") in NOT_AN_UNFINISHED_SESSION:
+    _kind = str(rec.get("last_failure_kind") or "")
+    if _kind in NOT_AN_UNFINISHED_SESSION:
+        return ""
+    if _kind in {"response_limit", "quota_wait", "quota", "rate_limit"}:
+        # A response cut off at the provider's OUTPUT cap will be cut off again
+        # by resuming the same conversation; a usage-window, permanent quota or
+        # transient throttling refusal is handled by the provider wait/fresh-
+        # attempt/harness-backoff policy, not a continuation against the same
+        # account.
         return ""
     _postcheck = rec.get("postcheck")
     errors = [str(e) for e in ((_postcheck.get("errors") if isinstance(_postcheck, dict)

@@ -16,6 +16,39 @@ _SELFCHECK_INPUT_AREAS = ("base", PRISTINE_DIR, "feedback", "concerns",
                           "prior_round", "prior_audit")
 
 
+def _selfcheck_root_ctx(sb: Path):
+    """A read-only Ctx-like object for policy helpers that read root config."""
+    root = Path(sb).resolve().parent.parent
+    if not (root / "state.json").is_file():
+        return None
+    try:
+        state = _read_pipeline_registry(root / "state.json")
+        cfg = read_json(root / "pipeline_config.json", revive=False) or {}
+    except Exception:                                              # noqa: BLE001
+        return None
+    if not isinstance(state, dict) or not isinstance(cfg, dict):
+        return None
+
+    class _Ctx:
+        pass
+
+    ctx = _Ctx()
+    ctx.root = root
+    ctx.cfg = cfg
+    ctx.state = state
+    ctx.runs_dir = root / "runs"
+    ctx.reports_dir = root / "reports"
+    ctx.pins_dir = root / "pins"
+    ctx.pristine = root / "non-revised"
+    ctx.state_path = root / "state.json"
+    ctx.cfg_path = root / "pipeline_config.json"
+    ctx.sandbox_of = lambda rr: (
+        Path(rr["sandbox"]) if Path(rr["sandbox"]).is_absolute()
+        else root / rr["sandbox"])
+    ctx.run = lambda rid: (state.get("runs") or {}).get(rid)
+    return ctx
+
+
 def _sandbox_run_record(sb: Path, run_id: str):
     """The run record of the enclosing pipeline root, or None.
 
@@ -189,11 +222,14 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
     Every detector below is the POSTCHECK'S OWN (called, never re-implemented),
     so the two verdicts agree on every family a sandbox can decide on its own.
     The families that need the run ROOT's state -- the pristine-copy digests,
-    the input freshness, the run's content-edit and caption policies, the
-    code-side evidence behind the judge's M20, the journal concern ledger and
-    the split-review merge -- cannot run here by construction and stay in the
-    postcheck. A pass here is a PREVIEW, never a certification, and the prompt
-    says so.
+    the input freshness, the caption policy, the code-side evidence behind the
+    judge's M20, the journal concern ledger and the split-review merge -- cannot
+    run here by construction and stay in the postcheck. The package-producing
+    previews use the run record when available for the content-edit policy, the
+    fact-survival gate and its pipeline-removal exemptions; the candidate-local
+    identity-typo gate always runs. Without a run record the fact/selfcheck
+    findings are advisory, not blocking. A pass here is a PREVIEW, never a
+    certification, and the prompt says so.
     """
     kind = str(kind or "")
     errs, warns = [], []
@@ -690,9 +726,7 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                                      if isinstance(r, dict)],
                 expected_occurrences=_deleted)
         _dprobs = deletion_audit_problems(sb, **_kwargs)
-        errs.extend(f"deletion audit: {p}" for p in _dprobs[:8])
-        if len(_dprobs) > 8:
-            errs.append(f"deletion audit: and {len(_dprobs) - 8} more problem(s)")
+        errs.extend(f"deletion audit: {p}" for p in _dprobs)
     elif kind == "revision_repair":
         # PRE-FLIGHT PARITY with `revision_repair_result`: the bounded repair is
         # judged by `_revised_repair_violations`, so the session must see that
@@ -724,10 +758,7 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
                     f"plan rows cover: {_rel} ({_why})" if _why else
                     f"the bounded repair changed file(s) outside what its CONFIRMED "
                     f"plan rows cover: {_rel}"
-                    for _rel, _why in _items[:12])
-                if len(_items) > 12:
-                    errs.append(f"the bounded repair changed and {len(_items) - 12} more "
-                                f"file(s) outside what its CONFIRMED plan rows cover")
+                    for _rel, _why in _items)
     elif kind in ("rewrite", "revise", "integrate"):
         pkg = output_dir_of(rec)
         d = sb / pkg
@@ -759,6 +790,79 @@ def sandbox_selfcheck(sb: Path, kind: str, run_id: str = "", r: int = 0,
         sgerr, sgwarn = stage_source_gates(sb, kind, d)
         errs.extend(sgerr)
         warns.extend(sgwarn)
+        # Fact-survival preview: the postcheck's own value/identifier gate
+        # compares the base submitted package with the candidate. It is a
+        # root-state family because the postcheck can exempt the orchestrator's
+        # own removals; when the run record is available, use the SAME
+        # exemptions. Without the record the preview is advisory, because an
+        # appended value that the root would exempt must not block the live
+        # session. The 2026-12-28 revise arm wrote a complete package whose six
+        # appended numbers were invisible to this pre-flight and failed the
+        # postcheck after the marker.
+        _fact_base = sb / ("self" if kind == "integrate" else "base")
+        _sctx = _selfcheck_root_ctx(sb)
+        _run_rec = ((_sctx.state.get("runs") or {}).get(run_id)
+                    if _sctx is not None else None)
+        _run_rec = _run_rec if isinstance(_run_rec, dict) else None
+        _exempt_removed = (pipeline_removed_sentences(_run_rec, with_document=True)
+                           if isinstance(_run_rec, dict) else None)
+        _fact_deletions = True
+        if _sctx is not None and _run_rec is not None:
+            # The run record is authoritative (the postcheck binds the prompt to
+            # it); only fall back to the prompt when there is no record.
+            try:
+                _, _fact_deletions = content_edit_policy_allowed(_sctx, _run_rec)
+            except Exception:                                      # noqa: BLE001
+                _fact_deletions = True
+        else:
+            _fact_prompt = read_text_bounded(sb / PROMPT_FILE) or ""
+            if _fact_prompt:
+                try:
+                    _fact_policy = content_edit_policy_from_prompt(_fact_prompt)
+                    if _fact_policy is not None:
+                        _fact_deletions = bool(_fact_policy[1])
+                except Exception:                                  # noqa: BLE001
+                    _fact_deletions = True
+        if _fact_deletions and _fact_base.is_dir() and d.is_dir():
+            for _fp in fact_preservation_problems(
+                    _fact_base, d, kind, exempt_removed=_exempt_removed):
+                _msg = (f"{_fp} [fact-survival preview; the root postcheck "
+                        f"remains authoritative]")
+                if "gained a value or identifier" in _fp and _run_rec is not None:
+                    errs.append(_msg)
+                else:
+                    warns.append(_msg)
+        # Identity-typo preview: candidate-local, the same detector the
+        # postcheck runs. A manually recorded pair clears it exactly as at
+        # postcheck time.
+        if d.is_dir():
+            errs.extend(f"{_p} [identity-typo preview]"
+                        for _p in identity_typo_problems(d, kind))
+        # Content-edit preview: only when the run record is available, because
+        # the policy axes and orchestrator exemptions are root-state. The
+        # default permissive mode returns [] from the detector itself.
+        if _sctx is not None and _run_rec is not None and d.is_dir():
+            try:
+                _edit_ins, _edit_del = content_edit_policy_allowed(_sctx, _run_rec)
+                _edit_prefer = prefer_rewrite_allowed(_sctx, _run_rec)
+                _edit_removable = soft_deletions_allowed(_sctx, _run_rec)
+                _edit_retention = match_rewrites_by_content_retention_allowed(
+                    _sctx, _run_rec)
+                for _cp in content_edit_problems(
+                        _sctx, _fact_base, d, kind,
+                        exempt_removed=pipeline_removed_sentences(
+                            _run_rec, with_document=True),
+                        insertions_allowed=_edit_ins,
+                        deletions_allowed=_edit_del,
+                        prefer_rewrite=_edit_prefer,
+                        soft_deletions=_edit_removable,
+                        content_retention_flag=_edit_retention):
+                    errs.append(f"{_cp} [content-edit preview; the root postcheck "
+                                f"remains authoritative]")
+            except Exception as _ce:                              # noqa: BLE001
+                warns.append(f"content-edit preview could not run "
+                             f"({type(_ce).__name__}: {_ce}); the root postcheck "
+                             f"still runs it")
         # Deliverable validation parity for EVERY package-producing kind and
         # for both declared and whole-directory (undeclared) packages (F14):
         # the postcheck validates DOCX, TeX and derived PDFs through

@@ -6,7 +6,11 @@
 review feedback are read-only evidence; the working analysis code is revision content under rule 9,
 and its source/pristine copies stay read-only. A read-only fact is never edited, dropped or extended
 to make the manuscript look right, treated as prose, used as a word-count surface or scored as an
-improvement. External feedback stays read-only; a journal mode turns it into concerns, not a value
+improvement. A value, measurement, count or identifier the base submitted sentence does not state
+is a new fact, even when a read-only evidence area carries it: the manuscript does not append it.
+Either an existing value is corrected in place or the finding is carried to the package's manual
+list with the exact value and its source; the content postcheck rejects an appended new fact.
+External feedback stays read-only; a journal mode turns it into concerns, not a value
 that can win a disagreement.
 
 When sources disagree, the higher producer wins and, where a session's mandate reaches the change,

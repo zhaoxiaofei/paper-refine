@@ -206,6 +206,12 @@ options. The defaults are **`dsh` + `deepseek-flash`**:
 | `gpt-codex` | OpenAI Codex (`codex exec`) | `gpt-sol` |
 | `claude-code` | Claude Code (`claude --permission-mode bypassPermissions --print`) | `claude-sonnet` |
 
+For unattended `gpt-codex` runs, pin the Codex policy in `~/.codex/config.toml`:
+`approval_policy = "never"` and `sandbox_mode = "workspace-write"`. Codex 0.174+ no longer
+forces the approval policy for `codex exec`, and its read-only default blocks the stage's writes;
+a non-interactive session cannot answer an approval request. The pipeline does not override the
+operator's Codex sandbox/approval policy.
+
 See [Agent harnesses and model providers](docs/agent-harnesses.md) for provider setup, custom
 endpoints, and separate judge settings.
 
@@ -3125,15 +3131,15 @@ those printed sizes floored to KiB and the cut is computed from the same sizes:
 
 | stage | `high` | `medium` | cut |
 |---|---|---|---|
-| review | 132 KB | 59 KB | 55% |
-| cold_start_review | 64 KB | 29 KB | 55% |
-| audit | 95 KB | 51 KB | 46% |
-| revise | 132 KB | 75 KB | 43% |
-| integrate | 119 KB | 64 KB | 46% |
-| rewrite | 110 KB | 64 KB | 42% |
-| judge | 106 KB | 75 KB | 29% |
-| revision_audit | 44 KB | 22 KB | 50% |
-| revision_repair | 48 KB | 22 KB | 54% |
+| review | 133 KB | 59 KB | 55% |
+| cold_start_review | 65 KB | 29 KB | 55% |
+| audit | 96 KB | 51 KB | 46% |
+| revise | 134 KB | 76 KB | 43% |
+| integrate | 121 KB | 65 KB | 46% |
+| rewrite | 111 KB | 64 KB | 42% |
+| judge | 107 KB | 75 KB | 30% |
+| revision_audit | 45 KB | 22 KB | 51% |
+| revision_repair | 49 KB | 22 KB | 54% |
 
 The profile is recorded at `setup` and frozen into the root (rule 11): a `medium` root's
 `pipeline_config.json` carries `execution_profile: medium`, and the parts directory that rendered
@@ -4399,7 +4405,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 418 suites (a few
+any failure. They are independent, so run them in parallel — 419 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

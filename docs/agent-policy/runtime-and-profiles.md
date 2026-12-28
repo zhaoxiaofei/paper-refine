@@ -102,6 +102,21 @@ postcheck.
   `MISSING_CREDENTIAL` and failed token refresh are a non-retryable credential/auth error; retrying
   reproduces it while paying for a fresh sandbox. The retry budget is not spent; fix the credential
   and reset with `retry --run <id>`. Timeouts, 5xx and tool crashes keep the ordinary contract.
+* **A provider usage window is paused, not failed.** The five-hour plan window that reports
+  `You've hit your usage limit` (or an equivalent quota/usage-window message) pauses that
+  provider/account, keeps the working files, and resumes the same stage after the reset; it does
+  not spend the content or harness retry budget. The reset time in the provider message wins
+  (`try again at …`, `resets at …`, `retry after …`); without one, the fallback is the configured
+  four-hour wait (`PAPER_PROVIDER_QUOTA_WAIT_SECONDS`). A transient HTTP 429 / throttling response
+  stays on the harness retry budget with normal exponential backoff. A permanent billing or
+  credit/quota refusal (`insufficient_quota`, payment/billing limit, `credit balance is too low`)
+  remains terminal for the invocation and its retry budget is not spent. The paused state is
+  reported on the run record and console; a process restart re-detects the refusal and waits for
+  the remaining window.
+* **A provider OUTPUT cap is not an input-context overflow.** `max_output_tokens` /
+  `Incomplete response returned` is recorded as `response_limit`, is not continued in the same
+  conversation, and goes to a fresh attempt; the session must write its completion marker before
+  any closing summary.
 * **Every retry carries the previous attempt's failure.** A retry is a fresh sandbox re-materialized
   from recorded inputs. Its prompt includes a budgeted failure summary in
   `=== PREVIOUS ATTEMPT FAILED -- READ THIS FIRST ===` and, when the sandbox write succeeds, the

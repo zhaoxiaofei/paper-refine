@@ -1086,14 +1086,24 @@ def _prefer_repair_policy_lines() -> list:
         "  sentence that carries it.",
         "- A one-word defect is a one-word edit. \"The procedure cannot be",
         "  invented\" is not a reason to leave a word that common knowledge fixes.",
+        "- Do NOT add a value, measurement, count or identifier that the",
+        "  corresponding base submitted sentence does not state. It is a NEW",
+        "  FACT, not a correction, even when `raw-data/`, a figure, a table or",
+        "  another section carries it. Correct an existing value in place, or",
+        "  record the exact value and its source in `README-AUTHOR-TO-COMPLETE.md`",
+        "  / `MANUAL_STEPS.md` and mark the finding `manual-required` or",
+        "  `fixed-with-caveat`; the revision postcheck rejects an appended new",
+        "  fact.",
         "- Record `manual-required` ONLY for a value the author must supply: an",
         "  identifier or address that neither the package carries nor a public",
         "  record verifies (a corpus-verbatim e-mail address is corrected to it,",
         "  as the e-mail rule already says; a DOI the package states or Crossref",
         "  verifies is corrected to it), a date, a consent/funding statement, or a",
-        "  fact the package does not state. Name the exact word or phrase and the",
-        "  check the author runs; a paragraph-level deferral is not a substitute",
-        "  for a word-level fix.",
+        "  fact the base submitted documents do not state (the evidence areas may",
+        "  carry it; record it in the manual hand-off, never append it to the",
+        "  manuscript). Name the exact word or phrase and the check the author",
+        "  runs; a paragraph-level deferral is not a substitute for a word-level",
+        "  fix.",
         "",
     ]
 
@@ -1853,7 +1863,11 @@ Explicit requirements that override skill defaults where they conflict:
      If a finding's quoted sentence is no longer in the package, record that finding
      `manual-required` (not `fixed`), with the removed claim and its location in the manual list,
      so the author decides. The revise postcheck re-reads every finding's evidence sentence and
-     fails a `fixed` row whose sentence is gone.
+     fails a `fixed` row whose sentence is gone. A value the base submitted sentence did not state
+     is a NEW FACT, not a correction, even when the package's evidence areas carry it; do not
+     append it. Correct an existing value in place or record the exact value and its source in
+     README-AUTHOR-TO-COMPLETE.md / MANUAL_STEPS.md and mark the finding
+     `manual-required`/`fixed-with-caveat`.
 
 @@REWRITE_PARITY@@
 
@@ -3553,10 +3567,12 @@ def mcp_server_configured(name: str) -> bool:
 # ---------------------------------------------------------------------
 # Making the MCP tools callable from a non-interactive `codex exec`
 # ---------------------------------------------------------------------
-# `codex exec` runs with approval policy `never`. That policy does not mean
-# "approve everything" -- it means "never ask, and refuse what would have to be
-# asked", so an MCP tool call that requires approval is DENIED with "MCP tool
-# call requires approval, but approval policy is never". An MCP server cannot
+# The unattended `codex exec` session must run with approval policy `never`
+# (pin it in the operator's Codex config; Codex 0.174+ no longer forces it).
+# That policy does not mean "approve everything" -- it means "never ask, and
+# refuse what would have to be asked", so an MCP tool call that requires
+# approval is DENIED with "MCP tool call requires approval, but approval policy
+# is never". An MCP server cannot
 # be reached through the CLI's sandbox either: the server is a long-lived child
 # of Codex, not of the sandboxed turn, so the approval gate is the only control.
 #
@@ -3878,7 +3894,8 @@ def prior_failure_depth(rec: dict) -> int:
 # bytes, which is the 2026-12-13 write-audit flip.
 PROCESS_FAILURE_KINDS = frozenset({
     "harness", "process", "manual-timeout", "timeout", "transport",
-    "runaway", "context_overflow", "stale_marker", "credential"})
+    "runaway", "context_overflow", "response_limit", "quota_wait", "quota",
+    "rate_limit", "stale_marker", "credential"})
 
 
 def prior_failure_text(rec: dict, limit: int = 16000, archive_pointer: str = "") -> str:

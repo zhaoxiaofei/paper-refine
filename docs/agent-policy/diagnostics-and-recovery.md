@@ -36,7 +36,10 @@ nothing can proceed the run records blocked/paused without busy-looping. Skipped
 omitted or incomplete content is labelled; a skipped integrity check is never reported as verified.
 An unexpected command-boundary exception is a CRITICAL diagnostic, then reported; a `die()` refusal
 is `COMMAND_REFUSED`; a completed command stopped on a non-certified verdict is `RUN_VERDICT`;
-`SAFETY_GUARD_TRIPPED` is reserved for an explicit safety guard.
+`SAFETY_GUARD_TRIPPED` is reserved for an explicit safety guard. A provider usage-window pause is a
+documented paused state, not a failed attempt: it records the reset time (or configured fallback)
+on the run record and console, preserves the sandbox, spends no retry budget, and resumes the same
+stage; a restarted process re-detects and waits for the remaining window.
 
 ### Audit destination
 

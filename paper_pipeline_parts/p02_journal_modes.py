@@ -3207,7 +3207,10 @@ def prefer_repair_over_manual(ctx=None) -> bool:
     deferral rather than editing. `manual-required` is reserved for a value
     only the author can supply: an identifier or address the package does not
     carry and no public record verifies, a date, a consent/funding statement,
-    or a fact the package does not state.
+    or a fact the base submitted documents do not state. A value absent from
+    the base submitted sentence is a NEW FACT even when the package's evidence
+    areas carry it; it goes to the manual hand-off, never appended to the
+    manuscript (the revision postcheck enforces this).
 
     `--no-prefer-repair-over-manual` restores the historical behaviour (a
     resolved finding the session could not repair is recorded `manual-required`
@@ -8192,7 +8195,13 @@ D8. A FACT IS NOT A REMOVAL SURFACE. Never resolve a finding by deleting the sen
     table row, glossary entry, figure legend, or passage that carries a factual claim, number,
     unit, sample size, definition, method, limitation, result, or conclusion. A wrong value is
     resolved by carrying the correct value; a fact that looks misplaced, orphaned, awkwardly
-    introduced, unused or redundant is resolved by relocating, merging, or connecting it. Deletion
+    introduced, unused or redundant is resolved by relocating, merging, or connecting it. A
+    value, measurement, count or identifier the base submitted sentence did not state is a
+    NEW FACT, not a correction, even when `raw-data/`, a figure, a table, another section or a
+    supporting record supplies it. Do not append it to the manuscript: correct an existing value
+    in place, or record the exact value and its source in the package's manual list and mark the
+    item `manual-required`/`fixed-with-caveat`. The content postcheck rejects an appended new
+    fact. Deletion
     is allowed only for a true duplicate the finding itself names, and only when one copy of the
     same fact survives; record the survivor. When the only apparent remedy would remove a fact,
     the finding is not resolvable by deletion: dispose it as not-a-defect if it invents a rule,
@@ -8615,6 +8624,10 @@ CONTEXT_BUDGET_RULE = """
   * This is a context-transport rule, not a coverage exemption: every file and page still has
     to be examined. A provider request that exceeds its payload/context limit cannot be resumed;
     finish the pass in one context by keeping working notes on disk.
+  * Your final assistant message is not a deliverable and must stay short: never reproduce the
+    manuscript, the finding list or a long report there. Put the full report in the stage's
+    report file, write the stage's completion signal before any closing prose, and keep the
+    final message to the self-audit line this prompt asks for.
 """
 
 

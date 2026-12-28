@@ -88,7 +88,11 @@ be aligned without inventing or deleting content.
    (`WORK/checksums_before.txt`); never modify anything outside `REVISED/` and `code/`; re-verify
    byte-identity at the end (V4) and confirm it in the final report.
 2. **Never invent, and never repair by deletion.** No fabricated content, citations, data, results,
-   or accession numbers. Missing mandatory items are scaffolded only with clearly marked
+   or accession numbers. A value, measurement, count or identifier the base submitted sentence does
+   not state is a NEW FACT even when the package's evidence areas carry it: do not append it to the
+   manuscript. Correct an existing value in place, or carry the finding to the package's manual
+   list with the exact value and its source; the content postcheck rejects an appended new fact.
+   Missing mandatory items are scaffolded only with clearly marked
    `[AUTHOR_TO_COMPLETE: ...]` placeholders, every one listed in the final report -- UNLESS the
    run's hand-off policy (`author_to_complete`) says otherwise: under `readme` the marker must NOT
    appear in a document and the item goes to `README-AUTHOR-TO-COMPLETE.md` instead, and under `off`

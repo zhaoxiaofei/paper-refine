@@ -232,6 +232,15 @@ the judge side uses `--judge-agent-model`, `--judge-agent-model-api-key`,
 `--judge-agent-model-name`, `--judge-agent-model-prep-json` (or
 `PAPER_JUDGE_AGENT_MODEL_PREP_JSON`) and `--judge-agent-cmd` in the same way.
 
+**Unattended Codex policy.** For `gpt-codex` (and any direct `codex` preset) the session must be
+writable and non-interactive: pin `approval_policy = "never"` and
+`sandbox_mode = "workspace-write"` in the operator's Codex configuration
+(`$CODEX_HOME/config.toml` or `~/.codex/config.toml`). Codex 0.174+ no longer forces
+`approval_policy=never` for `codex exec`; with no explicit policy the session can ask for human
+approval, which a non-interactive run immediately refuses, and its read-only default blocks every
+stage write. The pipeline does not override the operator's Codex sandbox/approval policy; the MCP
+`-c` overrides only pre-approve the two document tools, not the sandbox.
+
 **Credentials.** The native harnesses use their own configuration first:
 `dsh` uses its `$DSH_HOME` credentials (its GPT/Claude routes use
 `OPENAI_API_KEY`/`ANTHROPIC_API_KEY` or the stored DSH sign-in); `gpt-codex`

@@ -377,7 +377,8 @@ RULES CARRIED INTO EVERY PROMPT (AND WHERE THEY COME FROM)
       read-only view (`target/`, `field/*`, `base/`, `non-revised/`), because
       every converter writes its output next to the file it is handed.
       A prompt to call the MCP tool is not by itself enough: `codex exec` is
-      non-interactive and therefore runs with approval policy `never`, which
+      non-interactive and must run with approval policy `never` (pin it in the
+      operator's Codex config; Codex 0.174+ no longer forces it), which
       DENIES an MCP tool call that wants approval rather than queueing it for a
       human, so the orchestrator hands every codex session the per-server
       override `-c mcp_servers.docx-converter.default_tools_approval_mode=

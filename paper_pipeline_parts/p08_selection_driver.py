@@ -2666,6 +2666,237 @@ def _serve_selfcheck(sb: Path, rec: dict, stop: threading.Event) -> None:
             pass
 
 
+# A provider usage WINDOW (the five-hour plan window) is a pause, not a
+# failure: the message carries a reset time. A permanent billing/quota refusal
+# has no reset and may need operator action. A generic 429/rate limit is
+# transient and stays on the harness retry budget. Keeping these classes apart
+# is required: a bare 429 is not an account failure, and "You've hit your
+# usage limit" is not a permanent billing refusal.
+AGENT_USAGE_WINDOW_RE = re.compile(
+    r"(?im)(?:"
+    r"\byou[’']ve hit your usage limit\b"
+    r"|^\s*(?:error|fatal)[:\s][^\n]*\busage\s+limit\b"
+    r"|\bquota (?:has been )?(?:exceeded|exhausted)\b"
+    r"|\b(?:usage|quota|plan)\b[^\n]{0,80}\b(?:try again|resets?|reset)\b"
+    r"|\b(?:try again|resets?|reset)\b[^\n]{0,80}\b(?:usage|quota|plan)\b"
+    r")")
+AGENT_QUOTA_RE = re.compile(
+    r"(?im)(?:"
+    r"\binsufficient_quota\b"
+    r"|\bcredit balance is too low\b"
+    r"|\bpayment\s+required\b"
+    r"|\bbilling[^\n]{0,60}\b(?:limit|exhausted|required|inactive)\b"
+    r")")
+AGENT_RATE_LIMIT_RE = re.compile(
+    r"(?im)(?:"
+    r"\b(?:http|status(?:\s+code)?)[:\s]+429\b"
+    r"|\b429\b[^\n]{0,40}\btoo many requests\b"
+    r"|\btoo many requests\b"
+    r"|\brate[ _-]?limit(?:ed|ing|_error)?\b"
+    r")")
+AGENT_RESPONSE_LIMIT_RE = re.compile(
+    r"(?im)(?:"
+    r"\bincomplete response returned\b[^\n]*\bmax_output_tokens\b"
+    r"|\bmax_output_tokens\b[^\n]{0,80}\b(?:incomplete|truncat(?:ed|ion)|reason)\b"
+    r"|\bfinish_reason\s*=?\s*['\"]?length\b"
+    r"|\bchat completion was truncated\b"
+    r"|\btruncated\s*\(finish_reason\s*=?\s*['\"]?length"
+    r")")
+
+
+def agent_failure_detail(stdout: str = "", stderr: str = "", kind: str = "",
+                         exclude=()) -> str:
+    """The provider line that produced a `quota`/`response_limit` class.
+
+    Bounded to one whitespace-normalised line so the run record names the
+    actual refusal sentence instead of the Codex banner and prompt that precede
+    it in stderr. Lives beside the attempt runner (not in p06) so every part
+    stays under the 10,000-line bundle limit.
+    """
+    kind = str(kind or "")
+    if kind == "quota_wait":
+        pattern = AGENT_USAGE_WINDOW_RE
+    elif kind == "quota":
+        pattern = AGENT_QUOTA_RE
+    elif kind == "rate_limit":
+        pattern = AGENT_RATE_LIMIT_RE
+    elif kind == "response_limit":
+        pattern = AGENT_RESPONSE_LIMIT_RE
+    else:
+        return ""
+    text = _agent_error_text(stdout, stderr, exclude)
+    matches = [line.strip() for line in text.splitlines() if pattern.search(line)]
+    if not matches:
+        return ""
+    line = " ".join(matches[-1].split())
+    return line[:400] + (" [...]" if len(line) > 400 else "")
+
+
+# Provider-scoped usage-window waits. A five-hour plan window is not a failed
+# attempt: the thread pauses, keeps the sandbox, and runs the same session
+# again after the reset. The registry is process-local; a restarted pipeline
+# re-reads the provider message and waits again rather than spending a retry.
+PROVIDER_QUOTA_WAIT_DEFAULT_SECONDS = 4 * 3600
+_PROVIDER_WAIT_UNTIL = {}
+
+
+def provider_quota_wait_default_seconds() -> float:
+    """Fallback wait when the provider message names no reset time.
+
+    The observed five-hour window was consumed in about one hour, so four
+    hours is the default. `PAPER_PROVIDER_QUOTA_WAIT_SECONDS=0` disables the
+    wait for a diagnostic/test invocation; it does not make the refusal a
+    failure.
+    """
+    raw = os.environ.get("PAPER_PROVIDER_QUOTA_WAIT_SECONDS", "")
+    if raw:
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            value = -1.0
+        if value >= 0:
+            return value
+    return float(PROVIDER_QUOTA_WAIT_DEFAULT_SECONDS)
+
+
+def provider_quota_wait_seconds(text: str, now=None) -> float:
+    """Seconds to wait for a provider usage window, or the configured fallback.
+
+    A reset time in the provider's message wins (`try again at 6:42 PM`,
+    `reset at 18:42`, `retry after 4 hours`). Otherwise the 4-hour default is
+    used. A clock time more than six hours away is treated as a stale/misread
+    message, not as tomorrow's wait.
+    """
+    if isinstance(now, datetime):
+        now_dt = now if now.tzinfo else now.astimezone()
+    else:
+        now_dt = datetime.fromtimestamp(time.time() if now is None else float(now)).astimezone()
+    raw = " ".join(str(text or "").split())
+    max_window = 6 * 3600
+    if raw:
+        rel = re.search(
+            r"(?i)\b(?:try again|retry(?:-|\s)?after|resets?|reset)\b"
+            r"[^\n]{0,40}?\b(\d+(?:\.\d+)?)\s*"
+            r"(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)\b", raw)
+        if rel:
+            value = float(rel.group(1))
+            unit = rel.group(2).lower()
+            if unit.startswith("h"):
+                value *= 3600.0
+            elif unit.startswith("m"):
+                value *= 60.0
+            return max(0.0, value + 30.0)
+        clock = re.search(
+            r"(?i)\b(?:try again|resets?|reset)\s+at\s+"
+            r"(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?\b", raw)
+        if clock:
+            hour = int(clock.group(1))
+            minute = int(clock.group(2) or 0)
+            suffix = (clock.group(3) or "").lower().replace(".", "")
+            if suffix:
+                if hour < 1 or hour > 12:
+                    return max(0.0, provider_quota_wait_default_seconds())
+                if suffix == "pm" and hour < 12:
+                    hour += 12
+                if suffix == "am" and hour == 12:
+                    hour = 0
+            if hour > 23 or minute > 59:
+                return max(0.0, provider_quota_wait_default_seconds())
+            candidate = now_dt.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if candidate <= now_dt:
+                candidate += timedelta(days=1)
+            wait = (candidate - now_dt).total_seconds()
+            if 0 < wait <= max_window:
+                return wait + 30.0
+    return max(0.0, provider_quota_wait_default_seconds())
+
+
+def provider_wait_key(rec: dict) -> tuple:
+    """A provider/account-scoped key; sessions on the same account share a wait."""
+    info = rec.get("agent_model") if isinstance(rec, dict) else None
+    info = info if isinstance(info, dict) else {}
+    return (str(info.get("harness") or rec.get("agent_harness") or "provider"),
+            str(info.get("endpoint") or ""))
+
+
+def provider_wait_remaining(rec: dict, now=None) -> float:
+    key = provider_wait_key(rec)
+    until = float(_PROVIDER_WAIT_UNTIL.get(key) or 0.0)
+    return max(0.0, until - (time.time() if now is None else float(now)))
+
+
+def set_provider_wait(rec: dict, until: float) -> tuple:
+    key = provider_wait_key(rec)
+    _PROVIDER_WAIT_UNTIL[key] = max(float(_PROVIDER_WAIT_UNTIL.get(key) or 0.0),
+                                    float(until))
+    return key
+
+
+def _record_provider_wait(rec: dict, until: float, detail: str = "") -> None:
+    """Record the pause on the run record and print one operator line."""
+    waits = rec.get("provider_waits")
+    if not isinstance(waits, list):
+        waits = []
+        rec["provider_waits"] = waits
+    waits.append({
+        "until": datetime.fromtimestamp(float(until), tz=timezone.utc).astimezone()
+        .isoformat(timespec="seconds"),
+        "seconds": round(max(0.0, float(until) - time.time()), 1),
+        "detail": clip_error_line(str(detail or ""), 240),
+    })
+    if len(waits) > 20:
+        del waits[:-20]
+    when = datetime.fromtimestamp(float(until), tz=timezone.utc).astimezone()
+    print(f"  [wait] {rec.get('id') or 'agent'}: provider usage window exhausted; "
+          f"waiting until {when.isoformat(timespec='seconds')} -- working files are "
+          f"preserved and this is not a failed attempt", flush=True)
+
+
+def _sleep_provider_wait(key: tuple, until: float, clock=None, sleeper=None,
+                         chunk: float = 60.0) -> None:
+    clock = time.time if clock is None else clock
+    sleeper = time.sleep if sleeper is None else sleeper
+    while True:
+        target = max(float(until), float(_PROVIDER_WAIT_UNTIL.get(key) or 0.0))
+        remaining = target - clock()
+        if remaining <= 0:
+            return
+        sleeper(min(chunk, remaining))
+
+
+def run_with_provider_wait(run_once, rec: dict, clock=None, sleeper=None) -> dict:
+    """Run `run_once`; a usage-window refusal pauses and reruns, never fails.
+
+    The retry budget is untouched. A provider-scoped wait set by another
+    session in the same process is honored before this session starts. The
+    returned result is the first non-usage-window result, so the normal
+    scheduler sees one attempt and one success/failure.
+    """
+    clock = time.time if clock is None else clock
+    sleeper = time.sleep if sleeper is None else sleeper
+    while True:
+        key = provider_wait_key(rec)
+        global_until = float(_PROVIDER_WAIT_UNTIL.get(key) or 0.0)
+        if global_until > clock():
+            _record_provider_wait(rec, global_until,
+                                  "another session in this process is waiting for "
+                                  "the same provider window")
+            _sleep_provider_wait(key, global_until, clock, sleeper)
+            continue
+        result = run_once()
+        if str((result or {}).get("failure_kind") or "") != "quota_wait":
+            return result
+        seconds = result.get("provider_wait_seconds")
+        if not isinstance(seconds, (int, float)) or seconds < 0:
+            seconds = provider_quota_wait_default_seconds()
+        if seconds <= 0:
+            return result
+        until = clock() + float(seconds)
+        set_provider_wait(rec, until)
+        _record_provider_wait(rec, until, str((result or {}).get("error") or ""))
+        _sleep_provider_wait(key, until, clock, sleeper)
+
+
 def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
                         prompt_name: str = PROMPT_FILE, log_name: str = "_agent.log",
                         archive_marker: bool = True, attempt: int = None,
@@ -2885,6 +3116,7 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
     except OSError:
         pass
     failure_kind = ""
+    provider_wait_seconds = None
     # The prompt and the previous-attempt record are the ORCHESTRATOR's own
     # words, not provider evidence: a retry prompt quotes the prior failure
     # verbatim, and the record it points the agent at repeats it. An agent that
@@ -2904,6 +3136,34 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
         exc = ("the agent request exceeded the provider's payload/context limit "
                "(HTTP 413 / request too large); a continuation would resend the same "
                "oversized context, so a fresh attempt is required")
+    elif failure_kind == "response_limit":
+        _detail = agent_failure_detail(out_tail, err_tail, "response_limit",
+                                       exclude=agent_exclude)
+        exc = ("the provider truncated the model's response at its output-token "
+               "limit (max_output_tokens) before the stage could finish; keep the "
+               "final response short and write the completion marker before any "
+               "closing summary"
+               + (f": {_detail}" if _detail else ""))
+    elif failure_kind == "quota_wait":
+        _detail = agent_failure_detail(out_tail, err_tail, "quota_wait",
+                                       exclude=agent_exclude)
+        provider_wait_seconds = provider_quota_wait_seconds(
+            _detail or err_tail or out_tail)
+        exc = ("the provider's usage window is exhausted; the pipeline will wait "
+               "for the recorded reset and resume this stage without spending a retry"
+               + (f": {_detail}" if _detail else ""))
+    elif failure_kind == "quota":
+        _detail = agent_failure_detail(out_tail, err_tail, "quota",
+                                       exclude=agent_exclude)
+        exc = ("the provider refused the session for a permanent billing/quota "
+               "reason; fix the account/billing or switch provider"
+               + (f": {_detail}" if _detail else ""))
+    elif failure_kind == "rate_limit":
+        _detail = agent_failure_detail(out_tail, err_tail, "rate_limit",
+                                       exclude=agent_exclude)
+        exc = ("the provider rate limited the request (transient); the harness "
+               "retry budget will back off and retry"
+               + (f": {_detail}" if _detail else ""))
     elif failure_kind == "runaway":
         # The proxy stopped the session itself; keep its sentence, because it
         # names which cap tripped (turns, compactions, a repeated call).
@@ -2918,20 +3178,21 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
                f"(PAPER_PIPELINE_MAX_TURNS={max_turns}); it is looping instead of "
                f"finishing the stage")
     if rc not in (0, None) and exc is None:
-        # Carry the child's error text into the record. A bare
+        # Carry the child's terminal error text into the record. A bare
         # `agent exited rc=7` hid a provider's `MISSING_CREDENTIAL` line, so the
         # run scheduler could not classify a deterministic auth refusal and
-        # retried it (F006). The transcript still holds the full streams; this is
-        # the bounded tail the classifier and the operator read.
-        _tail = (err_tail or out_tail or "").strip()
+        # retried it (F006). Taking the head of a long prompt echo hid it again;
+        # select the last credential/harness evidence line instead.
+        _tail = agent_failure_evidence(out_tail, err_tail, agent_exclude)
         exc = (f"agent exited rc={rc}"
-               + (": " + clip_error_line(_tail, 500) if _tail else ""))
+               + (": " + _tail if _tail else ""))
     # The same redaction applies to the error the run record and the console
     # keep: a process failure can quote a command line or a provider response.
     if exc is not None:
         exc = redact_secrets(exc)
     return {"rc": rc, "dur": dur, "error": exc, "log": str(logf),
-            "failure_kind": failure_kind}
+            "failure_kind": failure_kind,
+            "provider_wait_seconds": provider_wait_seconds}
 
 
 def execute_wave(ctx: Ctx, ids: list, cmd: list, timeout: int, jobs: int,
@@ -3247,7 +3508,9 @@ def agent_error_is_non_retryable(text) -> bool:
 
     Deliberately narrow: the caller must NOT retry these, because every retry
     reproduces the failure. Anything else (timeout, 5xx, a crashed tool) keeps
-    the existing bounded-retry behaviour.
+    the existing bounded-retry behaviour. A usage-window refusal is a pause
+    (`quota_wait`); permanent billing/quota refusal is classified separately by
+    `agent_error_is_quota` and is terminal.
     """
     low = " ".join(str(text or "").split()).lower()
     if not low:
@@ -3270,6 +3533,48 @@ def agent_error_is_non_retryable(text) -> bool:
     return False
 
 
+def agent_error_is_usage_window(text) -> bool:
+    """True for a provider usage window that resets (paused, not failed)."""
+    low = " ".join(str(text or "").split()).lower()
+    return bool(low) and bool(AGENT_USAGE_WINDOW_RE.search(low))
+
+
+def agent_error_is_quota(text) -> bool:
+    """True for a permanent billing/quota refusal (no window reset).
+
+    Distinct from credential/auth and from the five-hour usage window: the key
+    is valid but the account/billing state needs operator action. The window
+    message is `agent_error_is_usage_window`, which pauses and resumes.
+    """
+    low = " ".join(str(text or "").split()).lower()
+    if not low:
+        return False
+    if "permanent billing/quota" in low or "permanent quota/billing" in low:
+        return True
+    return bool(AGENT_QUOTA_RE.search(low))
+
+
+def agent_error_terminal_kind(text, last_failure_kind: str = "") -> str:
+    """'quota', 'credential' or '' for a failure no retry now can fix.
+
+    A usage-window or transient-throttle refusal is deliberately NOT
+    terminal: the attempt runner pauses for the usage window, and the harness
+    retry budget backs off for transient throttling. The `last_failure_kind`
+    check also rescues a pre-existing state record that used the old `quota`
+    label for a usage-window message.
+    """
+    kind = str(last_failure_kind or "")
+    if kind in ("quota_wait", "rate_limit"):
+        return ""
+    if agent_error_is_usage_window(text):
+        return ""
+    if agent_error_is_non_retryable(text):
+        return "credential"
+    if kind == "quota" or agent_error_is_quota(text):
+        return "quota"
+    return ""
+
+
 # Harness/LLM-endpoint failures are not content failures: the model never
 # produced output, so a retry costs no tokens of author work. They get a
 # separate, larger default budget while the prompt, the backoff base/cap and
@@ -3290,6 +3595,13 @@ _HARNESS_ERROR_TOKENS = (
     "temporary failure in name resolution",
     "name or service not known",
     "llm endpoint",
+    "rate limit",
+    "rate_limit",
+    "too many requests",
+    "http 429",
+    "dsh failure kind=transport",
+    "dsh failure kind=timeout",
+    "dsh failure kind=capacity",
 )
 
 
@@ -3303,6 +3615,25 @@ def agent_error_is_harness(text) -> bool:
     """
     low = " ".join(str(text or "").split()).lower()
     return bool(low) and any(tok in low for tok in _HARNESS_ERROR_TOKENS)
+
+
+def agent_failure_evidence(stdout: str = "", stderr: str = "", exclude=()) -> str:
+    """The terminal provider line for the run record, not the prompt head.
+
+    The Codex CLI echoes its whole prompt before a provider refusal. Taking the
+    first 500 characters of the tail showed the banner/prompt and hid the
+    `MISSING_CREDENTIAL`/transport line the scheduler needed. Prefer the last
+    credential/harness-shaped line; otherwise use the last non-empty evidence
+    line. The caller redacts it.
+    """
+    text = _agent_error_text(stdout, stderr, exclude)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for line in reversed(lines):
+        if agent_error_is_non_retryable(line) or agent_error_is_harness(line):
+            return line[:500]
+    if lines:
+        return clip_error_line(lines[-1], 500)
+    return ""
 
 
 def retry_limits(retries):
@@ -3503,6 +3834,11 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
     harness_failures_in_phase = {}
 
     def _failure_kind(rec):
+        # A postcheck rejection is content, even when the manuscript's error
+        # text happens to quote a credential/harness spelling. Provider
+        # classification applies to a process failure (its postcheck is absent).
+        if rec.get("postcheck"):
+            return "content"
         return "harness" if agent_error_is_harness(rec.get("last_error")) else "content"
 
     def _retry_used(rid, kind):
@@ -3720,19 +4056,32 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                           f"then `retry --run {rid}` if needed)")
                     ctx.save_state()
                     continue
-                # 0) A credential/auth refusal is deterministic: retrying it
-                # rebuilds the sandbox and burns an attempt on the same error.
-                # Stop here and name the cause instead of ending the round with
-                # "retry exhausted" (the 2026-11-30 run's three verify attempts).
-                if agent_error_is_non_retryable(rec.get("last_error")):
-                    rec["last_error"] = ("non-retryable credential/auth error -- no retry "
-                                         "can change it, so the retry budget was not "
-                                         "spent: "
+                # 0) A credential/auth refusal or a permanent billing/quota
+                # refusal is deterministic for this invocation: retrying rebuilds
+                # the sandbox and burns an attempt on the same refusal. A
+                # resettable usage window is paused in the attempt runner and is
+                # not this branch. Stop and name the cause instead of ending with
+                # "retry exhausted" (the 2026-11-30 verify attempts; the 2026-12-28
+                # usage-limit attempt).
+                _terminal = agent_error_terminal_kind(
+                    rec.get("last_error"), str(rec.get("last_failure_kind") or ""))
+                if _terminal and not rec.get("postcheck"):
+                    _what = ("permanent quota/billing" if _terminal == "quota"
+                             else "credential/auth")
+                    rec["last_error"] = (f"non-retryable {_what} error -- no retry can "
+                                         f"change it, so the retry budget was not "
+                                         f"spent: "
                                          + clip_error_line(rec.get("last_error") or ""))
+                    rec["last_failure_kind"] = _terminal
                     non_retryable.add(rid)
-                    print(f"  [{label}] {rid}: credential/auth failure -- not retrying "
-                          f"(the retry budget was not spent; fix the agent's "
-                          f"credentials, then `retry --run {rid}`)")
+                    if _terminal == "quota":
+                        print(f"  [{label}] {rid}: permanent quota/billing failure -- "
+                              f"not retrying (fix billing/account or switch provider; "
+                              f"the retry budget was not spent)")
+                    else:
+                        print(f"  [{label}] {rid}: credential/auth failure -- not retrying "
+                              f"(the retry budget was not spent; fix the agent's "
+                              f"credentials, then `retry --run {rid}`)")
                     ctx.save_state()
                     continue
                 # 1) A STOPPED session (a stalled turn, a CLI timeout) is CONTINUED
@@ -6925,21 +7274,32 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             print(f"  [FAIL] {rid}: blocked author work -- not retrying (the audit "
                   f"completed; resolve the recorded author items, then `retry --run {rid}`)")
             return
-        if agent_error_is_non_retryable(rec.get("last_error")):
-            # A deterministic credential/auth refusal: no retry can change it,
-            # so do NOT decrement the budget. The phase scheduler already had
-            # this guard; the normal round scheduler did not (F006).
-            rec["last_error"] = ("non-retryable credential/auth error -- no retry can "
-                                 "change it, so the retry budget was not spent: "
+        _terminal = agent_error_terminal_kind(
+            rec.get("last_error"), str(rec.get("last_failure_kind") or ""))
+        if _terminal and not rec.get("postcheck"):
+            # A deterministic credential/auth refusal or permanent billing/quota
+            # refusal: no retry now can change it, so do NOT decrement the
+            # budget. A resettable usage window is paused in the attempt runner,
+            # not here.
+            _what = ("permanent quota/billing" if _terminal == "quota"
+                     else "credential/auth")
+            rec["last_error"] = (f"non-retryable {_what} error -- no retry can "
+                                 f"change it, so the retry budget was not spent: "
                                  + clip_error_line(rec.get("last_error") or ""))
-            rec["last_failure_kind"] = "credential"
+            rec["last_failure_kind"] = _terminal
             failed_hard.append(rid)
             ctx.save_state()
-            print(f"  [FAIL] {rid}: credential/auth failure -- not retrying (the retry "
-                  f"budget was not spent; fix the agent's credentials, then "
-                  f"`retry --run {rid}`)")
+            if _terminal == "quota":
+                print(f"  [FAIL] {rid}: permanent quota/billing failure -- not "
+                      f"retrying (fix billing/account or switch provider; the retry "
+                      f"budget was not spent)")
+            else:
+                print(f"  [FAIL] {rid}: credential/auth failure -- not retrying (the retry "
+                      f"budget was not spent; fix the agent's credentials, then "
+                      f"`retry --run {rid}`)")
             return
-        is_harness = agent_error_is_harness(rec.get("last_error"))
+        is_harness = (not rec.get("postcheck")
+                      and agent_error_is_harness(rec.get("last_error")))
         last_retry_kind[rid] = "harness" if is_harness else "content"
         if is_harness:
             harness_failures[rid] += 1
@@ -7179,10 +7539,14 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 if rec.get("blocked_author_work"):
                     register_failure(rid, rec)
                     continue
-                # A deterministic credential/auth refusal must not get a
-                # continuation or a re-verification either: both launch another
-                # full session on the same missing credential (F006).
-                if agent_error_is_non_retryable(rec.get("last_error")):
+                # A deterministic credential/auth refusal or exhausted quota must
+                # not get a continuation or a re-verification either: both launch
+                # another full session on the same refusal (F006; the 2026-12-28
+                # usage-limit run).
+                if (not rec.get("postcheck")
+                        and agent_error_terminal_kind(
+                            rec.get("last_error"),
+                            str(rec.get("last_failure_kind") or ""))):
                     register_failure(rid, rec)
                     continue
                 # a process-level failure with VALID artifacts is re-verified first

@@ -8225,7 +8225,8 @@ def _evidence_needles(exclude) -> list:
             folded = " ".join(line.split())
             if len(folded) < 24:
                 continue
-            if AGENT_RUNAWAY_RE.search(folded) or AGENT_CONTEXT_OVERFLOW_RE.search(folded):
+            if (AGENT_RUNAWAY_RE.search(folded)
+                    or AGENT_CONTEXT_OVERFLOW_RE.search(folded)):
                 needles.append(folded)
     return needles
 def _without_excluded(text: str, needles: list) -> str:
@@ -8286,23 +8287,16 @@ def agent_runaway_reason(stderr: str, exclude=()) -> str:
         if reason:
             return reason[:400]
     return ""
-def agent_failure_kind(stdout: str = "", stderr: str = "", exclude=()) -> str:
-    """A stable failure class read from the CLI's own transport errors.
+def _agent_error_text(stdout: str = "", stderr: str = "", exclude=()) -> str:
+    """The provider/error-channel text the failure classifiers read.
 
     Only error-shaped stdout lines are considered (the process already failed,
     but its normal output can quote a manuscript); stderr is the error channel
     and is read whole, except the Python source lines a session may have
-    printed into it (see `_stderr_evidence`).
-
-    `exclude` names text THE ORCHESTRATOR ITSELF wrote -- the stage prompt and
-    the previous-attempt record the prompt tells the agent to read.  Those
-    bytes are not provider evidence: a retry prompt quotes the previous
-    attempt's failure verbatim, in the very spellings this function looks for,
-    and an agent that echoes or quotes either file puts that sentence into its
-    own streams.  Scanning it classified every retry as a fresh overflow,
-    which refused the continuation and retired the stage, even when the real
-    failure was a cut-off answer.  A caller with nothing to exclude passes
-    nothing; the default is a no-op.
+    printed into it (see `_stderr_evidence`). `exclude` names the orchestrator's
+    own text (the stage prompt and the previous-attempt record); a retry prompt
+    quotes the previous failure verbatim, and that echo is not provider
+    evidence. The caller with nothing to exclude passes nothing.
     """
     _needles = _evidence_needles(exclude)
     if _needles:
@@ -8326,14 +8320,37 @@ def agent_failure_kind(stdout: str = "", stderr: str = "", exclude=()) -> str:
                 or str(_structured.get("type") or "").lower().endswith(
                     ("error", "exceeded"))):
             stdout_errors = f"{stdout_errors}\n{_stdout_text}"
-    text = f"{stdout_errors}\n{_stderr_evidence(stderr)}"
+    return f"{stdout_errors}\n{_stderr_evidence(stderr)}"
+
+
+def agent_failure_kind(stdout: str = "", stderr: str = "", exclude=()) -> str:
+    """A stable failure class read from the CLI's own transport errors.
+
+    The classes are `runaway`, `context_overflow`, `quota_wait`, `quota`,
+    the throttling and `response_limit` classes. `response_limit` is the model's OUTPUT
+    cap (truncated response); it is not an input-context overflow. `quota_wait`
+    is the resettable five-hour usage window; `quota` is a permanent
+    billing/quota refusal; the throttling class is transient/runaway control
+    failure for the harness retry budget.
+    """
+    text = _agent_error_text(stdout, stderr, exclude)
     # The proxy's own stop reason outranks the overflow scan: a session that
     # read this file prints the overflow spellings into the same stderr.
     if AGENT_RUNAWAY_RE.search(text):
         return "runaway"
     if AGENT_CONTEXT_OVERFLOW_RE.search(text):
         return "context_overflow"
+    if AGENT_USAGE_WINDOW_RE.search(text):
+        return "quota_wait"
+    if AGENT_QUOTA_RE.search(text):
+        return "quota"
+    if AGENT_RATE_LIMIT_RE.search(text):
+        return "rate_limit"
+    if AGENT_RESPONSE_LIMIT_RE.search(text):
+        return "response_limit"
     return ""
+
+
 # A continuation finishes a stage that is already 80% done. This is the fallback
 # ONLY when the caller gave no timeout: capping an operator-provided stage budget
 # silently cut a 48 h invocation at 1.5 h and then retried the stage from scratch.

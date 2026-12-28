@@ -316,7 +316,7 @@ def mcp_roundtrip(argv, docx: Path = None, timeout: float = 120.0):
 # =====================================================================
 # `codex exec` cannot call an MCP tool it is not allowed to approve
 # =====================================================================
-# Approval policy `never` (what `codex exec` runs with) DENIES an MCP tool call
+# With the required unattended Codex approval policy `never`, an MCP tool call
 # that wants approval instead of queueing it for the operator, so the runner has
 # to hand the session a per-server `-c` override or the tool is unreachable and
 # every prompt falls through to docx2pdf.sh.

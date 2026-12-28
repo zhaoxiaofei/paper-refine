@@ -7305,28 +7305,24 @@ def content_edit_problems(ctx, base_package: Path, candidate_package: Path,
                 f"correct them IN PLACE with the "
                 f"right value (a deletion is not a repair) or record the finding "
                 f"`manual-required` and leave the unit in the package: "
-                + "; ".join(_content_unit_example(u) for u in missing[:5])
-                + (" ..." if len(missing) > 5 else ""))
+                + _compact_fact_items(missing, _content_unit_example))
         elif prefer:
             problems.append(
                 f"{label}{len(missing)} content unit(s) present in the base are MISSING from the "
                 f"delivered package although {policy_name} is in force. REWRITE the "
                 f"missing unit in place rather than recording it as manual-required while an "
                 f"honest rewrite exists (a deletion is not a repair): "
-                + "; ".join(_content_unit_example(u) for u in missing[:5])
-                + (" ..." if len(missing) > 5 else ""))
+                + _compact_fact_items(missing, _content_unit_example))
         else:
             problems.append(
                 f"{label}{len(missing)} content unit(s) present in the base are MISSING from the "
                 f"delivered package although {policy_name} is in force (a deletion is not a "
-                f"repair): " + "; ".join(_content_unit_example(u) for u in missing[:5])
-                + (" ..." if len(missing) > 5 else ""))
+                f"repair): " + _compact_fact_items(missing, _content_unit_example))
     if not insert and added:
         problems.append(
             f"{label}{len(added)} content unit(s) in the delivered package have NO counterpart "
             f"in the base although --disable-insertions is in force: "
-            + "; ".join(_content_unit_example(u) for u in added[:5])
-            + (" ..." if len(added) > 5 else "")
+            + _compact_fact_items(added, _content_unit_example)
             + ". Correct the existing unit in place instead of adding prose; if a finding can "
               "only be resolved by new text, record it as manual-required/unable and leave the "
               "unit unchanged.")
@@ -7336,24 +7332,21 @@ def content_edit_problems(ctx, base_package: Path, candidate_package: Path,
             problems.append(
                 f"{label}{len(removed_cites)} citation key(s) disappeared from a surviving "
                 f"statement although {policy_name} is in force (a removed citation is "
-                f"a deletion): " + ", ".join(sorted(removed_cites)[:8])
-                + (" ..." if len(removed_cites) > 8 else "")
+                f"a deletion): " + _compact_fact_items(sorted(removed_cites), lambda x: x)
                 + ". Restore the citation, or replace it with the corrected key in place.")
     ref_added, ref_removed = _reference_entry_changes(base_package, candidate_package)
     if not insert and ref_added:
         problems.append(
             f"{label}{len(ref_added)} reference entr{'y' if len(ref_added) == 1 else 'ies'} "
             f"appeared in the delivered bibliography although --disable-insertions is in "
-            f"force: " + "; ".join(x[:120] for x in ref_added[:3])
-            + (" ..." if len(ref_added) > 3 else "")
+            f"force: " + _compact_fact_items(ref_added, lambda x: x[:120])
             + ". A reference entry is a content unit; add it only through the documented "
               "correction route.")
     if scope != "all" and ref_removed:
         problems.append(
             f"{label}{len(ref_removed)} reference entr{'y' if len(ref_removed) == 1 else 'ies'} "
             f"present in the base bibliography are MISSING although {policy_name} is in "
-            f"force: " + "; ".join(x[:120] for x in ref_removed[:3])
-            + (" ..." if len(ref_removed) > 3 else "")
+            f"force: " + _compact_fact_items(ref_removed, lambda x: x[:120])
             + ". A removed reference is a deletion; restore it or replace it in place.")
     if not insert:
         new_keys = (_citation_keys(candidate_package, include_bibliography=False)
@@ -7368,8 +7361,7 @@ def content_edit_problems(ctx, base_package: Path, candidate_package: Path,
             problems.append(
                 f"{label}{len(new_keys)} new citation key(s) are in the delivered package "
                 f"although --disable-insertions is in force (a new citation is an insertion): "
-                + ", ".join(sorted(new_keys)[:8])
-                + (" ..." if len(new_keys) > 8 else ""))
+                + _compact_fact_items(sorted(new_keys), lambda x: x))
     return problems
 
 
@@ -7952,23 +7944,6 @@ def _fact_unit_change_examples(base_units, cand_units, pairs=None,
     return changed
 
 
-def _fact_unit_change_message(changed, label: str) -> str:
-    def one(item):
-        unit, printed, others = item
-        return (f"{unit.get('document') or '?'}:{int(unit.get('line') or 0)} {printed!r} "
-                f"survives only as {', '.join(others)}")
-
-    return (f"{label}{len(changed)} measurement(s) keep the number but change its UNIT: "
-            + "; ".join(one(x) for x in changed[:5])
-            + (" ..." if len(changed) > 5 else "")
-            + ". A unit is part of the fact: when the BASE unit was itself the defect, "
-              "record the corrected measurement (value AND unit) in "
-              "README-AUTHOR-TO-COMPLETE.md/MANUAL_STEPS.md with its evidence and make a "
-              "unit-only edit -- a RECORDED pure unit fix is a correction and passes this "
-              "gate; do not change a unit as a side effect of rewriting the sentence, and "
-              "do not let a surviving sentence in another unit hide the change.")
-
-
 # ---------------------------------------------------------------------
 # IDENTITY INTEGRITY -- two spellings of one identity value in one package
 # An identity field (an address, a name) is a fact, and a package cannot carry
@@ -8281,39 +8256,6 @@ def _fact_pair_delta_examples(pairs, handoff_keys=(), stated_identifiers=(),
                     continue
                 added.append((cand, [printed]))
     return lost, added
-
-
-def _fact_pair_added_message(added, label: str) -> str:
-    def one(item):
-        unit, tokens = item
-        return (f"{unit.get('document') or '?'}:{int(unit.get('line') or 0)} added "
-                f"{', '.join(sorted(set(tokens)))} "
-                f"({str(unit.get('text') or '')[:80]})")
-
-    return (f"{label}{len(added)} surviving statement(s) gained a value or identifier that "
-            f"the base did not state and did not replace: " + "; ".join(one(x) for x in added[:5])
-            + (" ..." if len(added) > 5 else "")
-            + ". A measurement, count or identifier is corrected in place (one value replaces "
-              "another), never appended as a new fact. If the new fact is independently "
-              "evidenced, record it in README-AUTHOR-TO-COMPLETE.md or MANUAL_STEPS.md with "
-              "that evidence; otherwise remove it.")
-
-
-def _fact_loss_message(lost, label: str) -> str:
-    def one(item):
-        unit, tokens = item
-        return (f"{unit.get('document') or '?'}:{int(unit.get('line') or 0)} lost "
-                f"{', '.join(sorted(set(tokens)))} "
-                f"({str(unit.get('text') or '')[:80]})")
-
-    return (f"{label}{len(lost)} deleted content unit(s) carry a value or identifier that no "
-            f"surviving sentence states: " + "; ".join(one(x) for x in lost[:5])
-            + (" ..." if len(lost) > 5 else "")
-            + ". A wrong value, name, definition or claim is repaired by writing the CORRECT "
-              "fact in place (rule D8); removing the sentence that carries it is not a repair. "
-              "If the value cannot be decided from the package, record it in "
-              "README-AUTHOR-TO-COMPLETE.md or MANUAL_STEPS.md as manual-required with the "
-              "value to restore -- that record clears this gate; do not drop it silently.")
 
 
 def _fact_exempt_sets(exempt_removed):
@@ -9963,8 +9905,10 @@ def stage_source_gates(sb: Path, kind: str, pkg_dir: Path) -> tuple:
 
     The root-state gates of the same function (`_check_pristine_copy`,
     `input_mismatches`, the content-edit policy, the caption/document checks)
-    still run only in the postcheck: they need the run's plan and configuration,
-    which the sandbox does not carry.
+    still run in the postcheck: they need the run's plan and configuration,
+    which this ctx-free helper does not carry. The separate selfcheck preview
+    may read the run record for the content-edit/fact families; it remains a
+    preview and the postcheck is authoritative.
 
     `fixer_reclassified` is NOT passed here (the format-fix record lives in the
     run record): under `--format-fix` a rule the fixer itself introduced can
