@@ -7143,6 +7143,25 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
     if errs is None:
         errs = []
 
+    def _recover_before_validation():
+        """Restore dropped base files BEFORE the deliverable validation.
+
+        The final package must carry every base file, including non-editable
+        artwork a TeX build reads. The agent may omit such a file when it is
+        not a revision surface, so recovery runs here: after the format fix
+        (whose derived-PDF exclusion must see the edited sources) and before
+        the compile validation (which otherwise failed on the missing file).
+        The post-backfill PKG-2 re-scan restores the ordering invariant when a
+        recovered file reintroduces a dangling reference.
+        """
+        if not inp.is_dir() or not pkg_dir.is_dir():
+            return
+        rec["backfill"] = backfill_missing_files(
+            ctx, rec, [(inp, "", CORPUS_EXCLUDE_TOP)], warns)
+        for problem in rec["backfill"].get("unresolved") or []:
+            errs.append(f"document recovery failed: {problem}")
+        restrip_after_backfill(ctx, rec, pkg_dir, warns)
+
     # A stage package is the session's OWN output directory, written inside the
     # sandbox. A symlinked `revised/` (or `rewritten/`, `integrated/`) is not
     # that directory: every destructive pass below would follow the link and
@@ -7238,6 +7257,7 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
         # path (and re-runs them itself when the scan raises), so calling the
         # independent gate helper here as well charged every duplicate twice
         # (F41/R01).
+        _recover_before_validation()
         _validate_package_for_format_fix(ctx, rec, pkg_dir, inp, errs, warns)
         _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
         return _stamp_format_fix_package_bytes(rec["format_fix"], pkg_dir, _pkg_before)
@@ -7264,6 +7284,7 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
     # Field continuity is checked on the package as it now stands (after the
     # repair), against the stage's own base/self input.
     _field_gate()
+    _recover_before_validation()
     _validate_package_for_format_fix(ctx, rec, pkg_dir, inp, errs, warns)
     _after_evidence_gate_for_format_fix(ctx, rec, sb, inp, pkg_dir, errs, warns)
     return _stamp_format_fix_package_bytes(rec["format_fix"], pkg_dir, _pkg_before)

@@ -15,6 +15,9 @@ import os
 import shutil
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
+from unittest import mock
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -459,6 +462,146 @@ def test_repair_r01_r05():
               "We recommend publication after minor revision."))
 
 
+def test_judge_view_and_pdf_scalability():
+    print("\n== large PDF judge views: cache, indexed /Length and one transform per view ==")
+    root = scratch("fb1229_pdf_")
+    big = root / "big.pdf"
+    big.write_bytes(b"%PDF-1.5\n" + b"0" * (17 * 1024 * 1024))
+    pp._VIEW_SANITIZE_CACHE.clear()
+    pp._VIEW_SANITIZE_TOTAL["bytes"] = 0
+    calls = []
+    saved_sanitize = pp._sanitize_pdf_bytes
+
+    def fake_sanitize(raw):
+        calls.append(len(raw))
+        return raw, []
+
+    pp._sanitize_pdf_bytes = fake_sanitize
+    try:
+        fm = {"big.pdf": "f0001.pdf"}
+        pp._transform_view_file("big.pdf", big, fm)
+        pp._transform_view_file("big.pdf", big, fm)
+    finally:
+        pp._sanitize_pdf_bytes = saved_sanitize
+    check("a PDF above the old 16 MiB cache limit is sanitized once",
+          len(calls) == 1, f"calls={len(calls)}")
+
+    # An indirect /Length resolves from ONE file-wide object index, however
+    # many streams reference it.
+    parts = [b"%PDF-1.5\n2 0 obj\n5\nendobj\n"]
+    for i in range(8):
+        parts.append(b"%d 0 obj\n<< /Length 2 0 R >>\nstream\nHELLO\nendstream\n"
+                     b"endobj\n" % (i + 3))
+    data = b"".join(parts)
+    index = pp._pdf_object_offsets(data)
+    check("FIX1 an indirect /Length resolves from the object index",
+          pp._pdf_stream_declared_length(
+              data, b"<< /Length 2 0 R >>", index) == 5)
+    check("FIX1 the direct-scan fallback still resolves the same length",
+          pp._pdf_stream_declared_length(
+              data, b"<< /Length 2 0 R >>") == 5)
+    scan_calls = []
+    saved_index = pp._pdf_object_offsets
+
+    def counted_index(raw):
+        scan_calls.append(len(raw))
+        return saved_index(raw)
+
+    pp._pdf_object_offsets = counted_index
+    try:
+        streams = list(pp._pdf_stream_objects(data))
+    finally:
+        pp._pdf_object_offsets = saved_index
+    check("FIX2 all streams share one object-index scan",
+          len(scan_calls) == 1 and sum(p == b"HELLO" for _h, p in streams) == 8,
+          f"scans={len(scan_calls)} streams={len(streams)}")
+
+    # expected_view_digest + build_judge_view must reuse transformed bytes.
+    lay = scratch("fb1229_memo_")
+    (lay / "main.tex").write_text(r"\input{data.csv}")
+    (lay / "data.csv").write_text("x")
+    ctx = type("C", (), {"root": lay})()
+    saved_files = pp.corpus_files_for_view
+    saved_transform = pp._transform_view_file
+    xform_calls = []
+
+    def counted_transform(*args, **kwargs):
+        xform_calls.append(1)
+        return saved_transform(*args, **kwargs)
+
+    pp.corpus_files_for_view = lambda *_a: [
+        ("main.tex", lay / "main.tex"), ("data.csv", lay / "data.csv")]
+    pp._transform_view_file = counted_transform
+    pp._VIEW_EXPECT_CACHE.clear()
+    pp._VIEW_SANITIZE_CACHE.clear()
+    verified = False
+    try:
+        pp.ensure_judge_view(ctx, 1, "v1", lay / "view", time.time(), "seed")
+        verified = (pp.judge_view_digest(lay / "view")
+                    == pp.expected_view_digest(ctx, 1, "v1", "seed"))
+    finally:
+        pp.corpus_files_for_view = saved_files
+        pp._transform_view_file = saved_transform
+    check("FIX3 a view transforms each file once across plan, digest and write",
+          len(xform_calls) == 2, f"transforms={len(xform_calls)}")
+    check("FIX3 the memoized view still verifies against the expected digest", verified)
+
+    # The integration prompt and postcheck message both tell the integrator
+    # that a donor-stated value the self sentence lacks is still a new fact.
+    sandbox = scratch("fb1229_int_")
+    text = pp.integrate_prompt(sandbox, "r1_i1", 1, "a1", ["a2"])
+    check("FIX4 the integration prompt states the donor fact-survival rule",
+          "new fact even when a donor states it" in text
+          and "new fact, even when a donor states it" in pp._fact_pair_added_message(
+              [({"document": "m.md", "line": 1, "text": "x"}, ["21"])], "integrate: "))
+
+
+def test_recovery_before_deliverable_validation():
+    print("\n== base artwork is recovered BEFORE the deliverable compile validation ==")
+    root = scratch("fb1229_recover_")
+    sb = root / "sb"
+    (sb / "base").mkdir(parents=True)
+    (sb / "revised").mkdir()
+    (sb / "base" / "artwork.pdf").write_bytes(b"%PDF-1.4\nartwork\n")
+    (sb / "revised" / "main.tex").write_text(
+        "\\documentclass{article}\\begin{document}\\includegraphics{artwork.pdf}\\end{document}\n")
+    ctx = SimpleNamespace(cfg={"format_fix": "on"},
+                          sandbox_of=lambda rec: sb)
+    rec = {"id": "r1_a2_revise", "kind": "revise", "round": 1}
+    seen = {}
+
+    def fake_validate(_ctx, _rec, pkg, _inp, _errs, _warns):
+        seen["artwork"] = (pkg / "artwork.pdf").is_file()
+        seen["backfill"] = bool((_rec.get("backfill") or {}).get("restored"))
+
+    patches = {
+        "ensure_handoff_readme": lambda *a, **k: {},
+        "strip_stage_non_shippable": lambda *a, **k: {"removed": []},
+        "submission_not_carried_areas": lambda *a, **k: [],
+        "strip_dangling_references_in_dir": lambda *a, **k: {},
+        "merge_reference_strips": lambda *a, **k: {},
+        "zotero_field_continuity_check": lambda *a, **k: {},
+        "normalize_formatting_in_dir": lambda *a, **k: {},
+        "_scan_rule_delta": lambda *a, **k: [],
+        "pre_judge_format_policy": lambda *a, **k: {},
+        "venue_word_templates": lambda *a, **k: [],
+        "venue_containers": lambda *a, **k: [],
+        "restrip_after_backfill": lambda *a, **k: None,
+        "_validate_package_for_format_fix": fake_validate,
+        "_after_evidence_gate_for_format_fix": lambda *a, **k: None,
+    }
+    with mock.patch.multiple(pp, **patches):
+        pp._format_fix_stage_package(ctx, rec, sb / "revised", [], [])
+    check("the missing base artwork exists before deliverable validation",
+          seen.get("artwork") is True and seen.get("backfill") is True,
+          str(seen))
+    r2 = " ".join(pp.REVISE_DIRECTIVES.split())
+    check("R2 tells the reviser to carry unchanged base artwork",
+          "non-derived submission file" in r2
+          and "figure/artwork PDFs" in r2
+          and "self-contained" in r2)
+
+
 def main() -> int:
     try:
         test_f01_f02_f03_ooxml()
@@ -472,6 +615,8 @@ def main() -> int:
         test_f39_readme_count()
         test_f40_f41_f42_security()
         test_repair_r01_r05()
+        test_judge_view_and_pdf_scalability()
+        test_recovery_before_deliverable_validation()
     finally:
         for d in TMPDIRS:
             shutil.rmtree(d, ignore_errors=True)

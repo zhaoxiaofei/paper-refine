@@ -46,7 +46,11 @@ contain sessions of different classes.
 * REVISE — **LLM-WRITE.** Applies findings to the base and writes the revised package, change and
   manual report; concern-scoped modes stay inside admitted concerns. It re-validates under rule
   1B, records `confirmed`/`rejected`, applies only confirmed rows, and keeps review/pristine copies
-  byte-identical. X-* ids are first-class.
+  byte-identical. X-* ids are first-class. The delivered package is self-contained: every
+  unchanged submission file and figure asset—including figure/artwork PDFs and PNGs that a TeX
+  build reads—is carried into `revised/` unchanged; a non-editable PDF is never edited. The
+  postcheck recovers dropped base files before the deliverable compile validation, so validation
+  sees the recovered package.
 * REVISION AUDIT — **READ-ONLY.** Reviews one revised arm and proposes one repair row per confirmed
   defect, generating no revised file and editing nothing. Mandatory unless disabled at setup with
   `--no-revision-audit` or `--revision-audit off` (both record `revision_audit_chain: off`); that

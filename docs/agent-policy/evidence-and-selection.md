@@ -7,7 +7,9 @@ review feedback are read-only evidence; the working analysis code is revision co
 and its source/pristine copies stay read-only. A read-only fact is never edited, dropped or extended
 to make the manuscript look right, treated as prose, used as a word-count surface or scored as an
 improvement. A value, measurement, count or identifier the base submitted sentence does not state
-is a new fact, even when a read-only evidence area carries it: the manuscript does not append it.
+is a new fact, even when a read-only evidence area or a donor candidate carries it: the manuscript
+does not append it, and an integration port does not turn it into a replacement. A donor's
+author hand-off record is not part of the donor package, so it cannot clear the integration gate.
 Either an existing value is corrected in place or the finding is carried to the package's manual
 list with the exact value and its source; the content postcheck rejects an appended new fact.
 External feedback stays read-only; a journal mode turns it into concerns, not a value

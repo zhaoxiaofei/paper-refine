@@ -638,7 +638,7 @@ def test_c17_judge_view_regen_state_persisted():
     old_plan = pp._view_plan
     old_regen = pp._pdf_regeneration_sources
 
-    def plan(files, r, vid, seed):
+    def plan(files, r, vid, seed, memo=None):
         fm = {"ms.tex": "f0001.tex"}
         return fm, [("ms.tex", root / "src" / "ms.tex")], {}
 

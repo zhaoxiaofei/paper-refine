@@ -951,12 +951,15 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
     errs.extend(structured_output_problems(ctx, rec))
     warns.extend(inherited_structured_output_notes(ctx, rec))
     rev = sb / package_dir
+    # Capture the agent's own deliverable before format-fix/recovery can
+    # populate an empty package; an agent that delivered nothing must fail.
+    _delivered_entries = rev.is_dir() and any(rev.iterdir())
     ff = _format_fix_stage_package(ctx, rec, rev, warns, errs)
     if (ff or {}).get("skipped") == "symlinked package root":
         # Everything after this point repairs the package by writing into it; a
         # symlinked root would carry every recovery copy outside the sandbox.
         return False, errs, warns, None
-    if not (rev.is_dir() and any(rev.iterdir())):
+    if not _delivered_entries:
         errs.append("revised/ is missing or empty (a non-empty revised/ is required, though it is "
                     "not by itself a completion signal)")
     # Under `readme` (the default) the manual list is the README, not
@@ -1115,14 +1118,9 @@ def postcheck_revise(ctx: Ctx, rec: dict, marker_rec: dict = None,
     if check_selfreport:
         tiebreak_selfreport_warnings(ctx, rec, summ, warns)
         warns.extend(manual_items_reconcile_warnings(rev, summ))
-    # Recovery BEFORE the document-set comparison: restore every base file the
-    # agent dropped (any type) so the invariant holds by construction, and the
-    # drop is reported instead of costing another agent session.
-    rec["backfill"] = backfill_missing_files(ctx, rec, [(sb / "base", "", CORPUS_EXCLUDE_TOP)], warns)
-    errs.extend(f"document recovery failed: {e}" for e in rec["backfill"]["unresolved"])
-    # A restored base file may reintroduce the dangling reference the earlier
-    # PKG-2 strip removed; re-scan before the content policy compares the pack.
-    restrip_after_backfill(ctx, rec, rev, warns)
+    # Recovery of dropped base files already ran inside
+    # _format_fix_stage_package (after the format fix, before deliverable
+    # validation), so the content checks below see the recovered package.
     # The benchmark-only strict policy (no-op unless the operator disabled one):
     # the delivered sentences must still correspond to the base's.
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
@@ -1430,10 +1428,13 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
     errs.extend(structured_output_problems(ctx, rec))
     warns.extend(inherited_structured_output_notes(ctx, rec) + _candidate_author_work_warnings(rec))
     out = sb / INTEGRATED_DIR
+    # Capture the agent's own deliverable before format-fix/recovery can
+    # populate an empty package; an agent that delivered nothing must fail.
+    _delivered_entries = out.is_dir() and any(out.iterdir())
     ff = _format_fix_stage_package(ctx, rec, out, warns, errs)
     if (ff or {}).get("skipped") == "symlinked package root":
         return False, errs, warns, None
-    if not (out.is_dir() and any(out.iterdir())):
+    if not _delivered_entries:
         errs.append(f"{INTEGRATED_DIR}/ is missing or empty (the integrated package is this "
                     f"stage's deliverable)")
     if not (sb / INTEGRATION_LEDGER_REL).is_file():
@@ -1509,10 +1510,9 @@ def postcheck_integrate(ctx: Ctx, rec: dict):
     if is_int(summ.get("donors_read")) and donors and int(summ["donors_read"]) != len(donors):
         warns.append(f"marker summary.donors_read={summ['donors_read']} but this run has "
                      f"{len(donors)} donor(s); the marker's audit number does not match the pool")
-    # Same recovery as the revise stage, measured against this run's SELF copy.
-    rec["backfill"] = backfill_missing_files(ctx, rec, [(sb / "self", "", CORPUS_EXCLUDE_TOP)], warns)
-    errs.extend(f"document recovery failed: {e}" for e in rec["backfill"]["unresolved"])
-    restrip_after_backfill(ctx, rec, out, warns)
+    # Recovery of dropped SELF-copy files already ran inside
+    # _format_fix_stage_package (after the format fix, before deliverable
+    # validation), so the content checks below see the recovered package.
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
     _edit_prefer = prefer_rewrite_allowed(ctx, rec)
     _edit_removable = soft_deletions_allowed(ctx, rec)
@@ -1663,10 +1663,13 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
     errs.extend(structured_output_problems(ctx, rec))
     warns.extend(inherited_structured_output_notes(ctx, rec) + _candidate_author_work_warnings(rec))
     out = sb / REWRITTEN_DIR
+    # Capture the agent's own deliverable before format-fix/recovery can
+    # populate an empty package; an agent that delivered nothing must fail.
+    _delivered_entries = out.is_dir() and any(out.iterdir())
     ff = _format_fix_stage_package(ctx, rec, out, warns, errs)
     if (ff or {}).get("skipped") == "symlinked package root":
         return False, errs, warns, None
-    if not (out.is_dir() and any(out.iterdir())):
+    if not _delivered_entries:
         errs.append(f"{REWRITTEN_DIR}/ is missing or empty (the full rewritten candidate is this "
                     f"stage's deliverable; a non-empty {REWRITTEN_DIR}/ is required, though it is "
                     f"not by itself a completion signal)")
@@ -1720,10 +1723,9 @@ def postcheck_rewrite(ctx: Ctx, rec: dict):
         if not is_int(summ.get(key)):
             warns.append(f"marker summary.{key} is missing/not an integer (reported only; it "
                          f"documents how much the rewrite reorganized and what it surfaced)")
-    # The rewrite must not lose base content: same recovery as revise/integration.
-    rec["backfill"] = backfill_missing_files(ctx, rec, [(sb / "base", "", CORPUS_EXCLUDE_TOP)], warns)
-    errs.extend(f"document recovery failed: {e}" for e in rec["backfill"]["unresolved"])
-    restrip_after_backfill(ctx, rec, sb / REWRITTEN_DIR, warns)
+    # The rewrite must not lose base content. Recovery already ran inside
+    # _format_fix_stage_package (after the format fix, before deliverable
+    # validation), so the content checks below see the recovered package.
     _edit_ins, _edit_del = content_edit_policy_allowed(ctx, rec)
     _edit_prefer = prefer_rewrite_allowed(ctx, rec)
     _edit_removable = soft_deletions_allowed(ctx, rec)

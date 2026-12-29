@@ -6510,9 +6510,14 @@ def _fact_pair_added_message(added, label: str) -> str:
             f"{unit.get('document') or '?'}:{int(unit.get('line') or 0)}"
             for unit, _tokens in rest)
         body += f"; and {len(rest)} more at {locs}"
+    donor_note = ""
+    if label.strip().lower().startswith("integrate"):
+        donor_note = (" An integration port does not make a donor's value a replacement: a "
+                      "value the self/ sentence does not state is still a new fact, even when "
+                      "a donor states it. The donor's author hand-off is not in others/<id>/.")
     return (f"{label}{len(added)} surviving statement(s) gained a value or identifier that "
             f"the base submitted sentence did not state and did not replace: " + body
             + ". A measurement, count or identifier is corrected in place (one value replaces "
-              "another), never appended as a new fact. If the new fact is independently "
-              "evidenced, record it in README-AUTHOR-TO-COMPLETE.md or MANUAL_STEPS.md with "
-              "that evidence; otherwise remove it.")
+              "another), never appended as a new fact." + donor_note + " If the new fact is "
+              "independently evidenced, record it in README-AUTHOR-TO-COMPLETE.md or "
+              "MANUAL_STEPS.md with that evidence; otherwise remove it.")

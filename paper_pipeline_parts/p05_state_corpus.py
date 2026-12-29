@@ -3096,7 +3096,9 @@ _VIEW_SANITIZE_CACHE = {}
 _VIEW_SANITIZE_TOTAL = {"bytes": 0}
 _VIEW_SANITIZE_MAX_ENTRIES = 256
 _VIEW_SANITIZE_MAX_TOTAL = 256 * 1024 * 1024
-_VIEW_SANITIZE_MAX_FILE = 16 * 1024 * 1024
+# 64 MiB (the payload budget) keeps large raw-data plots PDFs cacheable: an
+# 18-20 MiB PDF is sanitized once per process, not for every pass and view.
+_VIEW_SANITIZE_MAX_FILE = 64 * 1024 * 1024
 
 
 def _view_is_text(rel: str) -> bool:
@@ -4250,36 +4252,7 @@ def _pdf_stream_dict_start(data: bytes, keyword_start: int):
     return False
 
 
-def _pdf_stream_declared_length(data: bytes, dict_bytes: bytes):
-    """Resolve a stream dictionary's /Length (direct or indirect), or None."""
-    if not dict_bytes:
-        return None
-    m = re.search(rb"/Length\s+(\d+)\b", dict_bytes)
-    if not m:
-        return None
-    token = m.group(1)
-    if len(token) > 12:
-        return None
-    tail = dict_bytes[m.end():]
-    rm = re.match(rb"\s+(\d+)\s+R\b", tail)
-    if rm is not None:
-        if len(rm.group(1)) > 12:
-            return None
-        num, gen = token, rm.group(1)
-        pat = (rb"(?<![\d.])" + num + rb"\s+" + gen + rb"\s+obj\b")
-        for om in re.finditer(pat, data):
-            rest = data[om.end():om.end() + 128].lstrip(b"\x00\t\r\n ")
-            vm = re.match(rb"(\d+)\b", rest)
-            if vm and len(vm.group(1)) <= 12:
-                return int(vm.group(1))
-        return None
-    try:
-        return int(token)
-    except ValueError:
-        return None
-
-
-def _pdf_stream_bounds_for_keyword(data: bytes, m):
+def _pdf_stream_bounds_for_keyword(data: bytes, m, object_offsets=None):
     """(dict_start, payload_start, payload_end, header, kw_start, endstream).
 
     Uses /Length (including an indirect length) to find the real `endstream`;
@@ -4341,7 +4314,7 @@ def _pdf_stream_bounds_for_keyword(data: bytes, m):
         endstream = _locate(None)
         return (False, payload_start, payload_start, b"", kw_start, endstream)
     dict_bytes = data[start:kw_start]
-    length = _pdf_stream_declared_length(data, dict_bytes)
+    length = _pdf_stream_declared_length(data, dict_bytes, object_offsets)
     endstream = _locate(length)
     if endstream is None:
         return (start, payload_start, None, dict_bytes, kw_start, None)
@@ -4365,11 +4338,12 @@ def _pdf_stream_objects(data: bytes):
     `None` for the dictionary so the caller treats it as uninspectable.
     """
     pos = 0
+    object_offsets = _LazyPdfObjectOffsets(data)
     while True:
         m = _PDF_STREAM_KEYWORD_RE.search(data, pos)
         if not m:
             return
-        bounds = _pdf_stream_bounds_for_keyword(data, m)
+        bounds = _pdf_stream_bounds_for_keyword(data, m, object_offsets)
         if bounds is None:
             pos = m.end()
             continue
@@ -4566,11 +4540,12 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
     # Both the hex `<...>` and the string `(...)` spellings are accepted.
     stream_spans = []
     _spos = 0
+    _object_offsets = _LazyPdfObjectOffsets(data)
     while True:
         _sm = _PDF_STREAM_KEYWORD_RE.search(data, _spos)
         if not _sm:
             break
-        _bounds = _pdf_stream_bounds_for_keyword(data, _sm)
+        _bounds = _pdf_stream_bounds_for_keyword(data, _sm, _object_offsets)
         _es = (_bounds[5] if _bounds is not None else None)
         if _es is None or _es < 0:
             _es = data.find(b"endstream", _sm.end())
@@ -5145,7 +5120,8 @@ def _pdf_regeneration_sources(files: list, omitted: dict) -> dict:
     return out
 
 
-def _view_plan(files: list, r: int, vid: str, view_seed: str) -> tuple:
+def _view_plan(files: list, r: int, vid: str, view_seed: str,
+               memo: dict = None) -> tuple:
     """(file_map, surviving_files, omitted) for one judge view.
 
     The anonymous layout used to be drawn over EVERY corpus file and a later
@@ -5153,12 +5129,14 @@ def _view_plan(files: list, r: int, vid: str, view_seed: str) -> tuple:
     the view with no bytes behind it (F01).  Omission is therefore decided
     first; the layout is drawn again from the survivors only, so every name the
     view writes is a name the view carries.  `expected_view_digest()` and
-    `build_judge_view()` both use this one plan.
+    `build_judge_view()` both use this one plan and share one transform memo.
     """
     _dir_names, full_map = _view_layout(files, r, vid, view_seed)
+    map_key = _view_map_fingerprint(full_map, None) if memo is not None else None
     omitted = {}
     for rel, src in files:
-        data, notes = _transform_view_file(rel, src, full_map)
+        data, notes = _transform_view_cached(rel, src, full_map, None,
+                                             memo, map_key)
         if data is None and _judge_view_omission(notes):
             omitted[rel] = list(notes or [])
     if not omitted:
@@ -5168,7 +5146,8 @@ def _view_plan(files: list, r: int, vid: str, view_seed: str) -> tuple:
     return file_map, survivors, omitted
 
 
-def expected_view_digest(ctx: Ctx, r: int, vid: str, view_seed: str) -> list:
+def expected_view_digest(ctx: Ctx, r: int, vid: str, view_seed: str,
+                         memo: dict = None) -> list:
     """The content multiset a judge view of `vid` with `view_seed` must have.
 
     The view is NOT byte-identical to its source corpus: references are rewritten
@@ -5176,6 +5155,8 @@ def expected_view_digest(ctx: Ctx, r: int, vid: str, view_seed: str) -> list:
     expected digests with exactly the same transform, and caches the result keyed
     by the SOURCE content (so a corpus change is still detected).
     """
+    if memo is None:
+        memo = {}
     files = corpus_files_for_view(ctx, r, vid)
     # The transform depends on each file's RELATIVE PATH (reference rewriting
     # resolves against it), not only on its bytes: a rename with identical
@@ -5190,10 +5171,12 @@ def expected_view_digest(ctx: Ctx, r: int, vid: str, view_seed: str) -> list:
         hit = _VIEW_EXPECT_CACHE.get(key)
     if hit is not None:
         return hit
-    file_map, survivors, omitted = _view_plan(files, r, vid, view_seed)
+    file_map, survivors, omitted = _view_plan(files, r, vid, view_seed, memo=memo)
+    map_key = _view_map_fingerprint(file_map, omitted) if memo is not None else None
     digs = []
     for old_rel, src in survivors:
-        data, _notes = _transform_view_file(old_rel, src, file_map, omitted)
+        data, _notes = _transform_view_cached(old_rel, src, file_map, omitted,
+                                              memo, map_key)
         if data is None and _judge_view_omission(_notes):
             # _view_plan already omitted this file; a source that became
             # unreadable between the plan and here is omitted by the build too.
@@ -5213,7 +5196,7 @@ def expected_view_digest(ctx: Ctx, r: int, vid: str, view_seed: str) -> list:
 
 
 def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
-                     view_seed: str) -> None:
+                     view_seed: str, memo: dict = None) -> None:
     r"""Materialize a version as an ANONYMOUS judge view.
 
     What a judge can see must not carry information that could bias a
@@ -5259,8 +5242,11 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
     views) keep their names, timestamps, modes and attributes -- see
     build_corpus_dir.
     """
+    if memo is None:
+        memo = {}
     files = corpus_files_for_view(ctx, r, vid)
-    file_map, survivors, omitted = _view_plan(files, r, vid, view_seed)
+    file_map, survivors, omitted = _view_plan(files, r, vid, view_seed, memo=memo)
+    map_key = _view_map_fingerprint(file_map, omitted) if memo is not None else None
     # The low-level builder records the named gaps for every omitted file and
     # may legitimately produce an empty directory for an all-omitted corpus;
     # the PIPELINE entry point (`ensure_judge_view`) refuses that view.
@@ -5288,7 +5274,8 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
     for rel, src in survivors:
         out = dst / file_map[rel]
         out.parent.mkdir(parents=True, exist_ok=True)
-        data, _notes = _transform_view_file(rel, src, file_map, omitted)
+        data, _notes = _transform_view_cached(rel, src, file_map, omitted,
+                                              memo, map_key)
         for _note in _notes or []:
             # A sanitizer note that says metadata was LEFT IN PLACE is an
             # unresolved anonymity gap. It used to be discarded here, so the
@@ -5368,7 +5355,8 @@ def ensure_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
     (anonymous names, rewritten references, sanitized metadata) and rebuilt when
     it does not match the current corpus.
     """
-    want = expected_view_digest(ctx, r, vid, view_seed)
+    memo = {}
+    want = expected_view_digest(ctx, r, vid, view_seed, memo=memo)
     if not want:
         raise RuntimeError(
             f"the judge view for {vid!r} has no files: an empty view cannot be "
@@ -5379,7 +5367,7 @@ def ensure_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
         # A dangling symlink at `dst` makes exists() False; mkdir then raises
         # FileExistsError and the derived view can never be rebuilt (F188).
         rmtree_force(dst, ignore_errors=True)
-    build_judge_view(ctx, r, vid, dst, stamp, view_seed)
+    build_judge_view(ctx, r, vid, dst, stamp, view_seed, memo=memo)
     return True
 
 

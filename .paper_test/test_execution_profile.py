@@ -143,12 +143,18 @@ GOLDEN = {
     # Regenerated 2026-12-21 for the REREAD_<finding-id>.md whole-paragraph
     # re-read requirement in the revise prompt (F08).
     # Regenerated 2026-12-27 for the E14 dynamic-XFA datasets-only exception.
-    "revise": "c51c4ab95584a79b",
+    # Regenerated 2026-12-29 for the R2 clarification: unchanged base artwork
+    # (figure PDFs/PNGs) is copied into revised/ unchanged; only editing it is
+    # forbidden.
+    "revise": "0f5f5037ee050b61",
     # Regenerated 2026-12-17 for the split-rewrite prompt change: the
     # integration ledger now speaks at the size level(s) the pool carries and
     # requires both classes only when both structural (large) and sentence-level
     # (small) arms are in the pool.
-    "integrate": "940ace11c68104a4",
+    # Regenerated 2026-12-29 for the deliberate prompt change that states the
+    # donor fact-survival rule: a donor value the self/ sentence lacks is still
+    # a new fact, and a donor's hand-off record is not visible to the integrator.
+    "integrate": "3cd815b8a162b41a",
     # Regenerated for the level-named rewrite version ids (`wstruct<k>`/`wsent<k>`),
     # which the rewrite prompt names in its run id.
     "rewrite": "bdb45aff88e6c20e",

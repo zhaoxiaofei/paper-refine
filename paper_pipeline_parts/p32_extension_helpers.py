@@ -4,6 +4,110 @@
 # implementation part under the 10,000-line ceiling.
 from __future__ import annotations
 
+# ---- judge-view scalability helpers (moved from p05) ----
+_PDF_OBJECT_HEADER_RE = re.compile(
+    rb"(?<![\d.])(\d{1,12})\s+(\d{1,12})\s+obj\b")
+
+
+def _pdf_object_offsets(data: bytes) -> dict:
+    """{(object number, generation): [value offsets]} in one pass over the PDF.
+
+    A PDF stream dictionary usually carries an INDIRECT /Length (`/Length 2 0 R`).
+    Resolving it by scanning the whole file for `2 0 obj` for every stream is
+    O(streams x file size): on a 17.8 MB plots PDF with thousands of streams it
+    took about ten minutes per sanitize. Build the object index once and answer
+    every stream's lookup from it. Offsets are in file order, so the first
+    occurrence with a numeric value is still the one the old scan returned.
+    """
+    offsets = {}
+    for m in _PDF_OBJECT_HEADER_RE.finditer(data):
+        offsets.setdefault((m.group(1), m.group(2)), []).append(m.end())
+    return offsets
+
+
+class _LazyPdfObjectOffsets:
+    """A PDF object index that scans the file only when an indirect length needs it."""
+
+    def __init__(self, data: bytes):
+        self._data = data
+        self._offsets = None
+
+    def get(self, key, default=()):
+        if self._offsets is None:
+            self._offsets = _pdf_object_offsets(self._data)
+        return self._offsets.get(key, default)
+
+
+def _pdf_stream_declared_length(data: bytes, dict_bytes: bytes, object_offsets=None):
+    """Resolve a stream dictionary's /Length (direct or indirect), or None."""
+    if not dict_bytes:
+        return None
+    m = re.search(rb"/Length\s+(\d+)\b", dict_bytes)
+    if not m:
+        return None
+    token = m.group(1)
+    if len(token) > 12:
+        return None
+    tail = dict_bytes[m.end():]
+    rm = re.match(rb"\s+(\d+)\s+R\b", tail)
+    if rm is not None:
+        if len(rm.group(1)) > 12:
+            return None
+        num, gen = token, rm.group(1)
+        if object_offsets is not None:
+            positions = object_offsets.get((num, gen), ())
+        else:
+            pat = (rb"(?<![\d.])" + num + rb"\s+" + gen + rb"\s+obj\b")
+            positions = (om.end() for om in re.finditer(pat, data))
+        for pos in positions:
+            rest = data[pos:pos + 128].lstrip(b"\x00\t\r\n ")
+            vm = re.match(rb"(\d+)\b", rest)
+            if vm and len(vm.group(1)) <= 12:
+                return int(vm.group(1))
+        return None
+    try:
+        return int(token)
+    except ValueError:
+        return None
+
+
+def _view_map_fingerprint(file_map: dict, omitted=None) -> str:
+    """Stable identity of a view's rename map and omission set for memo keys."""
+    h = hashlib.sha256()
+    for old, new in sorted((file_map or {}).items()):
+        h.update(str(old).encode("utf-8", "surrogateescape"))
+        h.update(b"\0")
+        h.update(str(new).encode("utf-8", "surrogateescape"))
+        h.update(b"\0")
+    for old in sorted((omitted or {}).keys()):
+        h.update(b"omitted\0")
+        h.update(str(old).encode("utf-8", "surrogateescape"))
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def _transform_view_cached(rel: str, src: Path, file_map: dict, omitted=None,
+                           memo: dict = None, map_key: str = None):
+    """Transform one file, reusing the result within one materialization.
+
+    `expected_view_digest()` and `build_judge_view()` both need the exact same
+    transformed bytes: the digest to compare a view, the builder to write it.
+    Without a memo every file was transformed four times per view (the plan,
+    the digest, the builder's plan and the builder's write). The memo is scoped
+    to one ensure/build call, so it cannot serve a stale corpus later.
+    """
+    if memo is None:
+        return _transform_view_file(rel, src, file_map, omitted)
+    if map_key is None:
+        map_key = _view_map_fingerprint(file_map, omitted)
+    key = (str(rel), map_key)
+    if key in memo:
+        return memo[key]
+    out = _transform_view_file(rel, src, file_map, omitted)
+    memo[key] = out
+    return out
+
+
 # ---- _rewrite_view_references (moved from an earlier part) ----
 def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: dict,
                              omitted=None) -> str:
@@ -1274,11 +1378,12 @@ def _pdf_stream_positions(data: bytes):
     literal inside a payload does not truncate the stream.
     """
     pos = 0
+    object_offsets = _LazyPdfObjectOffsets(data)
     while True:
         m = _PDF_STREAM_KEYWORD_RE.search(data, pos)
         if not m:
             return
-        bounds = _pdf_stream_bounds_for_keyword(data, m)
+        bounds = _pdf_stream_bounds_for_keyword(data, m, object_offsets)
         if bounds is None:
             pos = m.end()
             continue

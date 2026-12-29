@@ -1697,7 +1697,11 @@ the artifacts landing in ./revised. Read the skill's SKILL.md and its references
       (the audit block above is authoritative); the ledger still NAMES its id so nothing is
       silently dropped.
   R2  copy the editable documents into revised/ (doc/docx/tex/bib/md/txt/xlsx; plus a fillable
-      dynamic XFA PDF only under E14; never other PDFs/png). revised/ already exists with the
+      dynamic XFA PDF only under E14). Never EDIT an ordinary, figure, PDF/A, compiled,
+      AcroForm-only or raw-data PDF: those are not revision surfaces. But every unchanged
+      non-derived submission file and figure asset the base carries, including figure/artwork
+      PDFs and PNGs a TeX build reads, is still copied from base/ into revised/ unchanged: the
+      delivered package must be complete and self-contained. revised/ already exists with the
       seeded ledger and language-pass files: copy INTO it, never delete or recreate it first.
       XFA-PDF exception (E14): only a fillable dynamic XFA form whose AcroForm `/XFA` has a live
       `datasets` packet may be edited, and only that data packet. Copy it to revised/ under its
@@ -2311,6 +2315,14 @@ introduce a finding, improvement or third reading that is absent from self/ and 
 `synthesize` row is only the mechanical merge of a confirmed donor item with the base; a new
 reading you prefer is recorded for the manual list or a later review, never patched here. The result
 must contain exactly ONE copy of each document.
+
+FACT-SURVIVAL ON PORTS: the content postcheck compares integrated/ against self/, sentence by
+sentence. A value, measurement, count or identifier that the self/ sentence does not state is a
+new fact even when a donor states it. A donor's author hand-off record is not copied into
+others/<id>/, so it cannot clear this gate. Do not append such a value. Port a donor value only by
+replacing an existing value in place, or record the value with its evidence in
+integrated/README-AUTHOR-TO-COMPLETE.md or integrated/MANUAL_STEPS.md; otherwise leave the donor's
+addition out.
 RENAMING (this is what the file names must show, and the pipeline's content deduplication depends
 on it): the whole integrated package carries ONE content-hash version token -- the 14-character
 token (`0x` + the first 12 lowercase hex digits of the package SHA-256 digest) produced by
