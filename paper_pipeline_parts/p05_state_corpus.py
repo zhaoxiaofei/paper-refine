@@ -5930,6 +5930,8 @@ def best_failed_trial(ctx: Ctx, rec: dict):
         candidates.append((active, last, 10 ** 9))
     scored = []
     for sandbox, record, ordinal in candidates:
+        if isinstance(record, dict) and record.get("source") == "repair verification rejected":
+            continue
         outputs = _trial_output_count(sandbox, kind, rec)
         if outputs <= 0:
             continue
@@ -8836,12 +8838,14 @@ def materialize_revision_repair(ctx: Ctx, r: int, j: int) -> dict:
     rows = _revision_plan_rows(sb) or []
     rec = ctx.run(rid)
     if rec is not None:
+        # A rebuilt attempt writes its ledger in revised/ until it passes.
+        if not (sb / REPAIR_POST_DIR).is_dir():
+            rec.pop("repair_package", None)
         rec["revision_prerepair_digest"] = manifest_digest(
             hash_manifest(pre, on_error="<unreadable>", follow_dir_links=True))
         ctx.save_state()
     _ins, _del = content_edit_policy_allowed(ctx, parent)
-    _note = (prior_failure_block(ctx.run(rid) or {}, sb)
-             if ctx.run(rid) else PRIOR_FAILURE_NONE)
+    _note = prior_failure_block(rec, sb) if rec is not None else PRIOR_FAILURE_NONE
     write_text_atomic(sb / PROMPT_FILE,
                       revision_repair_prompt(sb, rid, r, len(rows),
                                              execution_profile=execution_profile_of(ctx),
@@ -8864,11 +8868,18 @@ def materialize_revision_repair(ctx: Ctx, r: int, j: int) -> dict:
 def materialize_repair_verify(ctx: Ctx, r: int, j: int) -> dict:
     """The independent verification step: a copy of the repaired package."""
     rid = rid_repair_verify(r, j)
-    ctx.register(rid, "repair_verify", r, f"runs/{rid}",
-                 upstream_run_id=rid_revision_repair(r, j))
+    rec = ctx.register(rid, "repair_verify", r, f"runs/{rid}",
+                       upstream_run_id=rid_revision_repair(r, j))
     ctx.save_state()
-    sb = _chain_sandbox(ctx, rid_revision_repair(r, j), rid,
-                        "the independent verification consumes the repaired package")
+    sb = ctx.sandbox_of(rec)
+    if not sb.is_dir() or not rec.get("inputs_manifest"):
+        sb = _chain_sandbox(ctx, rid_revision_repair(r, j), rid,
+                            "the independent verification consumes the repaired package")
+        rec["inputs_manifest"] = {
+            path.name: hash_manifest(path, follow_dir_links=True)
+            for path in (sb / REPAIR_POST_DIR, sb / "base", revision_audit_dir(sb)) if path.is_dir()
+        }
+        ctx.save_state()
     # The verify step inherits the repaired M30 ledger too; give it its own
     # identity pin so its postcheck does not fail closed on a sibling file a
     # tree copy cannot carry.

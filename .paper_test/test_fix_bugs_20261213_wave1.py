@@ -8,9 +8,11 @@ Run:  python3 .paper_test/test_fix_bugs_20261213_wave1.py
 """
 from __future__ import annotations
 
+import contextlib
 import gzip
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -424,7 +426,10 @@ def test_mixed_kind_retry_budget() -> None:
     tmp = scratch("fb_f08_write_")
     session = tmp / "writer"
     calls = []
+    incidents = []
+    console = io.StringIO()
     real_raw = pp._execute_attempt_raw
+    real_recover = pp.recover_stage_incident
 
     def fake_raw(sb, rec, cmd, timeout, *a, **k):
         n = len(calls) + 1
@@ -438,18 +443,31 @@ def test_mixed_kind_retry_budget() -> None:
         return {"rc": 0, "dur": 0.1, "error": None, "log": None}
 
     pp._execute_attempt_raw = fake_raw
+    pp.recover_stage_incident = lambda code, operation, detail, **kw: incidents.append(
+        (code, operation, detail))
     try:
-        checked, _metadata = pp._write_session(
-            session,
-            {"id": "mixed", "round": 1,
-             "write_retry_policy": {"retries": 2, "harness_retries": 6,
-                                    "retry_backoff": 0, "retry_backoff_max": 0}},
-            ["true"], 10, "prompt", "write-repair",
-            lambda s: None, lambda s, guard: ("ok", {}))
+        with contextlib.redirect_stdout(console):
+            checked, _metadata = pp._write_session(
+                session,
+                {"id": "mixed", "round": 1,
+                 "write_retry_policy": {"retries": 2, "harness_retries": 6,
+                                        "retry_backoff": 0, "retry_backoff_max": 0}},
+                ["true"], 10, "prompt", "write-repair",
+                lambda s: None, lambda s, guard: ("ok", {}))
     finally:
         pp._execute_attempt_raw = real_raw
+        pp.recover_stage_incident = real_recover
     check("the write session spends the full harness budget after a content FAIL",
           len(calls) == 8 and checked == ("ok", {}), f"calls={calls}")
+    log = console.getvalue()
+    check("write-repair attempts log their start and accepted outcome",
+          log.count("[r1] starting mixed_write-repair (write-repair)") == 8
+          and "[ok]   mixed_write-repair done" in log)
+    check("write-repair retry diagnostics identify the session",
+          len(incidents) == 7 and all(
+              code == "RETRY_ATTEMPT" and operation == "mixed_write-repair"
+              and detail.startswith("[write-repair] mixed_write-repair:")
+              for code, operation, detail in incidents))
 
     # p09 template-stage integration: the same per-kind counters drive it.
     t_root = scratch("fb_f08_template_") / "root"

@@ -3174,10 +3174,55 @@ def handoff_todo_readiness_findings(hyg, final_clean, atc, handoff_recorded) -> 
     return out
 
 
+def _changed_repair_latex_families(dirp: Path, pre_dir: Path) -> set:
+    """Identify edited TeX inputs and their masters in both package snapshots."""
+    def snapshot(root):
+        files, digests = [], {}
+        for path in _iter_tree_files(root):
+            suffix = path.suffix.lower()
+            if suffix not in (".tex", ".ltx") or _is_aux_doc(path.name):
+                continue
+            rel = path.relative_to(root).as_posix()
+            if excluded_corpus_component(rel, CORPUS_EXCLUDE_TOP) or is_evidence_rel(rel):
+                continue
+            files.append(rel)
+            key = _repair_stem_family(rel), suffix
+            digests.setdefault(key, []).append(sha256_file(path))
+        return files, digests
+
+    pre_files, before = snapshot(pre_dir)
+    post_files, after = snapshot(dirp)
+    changed = {key[0] for key in before.keys() | after.keys()
+               if sorted(before.get(key, ())) != sorted(after.get(key, ()))}
+    if not changed:
+        return changed
+    return (_repair_tex_include_families(pre_dir, pre_files, changed)
+            | _repair_tex_include_families(dirp, post_files, changed))
+
+
+def _refresh_repair_pdf(dirp: Path, source: Path, pdf: Path) -> str:
+    """Render into scratch and replace the owned PDF only on success."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="paper_repair_pdf_") as scratch:
+            rendered = Path(scratch) / source.with_suffix(".pdf").name
+            if source.suffix.lower() == ".docx":
+                result = convert_docx_to_pdf_persistent(source, rendered.parent)
+            else:
+                result = compile_latex_pdf(dirp, source.relative_to(dirp).as_posix(), rendered,
+                                           link_evidence=True, compact=True)
+            if not result.get("ok"):
+                return str(result.get("error") or "the renderer produced no usable PDF")
+            _safe_restore_copy(rendered, pdf, dirp)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return str(exc)
+    return ""
+
+
 def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
                                              warns: list, *,
                                              remove_stale: bool = True,
-                                             rename_retained: bool = True) -> dict:
+                                             rename_retained: bool = True,
+                                             rebuild_pdfs: bool = False) -> dict:
     """Drop stale compiled outputs and align retained derived names with the token.
 
     A bounded repair that edits an editable source (`.tex`/`.bib`) but leaves a
@@ -3186,16 +3231,16 @@ def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
     documents, so an old-token `.bbl`/`.pdf` also survives beside the new
     documents. This compares the candidate derived file with its pre-repair
     twin: an unchanged derived file whose editable source changed is STALE and
-    is removed (with a warning naming the candidate file); any retained
-    token-bearing derived output is renamed to its editable source's token.
+    is removed or, for a LaTeX/DOCX PDF when requested, rebuilt from the current package.
+    Any retained token-bearing derived output is renamed to its editable source's token.
 
     The two phases are separable because stale removal must run BEFORE the
     content token is computed, while retained derived outputs can only be
     renamed to the new token AFTER the editable documents receive it (R01).
     """
     dirp, pre_dir = Path(dirp), Path(pre_dir)
-    out = {"removed": [], "renamed": {}}
-    if not dirp.is_dir() or not pre_dir.is_dir():
+    out = {"removed": [], "renamed": {}, "rebuilt": [], "errors": []}
+    if not dirp.is_dir() or dirp.is_symlink() or not pre_dir.is_dir() or pre_dir.is_symlink():
         return out
     _derived_twins = {".pdf": (".doc", ".docx", ".tex", ".ltx", ".rtf", ".md", ".txt"),
                       ".bbl": (".bib",)}
@@ -3207,60 +3252,70 @@ def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
         m = DOC_TOKEN_RE.search(Path(name).stem)
         return m.group(0)[1:] if m else None
 
-    def _pre_twin(rel_parent: str, suffix: str, stem_key: str):
-        d = pre_dir / rel_parent
-        if not d.is_dir():
-            return None
-        try:
-            entries = list(d.iterdir())
-        except OSError:
-            return None
-        for q in entries:
-            if (q.is_file() and not q.is_symlink()
-                    and q.suffix.lower() == suffix
-                    and _stem_key(q.name) == stem_key):
-                return q
-        return None
+    def _index(root):
+        index = {}
+        for path in sorted(_iter_tree_files(root)):
+            rel = path.relative_to(root)
+            if is_evidence_rel(rel.as_posix()) or any(part in ("work", "code", "figures")
+                                                     for part in rel.parts[:-1]):
+                continue
+            if not _is_aux_doc(path.name):
+                index.setdefault((rel.parent, _stem_key(path.name)), []).append(path)
+        return index
+
+    def _matching_stem(paths, path):
+        return [q for q in paths if q.stem == path.stem] or paths
+
+    current = _index(dirp)
+    previous = _index(pre_dir) if remove_stale else {}
 
     renamed = {}
-    for p in sorted(dirp.rglob("*")):
-        if not p.is_file() or p.is_symlink():
-            continue
+    changed_tex = None
+    for p, family in sorted((path, key) for key, paths in current.items() for path in paths
+                            if path.suffix.lower() in _derived_twins):
         suffix = p.suffix.lower()
-        twins = _derived_twins.get(suffix)
-        if not twins:
-            continue
         rel = p.relative_to(dirp).as_posix()
-        if is_evidence_rel(rel) or any(part in ("work", "code", "figures")
-                                       for part in Path(rel).parts[:-1]):
+        candidates = _matching_stem(
+            [q for q in current[family] if q.suffix.lower() in _derived_twins[suffix]], p)
+        if not candidates:
             continue
-        sk = _stem_key(p.name)
-        parent = Path(rel).parent.as_posix()
-        source = None
-        for q in sorted(p.parent.iterdir()):
-            if (q.is_file() and not q.is_symlink()
-                    and q.suffix.lower() in twins and _stem_key(q.name) == sk):
-                source = q
-                break
-        if source is None:
-            continue
+        source = candidates[0]
+        if len(candidates) > 1 and suffix == ".pdf":
+            # As in the normal renderer, a LaTeX root owns the shared name.
+            for candidate in candidates:
+                if (candidate.suffix.lower() in (".tex", ".ltx")
+                        and tex_visible_has_documentclass(read_text_bounded(candidate) or "")):
+                    source = candidate
+                    break
         src_rel = source.relative_to(dirp).as_posix()
         if remove_stale:
-            src_pre = _pre_twin(Path(src_rel).parent.as_posix(),
-                                source.suffix.lower(), sk)
+            prior_family = previous.get(family, ())
+            source_suffix = source.suffix.lower()
+            src_pre = next(iter(_matching_stem(
+                [q for q in prior_family if q.suffix.lower() == source_suffix], source)), None)
             try:
-                src_changed = (src_pre is None or not src_pre.is_file()
-                               or sha256_file(source) != sha256_file(src_pre))
-            except OSError:
-                src_changed = False
-            pre_derived = _pre_twin(parent, suffix, sk)
-            derived_unchanged = False
-            if pre_derived is not None and pre_derived != p:
-                try:
-                    derived_unchanged = (sha256_file(p) == sha256_file(pre_derived))
-                except OSError:
-                    derived_unchanged = False
-            if src_changed and derived_unchanged:
+                src_changed = src_pre is None or sha256_file(source) != sha256_file(src_pre)
+                if not src_changed and suffix == ".pdf" and source_suffix in (".tex", ".ltx"):
+                    if changed_tex is None:
+                        changed_tex = _changed_repair_latex_families(dirp, pre_dir)
+                    src_changed = _repair_stem_family(src_rel) in changed_tex
+                pre_derived = next(iter(_matching_stem(
+                    [q for q in prior_family if q.suffix.lower() == suffix], p)), None)
+                stale = (src_changed and pre_derived is not None and pre_derived != p
+                         and sha256_file(p) == sha256_file(pre_derived))
+            except OSError as exc:
+                out["errors"].append(f"could not check render inputs for {rel}: {exc}")
+                continue
+            if stale:
+                if rebuild_pdfs and suffix == ".pdf" and source_suffix in (".tex", ".ltx", ".docx"):
+                    problem = _refresh_repair_pdf(dirp, source, p)
+                    if problem:
+                        out["errors"].append(f"could not rebuild stale PDF {rel} from "
+                                             f"{src_rel}: {problem}")
+                        continue
+                    out["rebuilt"].append(rel)
+                    warns.append(f"rebuilt stale derived PDF {rel} from {src_rel}")
+                    continue
                 try:
                     p.unlink()
                 except OSError as exc:

@@ -3342,6 +3342,11 @@ def _stage_finding_counts(ctx, rec) -> str:
                     extra.append(f"{label} {val}")
             parts.append(f"repair rows {total}"
                          + (f" ({', '.join(extra)})" if extra else ""))
+    elif kind == "repair_verify":
+        verdict = rec.get("repair_verify") or {}
+        rows, blocked = _log_count(verdict.get("rows")), _log_count(verdict.get("blocked"))
+        if rows is not None and blocked is not None:
+            parts.append(f"residual rows {rows}, blocked {blocked}")
     elif kind == "revise":
         total = n("findings_total")
         if total is not None:
@@ -4145,7 +4150,9 @@ def run_phase(ctx: Ctx, ids: list, *, cmd, timeout: int, jobs: int, retries: int
                 _budget = harness_rounds if _kind == "harness" else max_rounds
                 if spent < _budget:
                     recover_stage_incident(
-                        "RETRY_ATTEMPT", rid, rec.get("last_error") or "stage attempt failed",
+                        "RETRY_ATTEMPT", rid,
+                        f"[{rec.get('kind') or 'stage'}] {rid}: "
+                        f"{rec.get('last_error') or 'stage attempt failed'}",
                         action="archive this attempt and retry the phase",
                         effect="the stage must pass a fresh attempt before it is complete",
                         attempt=spent, max_attempts=_budget, outcome="retried",
@@ -4339,9 +4346,8 @@ def round_run_plan(ctx: Ctx, r: int) -> list:
                             "materialize": (lambda c, v=vid: materialize_revise(c, r, v))})
             if revision_chain_of(ctx) == "linear" and revision_chain_enabled(ctx):
                 # The post-revise chain as three RUNS: each has its own sandbox,
-                # its own retry and its own postcheck, so a failure at
-                # verification never re-runs the author and never edits the
-                # arm's accepted bytes (a{k} stays a candidate).
+                # its own retry and its own postcheck. A rejected repair can
+                # retry its frozen plan without rerunning the author (a{k}).
                 audit_rid = rid_revision_audit(r, j)
                 repair_rid = rid_revision_repair(r, j)
                 verify_rid = rid_repair_verify(r, j)
@@ -4635,7 +4641,8 @@ def _repair_stem_family(rel: str) -> str:
     return (p.with_suffix("") if p.suffix else p).as_posix()
 
 
-_TEX_INCLUDE_CMD_RE = re.compile(r"\\(?:input|include)\s*\{([^{}]+)\}")
+_TEX_INCLUDE_CMD_RE = re.compile(
+    r'\\(?:input|include)\s*\{([^{}]+)\}|\\input\s+(?:"([^"\n]+)"|([^\s{}\\]+))')
 
 
 def _repair_tex_include_families(pkg: Path, files, seeds: set) -> set:
@@ -4652,7 +4659,7 @@ def _repair_tex_include_families(pkg: Path, files, seeds: set) -> set:
             fam = _repair_stem_family(rel)
             if fam:
                 tex_by_family.setdefault(fam, rel)
-    deps = {}
+    dependents = {}
     for fam, rel in tex_by_family.items():
         try:
             raw = read_text_bounded(Path(pkg) / rel) or ""
@@ -4673,28 +4680,28 @@ def _repair_tex_include_families(pkg: Path, files, seeds: set) -> set:
                 out.append(ch)
                 i += 1
             clean_lines.append("".join(out))
-        found = set()
         for m in _TEX_INCLUDE_CMD_RE.finditer("\n".join(clean_lines)):
-            arg = m.group(1).strip().strip("\"'")
+            arg = next(value for value in m.groups() if value is not None).strip().strip("\"'")
             if not arg or arg.startswith("/"):
                 continue
-            rel_cand = (Path(rel).parent / arg).as_posix()
-            cand_fam = _repair_stem_family(rel_cand)
-            if cand_fam in tex_by_family:
-                found.add(cand_fam)
-            elif Path(arg).suffix.lower() not in (".tex", ".ltx"):
-                cand_fam = _repair_stem_family(rel_cand + ".tex")
+            # The renderer searches both the package root and the source
+            # directory. Track both matches when the reference is ambiguous.
+            for rel_cand in (arg, posixpath.join(posixpath.dirname(rel), arg)):
+                rel_cand = posixpath.normpath(rel_cand)
+                cand_fam = _repair_stem_family(rel_cand)
                 if cand_fam in tex_by_family:
-                    found.add(cand_fam)
-        deps[fam] = found
+                    dependents.setdefault(cand_fam, set()).add(fam)
+                elif Path(arg).suffix.lower() not in (".tex", ".ltx"):
+                    cand_fam = _repair_stem_family(rel_cand + ".tex")
+                    if cand_fam in tex_by_family:
+                        dependents.setdefault(cand_fam, set()).add(fam)
     affected = set(seeds)
-    changed = True
-    while changed:
-        changed = False
-        for fam, children in deps.items():
-            if fam not in affected and children & affected:
-                affected.add(fam)
-                changed = True
+    pending = deque(affected)
+    while pending:
+        for family in dependents.get(pending.popleft(), ()):
+            if family not in affected:
+                affected.add(family)
+                pending.append(family)
     return affected
 
 
@@ -4745,6 +4752,36 @@ def repair_verify_reason_lines(rows, blocked) -> list:
     if blocked:
         reasons.append("verification requires manual work: " + str(blocked)[:400])
     return reasons
+
+
+def _repair_verify_retry_errors(ctx: Ctx, verify: dict, repair: dict) -> list:
+    """Only evidenced failures against the repair's confirmed plan can retry it."""
+    verdict = verify.get("repair_verify")
+    inputs = verify.get("inputs_manifest")
+    if (not isinstance(verdict, dict) or not verdict.get("rows")
+            or not isinstance(inputs, dict) or not inputs.get(REPAIR_POST_DIR)):
+        return []
+    completed = read_json(ctx.sandbox_of(verify) / "AUDIT.json", revive=False, lenient=True)
+    if not isinstance(completed, dict) or not isinstance(completed.get("rows"), list):
+        return []
+    pkg = ctx.sandbox_of(repair) / REPAIR_POST_DIR
+    ledger = _repair_ledger_entries(pkg)
+    errors = []
+    for row in completed["rows"]:
+        if not isinstance(row, dict) or row.get("kind") not in ("unresolved", "regression"):
+            continue
+        fields = ("id", "file", "location", "wrong", "correct", "basis", "evidence")
+        if not all(isinstance(row.get(key), str) for key in fields):
+            continue
+        rid, file, location, wrong, correct, basis, evidence = (row[key].strip() for key in fields)
+        disposition = str(ledger.get(rid, {}).get("verdict") or "").strip().lower()
+        if (disposition != "confirmed"
+                or not all((file, location, basis, evidence)) or wrong == correct):
+            continue
+        errors.append(redact_secrets(
+            f"{verify['id']} reported {row['kind']} for {rid} in {file} ({location}). "
+            f"Found {wrong!r}; expected {correct!r}. Basis: {basis}. Evidence: {evidence}"))
+    return errors
 
 
 def _repair_style_protected_files(sb: Path, rows: list) -> list:
@@ -7207,7 +7244,21 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             print(f"  [prepare] {rid}: building the stage sandbox and evidence pack "
                   f"...", flush=True)
             with _stage_cpu_budget(f"{rid} preparation"):
-                e["materialize"](ctx)
+                if rec and rec.get("verification_superseded"):
+                    # Keep the old verdict until a replacement repair is ready.
+                    move_failed_sandbox(ctx, rec)
+                    reset_run_record(rec)
+                    rec.pop("repair_verify", None)
+                    rec.pop("verification_superseded", None)
+                    ctx.save_state()
+                if (rec and rec.get("status") == "failed"
+                        and rec.get("independently_rejected_attempt") == attempt_number(rec)
+                        and (ctx.sandbox_of(rec) / REPAIR_POST_DIR).is_dir()):
+                    # A restart during retry must not postcheck rejected bytes again.
+                    rebuild_sandbox(ctx, rec)
+                    rec["status"] = "pending"
+                else:
+                    e["materialize"](ctx)
         except DepsNotMet as exc:
             print(f"  [info] {rid}: {exc}")
             return "blocked"
@@ -7292,6 +7343,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
     repair_flight = {}                # future -> the repair session it belongs to
     resume_flight = {}                # future -> the CONTINUATION it belongs to
     blocked_dirty, failed_hard = [], []
+    checked_repair_verdicts = set()
 
     def register_failure(rid: str, rec: dict) -> None:
         """Spend one attempt, then either re-queue the run or fail it for good.
@@ -7372,14 +7424,15 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             # becomes this stage's result and the pipeline continues on it;
             # without a usable trial, or with the policy off, the run is a
             # hard FAIL exactly as before.
-            if not manual and use_best_failed_trial(ctx, rec):
+            if use_best_failed_trial(ctx, rec):
                 return
             failed_hard.append(rid)
             return
         delay = backoff_delay(retry_backoff, failures[rid] + harness_failures[rid],
                               retry_backoff_max)
         recover_stage_incident(
-            "RETRY_ATTEMPT", rid, rec.get("last_error") or "stage attempt failed",
+            "RETRY_ATTEMPT", rid,
+            f"[{rec['kind']}] {rid}: {rec.get('last_error') or 'stage attempt failed'}",
             action="archive the failed attempt and retry after the recorded backoff",
             effect="the stage remains pending until a fresh attempt passes",
             attempt=spent, max_attempts=limit, outcome="retried",
@@ -7417,25 +7470,64 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
             rec["last_error"] = (str(rec.get("last_error") or "")
                                  + f" | sandbox rebuild failed: {exc}")[:600].lstrip(" |")
             ctx.log("rebuild-failed", rid, str(exc)[:300])
-            if not manual and use_best_failed_trial(ctx, rec):
+            if use_best_failed_trial(ctx, rec):
                 return
             failed_hard.append(rid)
+
+    def retry_rejected_repair(verify: dict) -> bool:
+        if verify.get("kind") != "repair_verify" or verify.get("status") != "done":
+            return False
+        verdict_attempt = (verify["id"], attempt_number(verify))
+        if verdict_attempt in checked_repair_verdicts:
+            return False
+        checked_repair_verdicts.add(verdict_attempt)
+        repair_id = verify.get("upstream_run_id")
+        repair = ctx.run(repair_id) if repair_id in plan_ids else None
+        if (repair is None or repair.get("status") != "done"
+                or repair.get("kind") != "revision_repair"):
+            return False
+        errors = _repair_verify_retry_errors(ctx, verify, repair)
+        if not errors:
+            return False
+        # A resumed round can already have consumers of a previously settled
+        # field. Do not replace a donor under those sessions.
+        if any(run.get("attempts") or run["id"] in running.values()
+               for kind in ("integrate", "judge") for run in ctx.runs(kind=kind, round_no=r)):
+            return False
+        verify.update(status="pending", verification_superseded=True)
+        dirty_seen.discard(verify["id"])
+        if verify["id"] in blocked_dirty:
+            blocked_dirty.remove(verify["id"])
+        # This is a rejection of the same repair attempt, not a failure of
+        # the verifier or a new attempt. Preserve the verdict and retry the
+        # repair from the original audit plan on its ordinary content budget.
+        repair.update(status="failed", last_error=errors[0][:600],
+                      independently_rejected_attempt=attempt_number(repair),
+                      postcheck={"ok": False, "errors": errors, "warnings": [],
+                                 "checked_at": utcnow()})
+        if isinstance(repair.get("revision_repair"), dict):
+            repair["revision_repair"].update(status="failed", error=errors[0])
+        record_attempt(ctx, repair, False, errors, source="repair verification rejected")
+        ctx.save_state()
+        print_failure(repair_id, errors, note=f"independent verification by {verify['id']}", ctx=ctx)
+        register_failure(repair_id, repair)
+        return repair.get("status") == "pending"
 
     ex = ThreadPoolExecutor(max_workers=max(1, int(jobs)))
     _fatal_prepare = None
     try:
         while True:
             now = time.time()
+            queued_repair = False
             # 1. materialize whatever became ready, then submit up to `jobs`
             for e in plan:
                 rid = e["id"]
                 if rid in running.values() or rid in failed_hard:
                     continue
                 if is_done(rid):
-                    # A done run is never re-launched. The linear chain's
-                    # audit/repair/verify are ordinary plan entries, so a done
-                    # revise owes them through `prepare()`, not through an
-                    # in-place escape here.
+                    # An interrupted invocation may have saved a verifier's
+                    # verdict before applying it to the repair attempt.
+                    queued_repair |= retry_rejected_repair(ctx.run(rid))
                     continue
                 if now < not_before[rid]:
                     continue
@@ -7458,7 +7550,9 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     bump_stage_attempt(rec)
                     postcheck(ctx, rec, source="recheck (marker already on disk)")
                     ctx.save_state()
-                    if rec["status"] != "done":
+                    if rec["status"] == "done":
+                        queued_repair |= retry_rejected_repair(rec)
+                    else:
                         if rec.get("blocked_author_work"):
                             register_failure(rid, rec)
                             continue
@@ -7523,6 +7617,8 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                 running[fut] = rid
             # 2. wait for a completion (or a short tick to re-check backoff timers)
             if not running:
+                if queued_repair:
+                    continue
                 if any(not finished(e["id"]) and e["id"] not in failed_hard
                        and e["id"] not in blocked_dirty for e in plan):
                     # nothing runnable and nothing running: either a run is waiting
@@ -7556,6 +7652,8 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     rec = ctx.run(rid)
                     if rec["status"] != "done":
                         register_failure(rid, rec)
+                    else:
+                        retry_rejected_repair(rec)
                     continue
                 if resume is not None:
                     # A CONTINUATION is judged by the identical postcheck: a
@@ -7565,10 +7663,13 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                     rec = ctx.run(rid)
                     if rec["status"] != "done":
                         register_failure(rid, rec)
+                    else:
+                        retry_rejected_repair(rec)
                     continue
                 apply_results(ctx, {rid: res})
                 rec = ctx.run(rid)
                 if rec["status"] == "done":
+                    retry_rejected_repair(rec)
                     continue
                 # A completed write audit that left only author work must not
                 # trigger a continuation or a fresh writer attempt. Record the
@@ -7610,6 +7711,7 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
                                   f"process-level failure; the trial is used "
                                   f"(PROVISIONAL, never certified)")
                         if rec["status"] == "done":
+                            retry_rejected_repair(rec)
                             continue
                 # ... then a repairable artifact-quality failure before the retry
                 # burns the attempt and rebuilds the sandbox it would repair.

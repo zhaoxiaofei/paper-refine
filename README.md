@@ -1412,7 +1412,7 @@ boxes.
 | `integrate` | `r<r>_i1…iK` | "merge from the other versions": every pool member SELECTED by the round's `--integrators` mask reworked with the WHOLE pool as donors (the default mask 0xFFFFFFFF selects all K = 1+M+N members). It reconciles every frozen X-* id in its difference ledger — a dropped id is accounted for, never applied |
 | `revision_audit` | `r<r>_a<k>_audit` | (linear chain) the independent audit of revise arm `a<k>`; own sandbox; **required when the revision chain is enabled** (the setup `--no-revision-audit` opt-out removes the whole chain) — an audit that exhausts its attempts leaves the round `failed_hard` |
 | `revision_repair` | `r<r>_a<k>r_repair` | (linear chain) the one bounded repair; produces the repaired candidate `a<k>r` in `revised_postrepair/`, re-tokenized to the post-repair content token; **required when the chain is enabled and the plan is non-empty** (an empty plan skips it) — a repair that exhausts its attempts leaves the round `failed_hard` |
-| `repair_verify` | `r<r>_a<k>r_verify` | (linear chain) the plan-scoped verification of `a<k>r`; unresolved rows or blocked work are AUTHOR WARNINGS (`reports/REVISION_VERIFY_WARNINGS.md`) and withhold `a<k>r` from the judge field, while a clean verification admits it; never a loopback; optional (and skipped with the repair when the plan is empty) |
+| `repair_verify` | `r<r>_a<k>r_verify` | Plan-scoped verification of `a<k>r`. An evidenced failure on a confirmed row can use the repair retry budget. Other adverse verdicts produce author warnings (`reports/REVISION_VERIFY_WARNINGS.md`) and withhold `a<k>r` from the judge field. Clean verification admits it. Verification is optional and skips with an empty plan. |
 | `judge` | `judge_t…_j…` | blind pairwise panels over the round's field (the id is an opaque token: it carries no round and no arm); when fewer than two deduplicated candidates remain, no judge wave is planned |
 | `champion_audit` / `champion_repair` | `r<r>_champion_audit` / `r<r>_champion_repair` | in a judged general round with at least two deduplicated candidates, when the champion audit is enabled, after the round selects its champion, an independent audit + ONE bounded repair produces `cr`; the pre-repair champion stays intact. **On by default** (`--champion-audit` defaults to `on-with-both-judged`; `--no-champion-audit` skips it). Author-work blockers are advisory and do not withhold a repaired champion; unresolved repairable residuals or a repair-introduced regression still withhold it |
 | `post_repair_judge` | `judge_t…_j…` | blinded pre/post comparisons. The champion pair uses `--post-repair-judge` judges per side (default: the round's `--judges`) and its winner is the round's final champion; the report-only rewrite/integrate/conform pairs use the round's `--judges` and never change the main field or champion. No pair judge is created when the audit accepted no repair or the accepted repair changed no bytes. The report-only rewrite/integrate/conform pairs can still materialize when the main field has fewer than two candidates; the champion pair requires a judged field of at least two and an accepted byte-changing repair, the revision pair requires both `a{k}` and `a{k}r` in the main field, and concern-scoped/auto-promoted rounds create no pair panel |
@@ -2894,17 +2894,16 @@ chain is always on and advisory (flag and repair what it safely can, never fail 
 response-audit and response-repair stages re-audit the letter and own its repair when enabled
 (`--response-audit`). When a response repair changes the letter, a final verify-only write-quality
 audit re-checks its bytes; when that verification withholds the modified letter, the pre-repair
-response ships with an author advisory. A blocked verification fails. A repaired artifact must pass
-the role's code-side checks. In the linear revision chain, completed independent verification
-reports unresolved items as author warnings; an adverse verification with unresolved rows or blocked
-work withholds the repaired candidate `a{k}r` from the judge field, while a clean verification
-admits it. There is no recursive repair chain: a repair-introduced residual is withheld with the
-pre-repair candidate decided and an author advisory (or handled by a bounded trim/follow-up). Only
-true author-only required work blocks the affected output; candidate-producer arms and the
-champion-audit chain carry author-work blockers as advisory, and the response writer's internal
-write-audit chain is advisory as described above. On the champion-audit chain, unresolved repairable
-rows or a repair-introduced regression still withhold it. A skipped optional chain step leaves other
-eligible candidates available.
+response ships with an author advisory. A repaired artifact must pass the role's code-side checks.
+In the linear revision chain, before integration or judging starts, an evidenced unresolved defect
+or regression on a confirmed plan row can fail the repair attempt. An automatic run that includes
+both stages retries within the repair's content budget, using the same plan and a fresh verifier.
+Other adverse verdicts carry author warnings and withhold `a{k}r` from the judge field. Clean
+verification admits it. Only true author-only required work blocks the affected output;
+candidate-producer arms and the champion-audit chain carry author-work blockers as advisory, and the
+response writer's internal write-audit chain is advisory as described above. On the champion-audit
+chain, unresolved repairable rows or a repair-introduced regression still withhold it. A skipped
+optional chain step leaves other eligible candidates available.
 
 The revision chain retains `revision_audit/REPAIR_PLAN.json` and, for the accepted package,
 `revised_postrepair/REPAIR_LEDGER.json` (the pre-repair baseline stays in `revised_prerepair/`).

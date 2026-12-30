@@ -186,7 +186,8 @@ GOLDEN = {
     # 2026-12-14: a DOCX quote is the VISIBLE paragraph text (never OOXML) and a
     # formatting-only row must be rejected, not applied.
     # Regenerated 2026-12-27 for the E14 dynamic-XFA datasets-only exception.
-    "revision_repair": "ccf83400bfa8a429",
+    # Require submitted DOCX and LaTeX PDFs to carry the repair.
+    "revision_repair": "38c7cac579a9e86d",
     # Regenerated 2026-12-25 for the required row `kind` in the repair-verify AUDIT schema (F06).
     "repair_verify": "8f92703c5451e5f3",
     "feedback": "87274f7481ac0af5",

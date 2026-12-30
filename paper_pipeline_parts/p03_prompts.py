@@ -5565,10 +5565,11 @@ document filename (and to its `.tracking-*`/`.logging-*` auxiliaries) after the 
 document: the applied-change audit pairs the old and new names by the token-less document
 identity, but a stale duplicate, a renamed non-token file, or a rename that carries a different
 document still fails. Never use a rename to add, remove or substitute a document.
-A DERIVED PDF you REBUILD from an edited source is submitted content: rename it to the new token
-too ("suppAll-<old>.pdf" -> "suppAll-<token>.pdf") and record the rename in your ledger. A read-only
-PDF you did not regenerate keeps its source token. An E14 fillable dynamic XFA PDF edited in its
-datasets packet keeps its submitted filename too; do not token-rename it.
+When a repair edits a DOCX, a LaTeX master, or any source the master inputs, rebuild its submitted
+PDF from the repaired sources and put the result in the repaired package. Inspect that submitted
+copy before signing off. If you apply the revision token, align the rebuilt PDF's name with the
+source token and record the rename. Standalone read-only PDFs and E14 PDFs edited only in their
+datasets packet keep their submitted filenames.
 Applying the token is FILENAME-ONLY. Do not rewrite a document's content to follow the new names:
 `\\input{}`/`\\addbibresource{}`/`\\includegraphics{}` cross-references, a tracking auxiliary's body and
 any other in-file reference are CONTENT, and a content change outside a confirmed row fails the

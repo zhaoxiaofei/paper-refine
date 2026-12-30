@@ -9411,6 +9411,9 @@ def prepare_repair_session(ctx: Ctx, rec: dict, problems: list):
     print(f"  [repair] {rec['id']}: {len(problems)} repairable bookkeeping problem(s) -> one "
           f"scoped repair session (scoped repair {repair_no}; record attempt {n}; it may "
           f"write {scope} and nothing else)")
+    flight["id"] = f"{rec['id']}_artifact-repair_{repair_no}"
+    label = f"r{rec['round']}" if rec.get("round") else "repair"
+    print(f"  [{label}] starting {flight['id']} (artifact-repair)", flush=True)
     return flight
 def start_repair_session(ctx: Ctx, ex, running: dict, flight: dict, rec: dict, problems: list,
                          cmd: list, timeout: int) -> bool:
@@ -9647,11 +9650,12 @@ def finish_repair_session(ctx: Ctx, rec: dict, flight: dict, res: dict) -> dict:
             + (f" ({len(problems)} out-of-scope change(s))" if problems else ""))
     ctx.save_state()
     if record["ok"]:
+        print(f"  [ok]   {flight.get('id', rec['id'])} done ({fmt_dur(res.get('dur'))})", flush=True)
         print(f"  [repair] {rec['id']}: the scoped repair cleared every problem "
               f"({', '.join(record['changed']) or 'no artifact changed'}) -- the attempt is "
               f"recorded as repaired, not as a fresh review")
     else:
-        print_failure(rec["id"], [record["error"]] if record.get("error")
+        print_failure(flight.get("id", rec["id"]), [record["error"]] if record.get("error")
                       else record["postcheck_errors"],
                       note=f"after scoped repair {flight.get('repair')}", ctx=ctx)
     return record

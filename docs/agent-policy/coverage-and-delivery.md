@@ -109,8 +109,8 @@ gap reports that gap, and no output calls such a round clean. The delivered labe
 `Decision: VERIFIED` (or `PROVISIONAL`/`BLOCKED`) beside `Submission: READY`/`NOT READY`/
 `NOT ASSESSED`. The JSON `certification`/`certified` names remain for one release;
 `certification.integrity` carries the same verdict. A post-repair verification record that leaves an
-unrepaired defect withholds the repaired candidate and is reported on the pre-repair candidate as
-an author warning; on the champion-audit chain, author-work blockers are advisory (rule 1C). A
+unrepaired defect withholds the repaired candidate. Rule 1C governs linear repair retries and
+author warnings. On the champion-audit chain, author-work blockers are advisory. A
 separate failed acceptance or certification gate keeps its effect; skipped integrity checks are
 reported as skipped. Provisional and blocked results stay labelled, never signed. Reports and logs
 carry the raw pairwise defect matrix and each separate pre/post panel's table and matrix. Pre/post

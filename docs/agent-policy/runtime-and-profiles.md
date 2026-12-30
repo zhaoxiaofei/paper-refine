@@ -86,11 +86,14 @@ postcheck.
   rebuild. An exhausted optional step is skipped. An optional step whose required upstream FAILED
   stays blocked, not skipped: only a skipped upstream forecloses its product. An exhausted required
   stage leaves the round incomplete (exit 3) unless an automatic run with `--tolerate-fail` adopts
-  a usable trial; adoption yields a provisional result. A completed linear verification may report
-  author warnings without spending a retry. **Agent-session time budgets default to 6 hours
-  (21600 s)** for the run, judges and the auxiliary agent sessions (venue inference/profile
-  authoring, conform/add-venue, conflict audit, defect triage, scoped repair/continuation and
-  change history); a command's own timeout option overrides its default.
+  a usable trial; adoption yields a provisional result. A linear verifier's evidenced rejection of
+  a confirmed plan row charges the repair's content budget under rule 1C. Other author warnings
+  spend no retry. Independent audit, repair and verification sessions log their start and outcome
+  with the session ID, and retry diagnostics name the affected session. **Agent-session time
+  budgets default to 6 hours (21600 s)** for the run, judges and auxiliary agent sessions. These
+  include venue inference and profile authoring, conformance, add-venue, conflict audit, defect
+  triage, scoped repair, continuation and change history. A command's timeout option overrides its
+  default.
   The separate local CPU budget is one hour. On POSIX each launched agent and its subprocesses
   inherit an OS CPU limit. On Linux the pipeline also samples cumulative CPU for the agent's
   process session, including CPU inherited from reaped children. Main-thread stage preparation

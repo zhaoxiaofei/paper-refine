@@ -945,6 +945,8 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
         session.rename(unique_path(session.with_name(f"{session.name}_previous")))
     attempt = 0
     kind_counts = {"content": 0, "harness": 0}
+    run_id = auxiliary["id"]
+    label = f"r{auxiliary['round']}" if auxiliary["round"] else "write"
     while True:
         attempt += 1
         number = len(attempts) + 1
@@ -957,6 +959,8 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
         # class and every retry would be described as a process failure again --
         # the exact defect this records the class for.
         failure_kind = "harness"
+        print(f"  [{label}] starting {run_id} ({stage})"
+              + (f" [retry {attempt - 1}]" if attempt > 1 else ""), flush=True)
         try:
             guard = prepare(session)
             # The synthetic write-chain record carries no attempts_log; hand
@@ -1017,9 +1021,11 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
                       "last_failure_kind": auxiliary["last_failure_kind"]}
             failed[_WRITE_RECEIPT_MAC] = _write_receipt_mac(failed, session)
             write_json_atomic(receipt, failed)
+            detail = f"[{stage}] {run_id}: {auxiliary['last_error']}"
+            print_failure(run_id, [auxiliary["last_error"]], note=stage)
             if non_retryable:
                 recover_stage_incident(
-                    "RETRY_EXHAUSTED", auxiliary["id"], auxiliary["last_error"],
+                    "RETRY_EXHAUSTED", run_id, detail,
                     action="fix the credentials and reset the role; no retry can change this failure",
                     effect="the parent artifact stays frozen until the independent check passes",
                     attempt=used, max_attempts=limit, outcome="exhausted",
@@ -1030,8 +1036,7 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
                     f"(the retry budget was not spent): {exc}") from exc
             exhausted = used >= limit
             recover_stage_incident(
-                "RETRY_EXHAUSTED" if exhausted else "RETRY_ATTEMPT", auxiliary["id"],
-                auxiliary["last_error"],
+                "RETRY_EXHAUSTED" if exhausted else "RETRY_ATTEMPT", run_id, detail,
                 action=("preserve the attempt for an independent retry" if exhausted else
                         "retry this role on fresh copies of the same inputs"),
                 effect="the parent artifact stays frozen until the independent check passes",
@@ -1050,6 +1055,19 @@ def _write_session(session: Path, parent: dict, cmd: list, timeout: int,
                  "metadata": metadata, "output_digest": output_digest}
         saved[_WRITE_RECEIPT_MAC] = _write_receipt_mac(saved, session)
         write_json_atomic(receipt, saved)
+        findings = ""
+        if (stage == "write-repair" and isinstance(checked, tuple)
+                and len(checked) == 2 and all(_log_count(count) is not None for count in checked)):
+            confirmed, rejected = checked
+            findings = (f"  findings: repair rows {confirmed + rejected} "
+                        f"(confirmed {confirmed}, rejected {rejected})")
+        elif (isinstance(checked, tuple) and len(checked) == 2
+              and all(isinstance(items, list) for items in checked)):
+            rows, blocked = checked
+            row_type = "repair" if stage == "write-audit" else "residual"
+            findings = f"  findings: {row_type} rows {len(rows)}, blocked {len(blocked)}"
+        print(f"  [ok]   {run_id} done ({fmt_dur(metadata.get('duration'))})"
+              + findings, flush=True)
         return checked, metadata
 
 
@@ -1236,7 +1254,8 @@ def _write_quote_is_markup(text) -> bool:
     return bool(_WRITE_QUOTE_MARKUP_RE.search(str(text or "")))
 
 
-def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -> None:
+def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path, *,
+                        with_counts: bool = False) -> tuple | None:
     data = _write_read_json(ledger_path)
     if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
         raise ValueError("repair ledger must have a rows list")
@@ -1539,6 +1558,7 @@ def _write_repair_check(pre: Path, after: Path, rows: list, ledger_path: Path) -
                         f"identical to `wrong` and the file is byte-identical to the "
                         f"pre-repair copy")
                 raise ValueError(f"confirmed repair was not applied: {r['id']}")
+    return (len(confirmed), len(ledger) - len(confirmed)) if with_counts else None
 
 
 def _archive_write_quality(sb: Path) -> None:
@@ -1819,8 +1839,8 @@ def audit_write_output(sb: Path, rec: dict, cmd: list, timeout: int,
                 if guard != current:
                     raise ValueError("bounded repair modified its immutable inputs/plan")
                 unchanged()
-                _write_repair_check(original, attempt_dir / "artifact", rows,
-                                    attempt_dir / "LEDGER.json")
+                return _write_repair_check(original, attempt_dir / "artifact", rows,
+                                           attempt_dir / "LEDGER.json", with_counts=True)
 
             prompt = (
                 write_pre_verification_block("write-repair") + "\n"

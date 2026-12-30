@@ -150,6 +150,11 @@ def main() -> int:
         (verify / "AUDIT.json").write_text(json.dumps({"rows": [], "blocked": []}))
         ok2, verrs2, vwarns2, _ = nb.postcheck_repair_verify(ctx, vrec)
         check("a clean verification is clean", ok2 and not verrs2 and not vwarns2)
+        (verify / "revised_postrepair" / "m.md").write_text("# Changed by the verifier\n")
+        nb.materialize_repair_verify(ctx, 1, 1)
+        ok3, verrs3, _, _ = nb.postcheck_repair_verify(ctx, vrec)
+        check("a rerendered verifier prompt does not hide changes to its staged package",
+              not ok3 and any("revised_postrepair/ was modified" in e for e in verrs3))
     finally:
         import shutil
         shutil.rmtree(root, ignore_errors=True)

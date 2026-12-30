@@ -131,9 +131,9 @@ runs, and after integration when staged, and scores the field. Concern-scoped an
 rounds stage no panel; fewer than two candidates is not judged. In the linear chain, original
 revision `a{k}` and accepted repair `a{k}r` both enter the field. Each distinct digest gets an
 opaque label. When no bounded repair runs, or the plan is empty, the arm’s revised version is its
-only candidate. A verification failure with unresolved planned rows or blocked work
-withholds the repaired candidate; the reasons are author warnings, and verification neither
-re-plans nor reopens repair. For the champion-audit chain, author-work blockers are advisory and do
+only candidate. An adverse verdict withholds the repaired candidate. Evidenced failures of confirmed
+plan rows can retry the linear repair under rule 1C. Other adverse verdicts carry author warnings.
+For the champion-audit chain, author-work blockers are advisory and do
 not withhold a repaired champion (rule 1C); only unresolved repairable rows or a repair-introduced
 regression do. A clean verification leaves it on the panel. Content-identical bytes are one
 candidate, even across arms. Bookkeeping repair does not edit the manuscript. A concern-scoped

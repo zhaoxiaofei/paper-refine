@@ -193,18 +193,28 @@ override lowercase conflicts, and an explicit `off` records a named gap.
 
 In the linear chain, revision audit, bounded repair and verification are separate runs; revised
 bytes stay frozen at their postcheck as `a{k}`, and repaired bytes are candidate `a{k}r`. Repaired
-output must pass code-side postchecks. Two are REGRESSION gates. First, bounded repair's package is
+output must pass code-side postchecks. When a repair edits a DOCX, a LaTeX master, or a source the
+master includes, its submitted PDF must reflect those edits. The postcheck rebuilds a carried
+pre-repair PDF from the repaired sources before assigning the content token and sending it to
+independent verification. A failed rebuild fails the repair attempt. Two postchecks are REGRESSION
+gates. First, bounded repair's package is
 compared with `revised_prerepair/` on deterministic detectors the panel scores (finding-tier format
 rows, high-severity rows, over-cap sections, numeric over-cap word growth, hand-off placeholders);
 a count that GREW fails the attempt. A format row's identity is rule, document ROLE, location and
 severity, excluding its revision token. Second, only ONE payload document per role may ship; a
 second copy is an error for the stage introducing it and a reported item for a stage only passing
-it on. Independent verification never loops back. An adverse verdict (unresolved planned rows or
-blocked work) is a completed verification with AUTHOR WARNINGS, not a failed attempt; it
-**withholds the repaired candidate** `a{k}r` from the judge field (unrepaired `a{k}` stays), while
-clean verification admits it with warnings recorded. For the champion-audit chain, author-work
-blockers are advisory and do not withhold a repaired champion; only unresolved repairable rows or a
-repair-introduced regression do. A verification with no valid `AUDIT.json` has
+it on. Before integration or judging starts, an automatic run that includes both stages fails the
+**repair attempt** when independent verification records an explicit unresolved or regression
+verdict with a confirmed plan ID and concrete before/after evidence. The verifier's copy of the
+repaired package, base and plan must match the staged inputs. The ordinary content retry rebuilds
+from the same audited revision and frozen plan, and the replacement receives a fresh verification.
+The verifier's verdict is preserved, and each repair attempt has one bounded pass. Author blockers
+and other non-actionable adverse verdicts are completed verification with author warnings. An
+adverse verdict withholds the repaired candidate `a{k}r` from the judge field. A clean verification
+admits it alongside `a{k}`. An
+independently rejected repair cannot be selected as a tolerated trial. For the champion-audit chain,
+author-work blockers are advisory and do not withhold a repaired champion; only unresolved
+repairable rows or a repair-introduced regression do. A verification with no valid `AUDIT.json` has
 no verdict and keeps `a{k}r` out. By default, a failed REQUIRED repair leaves the round incomplete
 with verification blocked, not skipped; only a skipped repair closes the post-repair path. The
 non-default `--tolerate-fail` automatic-run adoption in rule 13 remains a provisional exception.

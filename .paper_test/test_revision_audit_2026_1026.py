@@ -70,7 +70,7 @@ def make_source(tmp: Path) -> Path:
     return src
 
 
-def setup_and_run(prefix: str, *, env=None):
+def setup_and_run(prefix: str, *, env=None, agent=STUB, retries=0, only=None):
     tmp = scratch(prefix)
     src = make_source(tmp)
     root = tmp / "root"
@@ -78,8 +78,10 @@ def setup_and_run(prefix: str, *, env=None):
              "--judges", "1", "--rewrites", "0", "--revises", "1", "--integrators", "0"], env=env)
     if r.returncode != 0:
         return tmp, root, r
-    r = run(["run", "--root", str(root), "--agent-cmd",
-             json.dumps([sys.executable, str(STUB)]), "--retries", "0"], env=env)
+    args = ["run", "--root", str(root), "--agent-cmd",
+            json.dumps([sys.executable, str(agent)]), "--retries", str(retries),
+            "--retry-backoff", "0"]
+    r = run(args + (["--only", only] if only else []), env=env)
     return tmp, root, r
 
 
@@ -259,6 +261,10 @@ def test_one_row_repair():
     check("the audit found one row", audit.get("rows") == 1, str(audit))
     check("the repair ran", repair.get("status") == "done", str(repair))
     check("the repaired candidate was verified", verify.get("status") == "done", str(verify))
+    runs = json.loads((root / "state.json").read_text(encoding="utf-8"))["runs"]
+    check("a distinct, clean repair is judged in the main field",
+          any(rec.get("kind") == "judge" and rec.get("target_id") == "a2r"
+              and rec.get("status") == "done" for rec in runs.values()))
     rsb = root / "runs" / "r1_a2r_repair"
     check("the audited bytes are preserved", (rsb / "revised_prerepair").is_dir())
     ledger = rsb / "revised_postrepair" / "REPAIR_LEDGER.json"
@@ -302,6 +308,57 @@ def test_verify_warns_without_looping():
         text = report.read_text(encoding="utf-8")
         check("the warning names the run and the reason",
               "r1_a2r_verify" in text and "RP-001" in text)
+
+
+def test_verify_retries_confirmed_failure():
+    print("\n== a confirmed repair failure retries the repair and verifies fresh bytes ==")
+    tmp = scratch("repair_verify_retry_")
+    wrapper = tmp / "agent.py"
+    first_verification = tmp / "first-verification"
+    rejected = [{"id": "RP-001", "kind": "unresolved", "file": "manuscript.md",
+                 "location": "opening paragraph", "wrong": "stale submitted text",
+                 "correct": "corrected submitted text", "basis": "The planned correction is absent.",
+                 "evidence": "Read the opening paragraph of the submitted document."}]
+    wrapper.write_text(
+        "import os, sys\nfrom pathlib import Path\n"
+        f"sys.path.insert(0, {str(STUB.parent)!r})\n"
+        "import stub_agent\n"
+        "prompt = sys.stdin.read()\n"
+        f"flag = Path({str(first_verification)!r})\n"
+        "if 'INDEPENDENT REPAIR VERIFIER' in prompt and not flag.exists():\n"
+        "    flag.touch()\n"
+        f"    os.environ['PAPER_STUB_VERIFY_ROWS'] = {json.dumps(rejected)!r}\n"
+        "sys.exit(stub_agent.main(prompt))\n", encoding="utf-8")
+    env = {"PAPER_STUB_REVISION_AUDIT_ROWS": "1", "PAPER_STUB_VERIFY_ROWS": ""}
+    _, root, _ = setup_and_run(
+        "rev_audit_retry_", agent=wrapper, env=env,
+        only="review,review_finding_filtering,revise,r1_a2_audit,r1_a2r_repair")
+    args = ["run", "--root", str(root), "--agent-cmd", json.dumps([sys.executable, str(wrapper)]),
+            "--retries", "1", "--retry-backoff", "0"]
+    run(args + ["--only", "r1_a2r_verify"], env=env)
+    check("a verifier-only invocation records the verdict without launching a repair",
+          _run_rec(root, "r1_a2r_verify").get("status") == "done"
+          and _run_rec(root, "r1_a2r_repair").get("stage_attempts") == 1)
+    result = run(args, env=env)
+    check("the round finishes after the repair retry", result.returncode == 0,
+          (result.stdout or result.stderr)[-600:])
+    repair = _run_rec(root, "r1_a2r_repair")
+    verify = _run_rec(root, "r1_a2r_verify")
+    check("the repair and verifier each ran twice",
+          repair.get("stage_attempts") == verify.get("stage_attempts") == 2)
+    check("the repair owns the rejection in attempt history",
+          [item.get("ok") for item in repair.get("attempts_log", [])] == [False, True])
+    check("the earlier verifier output remains archived",
+          any((p / "AUDIT.json").is_file() for p in (root / "runs").glob("r1_a2r_verify_try*_failed")))
+    check("the original audit and revision ran once",
+          _run_rec(root, "r1_a2_audit").get("stage_attempts") ==
+          _run_rec(root, "r1_a2_revise").get("stage_attempts") == 1)
+    prompt = root / "runs" / "r1_a2r_repair" / "PROMPT.md"
+    check("the retry transcript names the previous verifier failure",
+          prompt.is_file() and "stale submitted text" in prompt.read_text(encoding="utf-8"))
+    check("retry diagnostics name the repair stage and run",
+          "TIER-WARNING-RETRY_ATTEMPT: [revision_repair] r1_a2r_repair:" in
+          ((result.stdout or "") + (result.stderr or "")))
 
 
 def test_failed_audit_is_skipped():
@@ -408,6 +465,7 @@ def main() -> int:
         test_empty_plan()
         test_one_row_repair()
         test_verify_warns_without_looping()
+        test_verify_retries_confirmed_failure()
         test_failed_audit_is_skipped()
         test_failed_repair_keeps_verification_open()
     finally:

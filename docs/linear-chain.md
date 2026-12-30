@@ -40,16 +40,17 @@ a{k}  revise          produces a{k}      a candidate as soon as its postcheck pa
 * `deps_settled` lets integration wait for the chain to *settle* (done/failed/
   skipped) without requiring it to succeed; the produced repaired candidate is
   an extra donor.
-* No loopback: verification never re-enters the repair, the repair never
-  re-enters the revise, and a chain step is never "continued" as an author
-  session.
+* An evidenced failure on a confirmed plan row can spend the repair's content-retry budget.
+  The retry starts from the same audited revision and plan, with a fresh verification. The original
+  revision and audit remain separate accepted runs.
 
-## Verification is a warning
+## Verification and retries
 
-`repair_verify` reports unresolved planned rows or regressions as **warnings**:
-the verification run stays `done`; a verification with unresolved rows or
-blocked work withholds the repaired candidate `a{k}r` from the judge field
-(only a clean verification admits it), and the reasons reach the author through
+`repair_verify` reports unresolved planned rows or regressions as **warnings** and completes with
+its own verdict. An adverse verdict withholds the repaired candidate `a{k}r` from the judge field.
+Before integration or judging starts, an evidenced failure
+on a confirmed row fails the repair attempt in automatic runs that include both stages. The
+verifier's report is preserved. Remaining author warnings reach the author through
 
 * the run's postcheck warnings (console + state),
 * `reports/decision.json` → `final.revision_verify_warnings`,
@@ -75,14 +76,13 @@ repair run's `revised_postrepair/` (the pre-acceptance repair edits
 * `a{k}r`: repair done, verification done with no unresolved planned rows or
   blocked work (a clean or legacy verification), and the repaired package
   passes the revise package postcheck. An adverse verification with rows or
-  blocked work withholds `a{k}r` from the judge field while recording its
-  reasons as author warnings. A failed repair leaves the verification blocked
+  blocked work withholds `a{k}r` from the judge field and records the unresolved reasons.
+  A failed repair leaves the verification blocked
   and the round incomplete; it never admits `a{k}r`.
 * Pruning archives the chain verdict so a later `decide` can replay it.
 
 ## Tests
 
 `test_linear_chain_ids.py`, `test_linear_chain_steps.py`,
-`test_revision_audit_2026_1026.py` (rewritten for the linear plan: empty-plan
-skip, one-row repair, verification warnings, failed-audit/repair skip, no
-loopback), plus the journal-mode and write-audit suites.
+`test_revision_audit_2026_1026.py` (empty-plan skip, one-row repair, verification warnings,
+resumed repair retry, and failed audit/repair), plus the journal-mode and write-audit suites.

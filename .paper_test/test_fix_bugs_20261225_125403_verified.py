@@ -184,6 +184,68 @@ def test_f01():
           and bool((rec_r01.get("derived_outputs_reconciled") or {}).get("renamed")),
           str((names_r01, errs_r01, rec_r01.get("derived_outputs_reconciled"))))
 
+    # A changed fragment leaves its master's bytes untouched. The repair
+    # postcheck must publish the fresh render instead of re-tokenizing a2's PDF.
+    for d2, body in ((pre2, "Old text"), (post_r01, "Repaired text")):
+        write(d2 / "submit-master.tex",
+              "\\documentclass{article}\n\\begin{document}\n"
+              "\\input{parts/section}\n\\end{document}\n")
+        write(d2 / "parts" / "section.tex", "\\input leaf\n")
+        write(d2 / "parts" / "leaf.tex", body + "\n")
+        write(d2 / "submit-master.pdf", b"%PDF-old")
+        write(d2 / "submit-main.docx", body + "\n")
+        write(d2 / "submit-main.pdf", b"%PDF-old-word")
+        write(d2 / "submit-artwork.pdf", b"%PDF-static")
+        write(d2 / "submit-parallel.tex", "\\documentclass{article}\n\\begin{document}unchanged\\end{document}\n")
+        write(d2 / "submit-parallel.docx", body + "\n")
+        write(d2 / "submit-parallel.pdf", b"%PDF-tex-output")
+    calls = []
+
+    def compile_stub(directory, source, output, **kwargs):
+        calls.append(source)
+        check("the repair compiles the master from the repaired tree",
+              (directory / "parts/leaf.tex").read_text() == "Repaired text\n")
+        output.write_bytes(b"%PDF-fresh")
+        return {"ok": True}
+
+    def convert_stub(source, out_dir):
+        calls.append(source.name)
+        check("the repair renders the repaired DOCX", source.read_text() == "Repaired text\n")
+        (out_dir / "submit-main.pdf").write_bytes(b"%PDF-fresh-word")
+        return {"ok": True}
+
+    old_compile, old_convert = PP.compile_latex_pdf, PP.convert_docx_to_pdf_persistent
+    try:
+        PP.compile_latex_pdf = compile_stub
+        PP.convert_docx_to_pdf_persistent = convert_stub
+        refreshed = PP.reconcile_derived_outputs_after_token(
+            post_r01, pre2, [], rename_retained=False, rebuild_pdfs=True)
+        check("the stale PDF of a transitively edited LaTeX source is rebuilt",
+              refreshed["rebuilt"] == ["submit-main.pdf", "submit-master.pdf"]
+              and not refreshed["errors"]
+              and (post_r01 / "submit-master.pdf").read_bytes() == b"%PDF-fresh"
+              and (pre2 / "submit-master.pdf").read_bytes() == b"%PDF-old"
+              and (post_r01 / "submit-parallel.pdf").read_bytes() == b"%PDF-tex-output"
+              and (post_r01 / "submit-artwork.pdf").read_bytes() == b"%PDF-static",
+              str(refreshed))
+        check("the edited DOCX keeps a fresh PDF in the repaired package",
+              (post_r01 / "submit-main.pdf").read_bytes() == b"%PDF-fresh-word"
+              and (pre2 / "submit-main.pdf").read_bytes() == b"%PDF-old-word")
+        PP.reconcile_derived_outputs_after_token(
+            post_r01, pre2, [], rename_retained=False, rebuild_pdfs=True)
+        check("fresh renders are reused", calls == ["submit-main.docx", "submit-master.tex"],
+              str(calls))
+        write(post_r01 / "submit-master.pdf", b"%PDF-old")
+        PP.compile_latex_pdf = lambda *a, **kw: {"ok": False, "error": "fixture build failed"}
+        failed = PP.reconcile_derived_outputs_after_token(
+            post_r01, pre2, [], rename_retained=False, rebuild_pdfs=True)
+        check("an unsuccessful rebuild is reported without installing partial bytes",
+              any("fixture build failed" in e for e in failed["errors"])
+              and (post_r01 / "submit-master.pdf").read_bytes() == b"%PDF-old", str(failed))
+    finally:
+        PP.compile_latex_pdf = old_compile
+        PP.convert_docx_to_pdf_persistent = old_convert
+
 
 def test_f02():
     print("\n== F02: repaired candidate tiebreak inputs ==")

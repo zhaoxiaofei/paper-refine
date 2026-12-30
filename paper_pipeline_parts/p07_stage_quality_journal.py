@@ -3210,19 +3210,17 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
     except OSError as e:
         warns.append(f"stale inherited tracking copies could not be removed: "
                      f"{type(e).__name__}: {e}")
-    # Remove stale compiled outputs BEFORE the token pass: removing a payload
-    # file afterwards changes the content digest while the filenames keep the
-    # old token, leaving the delivered package token-inconsistent (F01).
-    # Renaming retained derived outputs is deferred until AFTER the token pass
-    # because before it their editable sources still carry the pre-repair token
-    # (R01).
+    # Refresh stale PDFs before the token and repaired corpus digest.
     _derived = reconcile_derived_outputs_after_token(
         sb / REVISED_DIR, sb / "revised_prerepair", warns,
-        rename_retained=False)
+        rename_retained=False, rebuild_pdfs=True)
     if _derived.get("removed") and isinstance(rec.get("backfill"), dict):
         rec["backfill"]["stale_derived_removed"] = list(_derived["removed"])
-    if _derived.get("removed"):
+    if _derived["removed"] or _derived["rebuilt"] or _derived["errors"]:
         rec["derived_outputs_reconciled"] = _derived
+    if _derived["errors"]:
+        repair_rec.update(status="failed", error=_derived["errors"][0])
+        return False, _derived["errors"], warns + pwarns, None
     # The repair edited the package in place, so the PRE-repair token is still
     # on every filename; apply the content-derived token only after the
     # package postcheck has accepted the bytes. The plan the verifier reads
@@ -3243,6 +3241,7 @@ def postcheck_revision_repair(ctx: Ctx, rec: dict):
         remove_stale=False)
     if _derived_retained.get("renamed"):
         _derived.setdefault("renamed", {}).update(_derived_retained["renamed"])
+        _tok["renames"].update(_derived_retained["renamed"])
         rec["derived_outputs_reconciled"] = _derived
     _final = revision_token_for_dir(sb / REVISED_DIR)
     if (not _final.get("consistent")
@@ -3307,6 +3306,7 @@ def postcheck_repair_verify(ctx: Ctx, rec: dict):
     # The shared parse gate catches a truncated AUDIT.json before the handler
     # interprets it; the check below still names the missing/malformed contract.
     errs.extend(structured_output_problems(ctx, rec))
+    errs.extend(input_mismatches(ctx, rec))
     data = read_json(sb / "AUDIT.json", revive=False, lenient=True)
     rows = data.get("rows") if isinstance(data, dict) else None
     blocked = data.get("blocked") if isinstance(data, dict) else None
@@ -3315,11 +3315,9 @@ def postcheck_repair_verify(ctx: Ctx, rec: dict):
                     "{\"rows\": [], \"blocked\": []} in the sandbox root)")
         rows, blocked = [], []
     reasons = repair_verify_reason_lines(rows, blocked)
-    # NO LOOPBACK: a verification verdict never re-enters the repair. An
-    # adverse verification with unresolved rows/blocked work WITHHOLDS the
-    # repaired candidate from the judge field; the reasons are still WARNINGS
-    # recorded for the author (decision.json + REVISION_VERIFY_WARNINGS.md), who
-    # fixes them by hand in a later revision, not by another automatic pass.
+    # A valid adverse verdict withholds the candidate. The scheduler can
+    # charge an evidenced failure on a confirmed plan row to the repair budget.
+    # The verifier itself completes and records the remaining author warnings.
     warns.extend(reasons)
     rec["repair_verify"] = {"status": "failed" if errs else "done",
                             "rows": len(rows), "blocked": len(blocked),
