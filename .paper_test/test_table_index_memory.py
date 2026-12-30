@@ -263,6 +263,15 @@ def test_wanted_filter_and_shared_context_cache():
     check("the shared context cache preserves every row-identity verdict",
           mismatches == 0, f"{mismatches} mismatch(es)")
 
+    magnitudes = [("values.tsv", "sample\tcoverage\na\t1.2349\n"
+                   "b\t-1234.125\nc\t1.2345678e-120\nd\t1.7976931348623157e308\n")]
+    requested = {"1.23", "−1,234.125", "1.234568e-120", "1.79769313486232e+308", "1.24"}
+    complete = fmt._table_value_index(magnitudes, True)
+    filtered = fmt._table_value_index(magnitudes, True, wanted=requested)
+    check("the numeric prefilter keeps rounded, grouped, and scientific spellings",
+          filtered == {key: complete[key] for key in requested if key in complete}
+          and set(filtered) == requested - {"1.24"}, sorted(filtered))
+
 
 def main() -> int:
     test_shared_rows()

@@ -4,9 +4,195 @@
 # implementation part under the 10,000-line ceiling.
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
+
+# ---- CPU limits for LLM sessions and their deterministic work ----
+_SESSION_CPU_SECONDS = 3600
+_ABORT_AGENT_LAUNCHES = threading.Event()
+_CPU_LIMIT_EXEC = """
+import resource
+import sys
+import os
+import signal
+
+budget = int(sys.argv[1])
+soft, hard = resource.getrlimit(resource.RLIMIT_CPU)
+if hard == resource.RLIM_INFINITY or hard > budget:
+    hard = budget
+    ceiling = max(1, hard - 1)
+    soft = ceiling if soft == resource.RLIM_INFINITY else min(soft, ceiling)
+    resource.setrlimit(resource.RLIMIT_CPU, (soft, hard))
+# Match Popen's restore_signals behavior after Python's own signal setup.
+for name in ("SIGPIPE", "SIGXFZ", "SIGXFSZ", "SIGXCPU"):
+    if hasattr(signal, name):
+        signal.signal(getattr(signal, name), signal.SIG_DFL)
+try:
+    os.execvpe(sys.argv[2], sys.argv[2:], os.environ)
+except FileNotFoundError as exc:
+    print(f"paper-agent-exec: {exc}", file=sys.stderr)
+    sys.exit(127)
+except OSError as exc:
+    print(f"paper-agent-exec: {exc}", file=sys.stderr)
+    sys.exit(126)
+"""
+
+
+def _cpu_limited_agent_command(cmd: list) -> list:
+    if os.name != "posix":
+        return cmd
+    # Apply the limit before any harness subprocess exists. Popen's
+    # preexec_fn can deadlock when stage executors have multiple threads.
+    return [sys.executable, "-I", "-S", "-c", _CPU_LIMIT_EXEC,
+            str(_SESSION_CPU_SECONDS), *cmd]
+
+
+def _linux_cpu_stat(path: str):
+    try:
+        with open(path, "rb") as stat_file:
+            # comm can contain both spaces and closing parentheses.
+            fields = stat_file.read().rsplit(b")", 1)[1].split()
+        return int(fields[1]), int(fields[3]), fields[19], sum(map(int, fields[11:15]))
+    except (OSError, ValueError, IndexError):
+        return None  # The process may have exited or belong to another user.
+
+
+def _linux_sessions_over_budget(sessions: set, limit: int) -> set:
+    """Find agent sessions whose live and reaped members used the CPU budget."""
+    totals = Counter()
+    members = {}
+    with os.scandir("/proc") as entries:
+        for entry in entries:
+            if not entry.name.isdecimal():
+                continue
+            sample = _linux_cpu_stat(f"{entry.path}/stat")
+            if sample is None or sample[1] not in sessions:
+                continue
+            _parent, session, _started, ticks = sample
+            members.setdefault(session, {})[int(entry.name)] = sample
+            totals[session] += ticks
+    over = set()
+    for session, ticks in totals.items():
+        if ticks < limit:
+            continue
+        # Verify the apparent overrun in parent-before-child order. A child
+        # reaped mid-snapshot could otherwise be counted once in its own stat
+        # and again in its parent's cumulative child time.
+        records = members[session]
+        children, pending = {}, []
+        for pid, (parent, _session, _started, _ticks) in records.items():
+            if parent in records:
+                children.setdefault(parent, []).append(pid)
+            else:
+                pending.append(pid)
+        total = 0
+        while pending:
+            pid = pending.pop()
+            sample = _linux_cpu_stat(f"/proc/{pid}/stat")
+            if sample is None or sample[:3] != records[pid][:3]:
+                continue
+            total += sample[3]
+            pending.extend(children.get(pid, ()))
+        if total >= limit:
+            over.add(session)
+    return over
+
+
+_CPU_WATCH = {}
+_CPU_WATCH_THREAD = None
+
+
+def _watch_agent_cpu():
+    """Sample all active Linux sessions from one thread, independent of jobs."""
+    global _CPU_WATCH_THREAD
+    ticks_per_second = os.sysconf("SC_CLK_TCK")
+    while True:
+        with _ACTIVE_AGENT_LOCK:
+            snapshot = list(_CPU_WATCH.items())
+            if not snapshot:
+                _CPU_WATCH_THREAD = None
+                return
+        try:
+            over = _linux_sessions_over_budget({proc.pid for proc, _hit in snapshot},
+                                               ticks_per_second * _SESSION_CPU_SECONDS)
+        except OSError:
+            over = set()  # The inherited per-process limit still applies.
+        for proc, hit in snapshot:
+            if proc.pid not in over:
+                continue
+            with _ACTIVE_AGENT_LOCK:
+                if proc not in _CPU_WATCH or proc.poll() is not None or hit.is_set():
+                    continue
+                hit.set()
+            _terminate_agent_tree(proc, grace=0)
+        time.sleep(1.0)
+
+
+def _watch_agent_cpu_locked(proc, hit):
+    global _CPU_WATCH_THREAD
+    if not sys.platform.startswith("linux"):
+        return
+    _CPU_WATCH[proc] = hit
+    if _CPU_WATCH_THREAD is None:
+        _CPU_WATCH_THREAD = threading.Thread(target=_watch_agent_cpu, daemon=True,
+                                             name="agent-cpu-budget")
+        _CPU_WATCH_THREAD.start()
+
+
+class _StageCpuBudgetExceeded(KeyboardInterrupt):
+    def __init__(self, operation):
+        self.operation = operation
+        super().__init__(f"{operation} reached the {_SESSION_CPU_SECONDS}s local CPU budget")
+
+
+@contextlib.contextmanager
+def _stage_cpu_budget(operation):
+    if (threading.current_thread() is not threading.main_thread()
+            or not hasattr(signal, "ITIMER_PROF")):
+        yield
+        return
+    # A nested phase shares the outer stage's deadline. Keep applications
+    # that import the pipeline free to retain their own profiling timer.
+    if signal.getitimer(signal.ITIMER_PROF) != (0.0, 0.0):
+        yield
+        return
+    previous = signal.getsignal(signal.SIGPROF)
+
+    def stop(_signum, _frame):
+        raise _StageCpuBudgetExceeded(operation)
+
+    signal.signal(signal.SIGPROF, stop)
+    try:
+        signal.setitimer(signal.ITIMER_PROF, _SESSION_CPU_SECONDS)
+        yield
+    except _StageCpuBudgetExceeded:
+        # Let the interrupted code release its locks before killing processes.
+        # Workers can otherwise launch a follow-on audit while the scheduler
+        # is stopping and make executor shutdown wait on a new session.
+        if _AGENT_INTERRUPT_INSTALLED:
+            _ABORT_AGENT_LAUNCHES.set()
+        terminate_active_agents()
+        raise
+    finally:
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, previous)
+
+
 # ---- judge-view scalability helpers (moved from p05) ----
 _PDF_OBJECT_HEADER_RE = re.compile(
     rb"(?<![\d.])(\d{1,12})\s+(\d{1,12})\s+obj\b")
+_PDF_FALLBACK_BOUNDARY_RE = re.compile(
+    rb"(?m)^[^\S\n]*(?:\d+\s+\d+\s+obj\b|trailer\b|xref\b|startxref\b|%%EOF\b)")
+_PDF_TRAILER_RE = re.compile(rb"trailer\b")
+_PDF_INFO_REFERENCE_RE = re.compile(rb"/Info\s+(\d+)\s+0\s+R")
+_PDF_UNCOMPRESSED_OBJECT_RE = re.compile(rb"^[^\S\n]*(\d+)\s+0\s+obj\b.*?endobj",
+                                        re.M | re.S)
+
+
+def _pdf_uncompressed_objects(data: bytes):
+    # A header beyond the last endobj cannot match. Searching every such
+    # header through the entire remaining PDF can make malformed files quadratic.
+    last = data.rfind(b"endobj")
+    return _PDF_UNCOMPRESSED_OBJECT_RE.finditer(data, 0, last + 6 if last >= 0 else 0)
 
 
 def _pdf_object_offsets(data: bytes) -> dict:
@@ -31,11 +217,42 @@ class _LazyPdfObjectOffsets:
     def __init__(self, data: bytes):
         self._data = data
         self._offsets = None
+        self._boundaries = None
 
     def get(self, key, default=()):
         if self._offsets is None:
             self._offsets = _pdf_object_offsets(self._data)
         return self._offsets.get(key, default)
+
+    def next_boundary(self, pos: int) -> int:
+        if self._boundaries is None:
+            starts, whitespace_starts = [], []
+            for match in _PDF_FALLBACK_BOUNDARY_RE.finditer(self._data):
+                start = match.start()
+                left = start
+                while left and self._data[left - 1] in b" \t\n\r\v\f":
+                    left -= 1
+                # The original multiline search also consumed preceding
+                # blank lines. A scan starting in that run starts at pos.
+                starts.append(start)
+                whitespace_starts.append(
+                    self._data.find(b"\n", left, start) + 1 if left else 0)
+            self._boundaries = starts, whitespace_starts
+        starts, whitespace_starts = self._boundaries
+        index = bisect_left(starts, pos)
+        return max(pos, whitespace_starts[index]) if index < len(starts) else len(self._data)
+
+
+def _pdf_trailer_info_ids(data: bytes) -> dict:
+    ids = {}
+    pos = 0
+    while (trailer := _PDF_TRAILER_RE.search(data, pos)) is not None:
+        ref = _PDF_INFO_REFERENCE_RE.search(data, trailer.end())
+        if ref is None:
+            break  # No later trailer can have a following Info reference either.
+        ids.setdefault(ref[1], None)
+        pos = ref.end()
+    return ids
 
 
 def _pdf_stream_declared_length(data: bytes, dict_bytes: bytes, object_offsets=None):
@@ -103,7 +320,8 @@ def _transform_view_cached(rel: str, src: Path, file_map: dict, omitted=None,
     key = (str(rel), map_key)
     if key in memo:
         return memo[key]
-    out = _transform_view_file(rel, src, file_map, omitted)
+    reference_tables = memo.setdefault(("reference_tables", map_key), {})
+    out = _transform_view_file(rel, src, file_map, omitted, reference_tables)
     memo[key] = out
     return out
 
@@ -112,6 +330,31 @@ _VIEW_GZIP_CACHE = {}
 _VIEW_GZIP_CACHE_BYTES = 0
 _VIEW_GZIP_MAX_ENTRIES = 64
 _VIEW_GZIP_MAX_BYTES = 16 * 1024 * 1024
+_WORD_PREFIX_CACHE = {}
+_WORD_PREFIX_CACHE_BYTES = 0
+_WORD_PREFIX_CACHE_MAX_BYTES = 16 * 1024 * 1024
+_WORD_PREFIX_CACHE_MAX_ENTRIES = 512
+
+
+def _normalize_word_prefix(payload: bytes) -> bytes:
+    global _WORD_PREFIX_CACHE_BYTES
+    # Word namespace normalization depends only on this part's bytes.
+    # Share it across layouts while keeping final relationship rewrites local.
+    if len(payload) > _WORD_PREFIX_CACHE_MAX_BYTES:
+        return _canonicalize_word_prefix(payload)
+    key = hashlib.sha256(payload).digest()
+    with _VIEW_EXPECT_LOCK:
+        previous = _WORD_PREFIX_CACHE.get(key)
+    if previous is not None:
+        return previous
+    normalized = _canonicalize_word_prefix(payload)
+    with _VIEW_EXPECT_LOCK:
+        if (key not in _WORD_PREFIX_CACHE
+                and len(_WORD_PREFIX_CACHE) < _WORD_PREFIX_CACHE_MAX_ENTRIES
+                and _WORD_PREFIX_CACHE_BYTES + len(normalized) <= _WORD_PREFIX_CACHE_MAX_BYTES):
+            _WORD_PREFIX_CACHE[key] = normalized
+            _WORD_PREFIX_CACHE_BYTES += len(normalized)
+    return normalized
 
 
 def _gzip_view_payload(payload: bytes) -> bytes:
@@ -137,6 +380,40 @@ def _gzip_view_payload(payload: bytes) -> bytes:
 
 
 # ---- _rewrite_view_references (moved from an earlier part) ----
+_VIEW_URI_RE = re.compile(r"""(?<![A-Za-z0-9+.-])([0-9+.-]*)([A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]+)""")
+_VIEW_URL_MARKER_RE = re.compile("\ue000([0-9]+)\ue001")
+_VIEW_PATH_MARKER_RE = re.compile("\ue002([0-9]+)\ue003")
+
+
+def _stash_view_urls(text: str) -> tuple:
+    urls = []
+    if "://" not in text:
+        return text, urls
+
+    def stash(match):
+        urls.append(match[2])
+        return match[1] + "\ue000%d\ue001" % (len(urls) - 1)
+
+    # Enter the scheme matcher at most once per ASCII scheme-character run.
+    # Preserve any prefix the old search skipped before the first letter.
+    return _VIEW_URI_RE.sub(stash, text), urls
+
+
+def _restore_view_markers(text: str, values: list, opening: str, closing: str,
+                          pattern) -> str:
+    if not values:
+        return text
+    markers = {str(i): value for i, value in enumerate(values)}
+    if any(opening in value or closing in value or not value
+           or (value.isascii() and value.isdecimal()) for value in values):
+        # Preserve sequential substitution if the input itself uses the
+        # private-use delimiters, including markers formed at a splice.
+        for key, value in markers.items():
+            text = text.replace(opening + key + closing, value)
+        return text
+    return pattern.sub(lambda match: markers.get(match[1], match[0]), text)
+
+
 def _view_reference_keys(text: str, replacements: dict) -> list:
     """Keep the longest-first order and skip absent literals in large inputs."""
     if len(text) < 64 * 1024:
@@ -161,20 +438,7 @@ def _view_reference_keys(text: str, replacements: dict) -> list:
     return sorted(keys, key=len, reverse=True)
 
 
-def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: dict,
-                             omitted=None) -> str:
-    """Rewrite path-like references so the renamed tree stays buildable.
-
-    Three passes: exact file paths/basenames anywhere; extension-less arguments
-    of the LaTeX reference commands (never bare words in prose); and
-    \\graphicspath entries (directory renames).
-
-    `omitted` names source files the view will not carry. A reference command
-    whose target is one of them is deleted rather than rewritten: the view must
-    not point at a file it did not write (F01).
-    """
-    old_dir = posixpath.dirname(old_rel) or "."
-    new_dir = posixpath.dirname(new_rel) or "."
+def _view_reference_tables(file_map: dict, old_dir: str, new_dir: str) -> tuple:
     subs = {}
     stems = {}
     stems_source = {}
@@ -189,19 +453,6 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
     # one image. A global set made the source clash suppress the valid
     # `\includegraphics{plot}` rewrite, leaving a dangling reference (R03).
     ambiguous = {}
-
-    # An external URL is an identifier, not a package path: a local `data.csv`
-    # rename must not rewrite `https://example.org/data.csv` (F16).
-    _urls = []
-
-    def _stash_url(m):
-        _urls.append(m.group(0))
-        return "\ue000%d\ue001" % (len(_urls) - 1)
-
-    # Any URI scheme, not only http(s): an ftp/file URL's filename was rewritten
-    # to an anonymous placeholder in the judge view.
-    if "://" in text:
-        text = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+", _stash_url, text)
 
     def add(mapping, old, new):
         amb = ambiguous.setdefault(id(mapping), set())
@@ -306,6 +557,29 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
                         _add_root(_root_dirs, _old_p, _new_p)
             else:
                 _add_root(_root_dirs, _od + "/", _nd + "/")
+    return (subs, stems, stems_source, stems_bib, stems_target, stems_sty,
+            stems_cls, stems_bst, dir_map, _root_files, _root_dirs)
+
+
+def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: dict,
+                             omitted=None, reference_tables=None) -> str:
+    """Rewrite references to anonymous paths and remove references to omitted files."""
+    old_dir = posixpath.dirname(old_rel) or "."
+    new_dir = posixpath.dirname(new_rel) or "."
+    key = old_dir, new_dir
+    tables = reference_tables.get(key) if reference_tables is not None else None
+    if tables is None:
+        tables = _view_reference_tables(file_map, old_dir, new_dir)
+        # A layout may have one text file per directory. Bound memo growth
+        # by the number of input paths held across these directory tables.
+        if (reference_tables is not None
+                and (len(reference_tables) + 1) * max(1, len(file_map)) <= 8192):
+            reference_tables[key] = tables
+    (subs, stems, stems_source, stems_bib, stems_target, stems_sty,
+     stems_cls, stems_bst, dir_map, _root_files, _root_dirs) = tables
+
+    # Keep external URLs intact even when they end in a local filename.
+    text, _urls = _stash_view_urls(text)
     _root_stash = []
     keys = _view_reference_keys(text, _root_files)
     if keys:
@@ -578,14 +852,17 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
             except (SyntaxError, ValueError):
                 return None
             starts = [0]
-            for _line in source.splitlines(keepends=True):
+            lines = source.splitlines(keepends=True)
+            for _line in lines:
                 starts.append(starts[-1] + len(_line))
 
             def _pos(lineno, col):
                 # `ast` reports col_offset in UTF-8 BYTES; `source` is a str,
                 # so a non-ASCII character before the import shifted the span
                 # and the cut landed inside the keyword (`iimport`) (F-016).
-                line = source.splitlines(keepends=True)[lineno - 1]
+                line = lines[lineno - 1]
+                if line.isascii():
+                    return starts[lineno - 1] + col
                 prefix = line.encode("utf-8")[:max(0, int(col))]
                 return starts[lineno - 1] + len(prefix.decode("utf-8", "ignore"))
 
@@ -667,11 +944,8 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
         pat = re.compile(r"(?<![A-Za-z0-9_.\-])("
                          + "|".join(re.escape(k) for k in keys) + r")")
         text = pat.sub(lambda m: _root_dirs[m.group(1)], text)
-    for _i, _dst in enumerate(_root_stash):
-        text = text.replace("\ue002%d\ue003" % _i, _dst)
-    for _i, _url in enumerate(_urls):
-        text = text.replace("\ue000%d\ue001" % _i, _url)
-    return text
+    text = _restore_view_markers(text, _root_stash, "\ue002", "\ue003", _VIEW_PATH_MARKER_RE)
+    return _restore_view_markers(text, _urls, "\ue000", "\ue001", _VIEW_URL_MARKER_RE)
 
 
 # ---- strip_non_shippable_files_in_dir (moved from an earlier part) ----

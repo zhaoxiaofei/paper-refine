@@ -1307,14 +1307,17 @@ summary is on by default for `decide`/`run-decide`: `--no-change-history` disabl
 backend; it appends to the sibling `corpus.change_history.md` outside the published corpus.
 Setup moves state-revealing bookkeeping (change history, author-to-complete/author-todo, reports,
 ledgers, completion signals and the embedded config) out of `non-revised/` into
-`reports/source-excluded/`; the read-only instruction files and the generated directory manifest
-stay. All
-agent-session timeouts default to 6 hours (21600 s): the run/judge timeout, venue
+`reports/source-excluded/`. The read-only instruction files and the generated directory manifest
+stay. All agent-session timeouts default to 6 hours (21600 s), including the run/judge timeout, venue
 inference/profile authoring, conform/add-venue, conflict audit, defect triage, scoped repair and
 continuation, and change history. Each command's `--timeout`, `--profile-timeout`,
 `--infer-timeout` or `--change-history-timeout` overrides its own default; `0` disables
-the timeout and a negative value is a usage error. Setup-time
-policy flags:
+the wall-clock timeout and a negative value is a usage error. On POSIX, each launched agent
+process has a one-hour local CPU budget. Linux also monitors total CPU in the agent's process
+session. On systems with a profiling timer, main-thread stage preparation and checks have their
+own one-hour CPU budget. Exhaustion is reported as `CPU_BUDGET_EXCEEDED`.
+
+Setup-time policy flags include the following.
 `--review-finding-filtering {off,on}` controls the earlier finding-disposition stage;
 `--champion-audit` and `--revision-audit` both default to `on-with-both-judged`, and
 `--post-repair-judge N` sets the pre/post champion comparison panel (default: the round's `--judges`
@@ -4405,7 +4408,7 @@ conda run -p "$PWD/tmp/paper-refine-test" python .paper_test/run_all.py --engine
 ```
 
 Every suite is offline and prints one line per check; exit status is non-zero on
-any failure. They are independent, so run them in parallel — 421 suites (a few
+any failure. They are independent, so run them in parallel — 422 suites (a few
 minutes at the default 32 parallel sessions; tens of minutes sequentially):
 
 ```bash

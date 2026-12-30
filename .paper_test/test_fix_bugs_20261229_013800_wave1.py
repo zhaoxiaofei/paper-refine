@@ -665,6 +665,22 @@ def test_recovery_before_deliverable_validation():
           and "self-contained" in r2)
 
 
+def test_reference_and_pdf_fallback_scans():
+    text = "A" * 100_000 + " 123+ftp://host/data.txt local/data.txt"
+    rewritten = pp._rewrite_view_references(
+        text, "main.tex", "f1.tex", {"local/data.txt": "d1/f2.txt"})
+    check("a long scheme-like token leaves the real URL protected",
+          rewritten == text.replace(" local/data.txt", " d1/f2.txt"))
+    data = (b"%PDF-1.4\n1 0 obj\n<<>>\nstream\nhello\nendstream\nendobj\n"
+            b"\n \r\n2 0 obj\n<<>>\nstream\nbye\nendstream\nendobj\n"
+            b"trailer\n")
+    check("the fallback finds consecutive streams without a declared /Length",
+          [payload for _, payload in pp._pdf_stream_objects(data)] == [b"hello", b"bye"])
+    ambiguous = b"1 0 obj\n<<>>\nstream\nx\nendstream\ny\nendstream\nx\nendobj\n"
+    check("the fallback still rejects an ambiguous stream", list(
+        pp._pdf_stream_objects(ambiguous)) == [(None, b"")])
+
+
 def main() -> int:
     try:
         test_f01_f02_f03_ooxml()
@@ -680,6 +696,7 @@ def main() -> int:
         test_repair_r01_r05()
         test_judge_view_and_pdf_scalability()
         test_judge_text_scalability()
+        test_reference_and_pdf_fallback_scans()
         test_recovery_before_deliverable_validation()
     finally:
         for d in TMPDIRS:

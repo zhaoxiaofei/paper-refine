@@ -8312,6 +8312,7 @@ def seed_format_policy_file(ctx: Ctx, sb: Path) -> Path:
 SEED_PINS_FILE = "SEED_PINS.json"
 
 
+@_limit_stage_cpu(lambda ctx, sb, *args, **kwargs: f"{sb.name} evidence preparation")
 def seed_evidence_pack(ctx: Ctx, sb: Path, corpus_dir: Path, where: str) -> dict:
     """Write the code-side evidence pack into one session sandbox.
 

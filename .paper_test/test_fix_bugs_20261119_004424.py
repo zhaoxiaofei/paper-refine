@@ -548,7 +548,7 @@ def test_f106_classifier_snapshot() -> None:
     src = (WS / "paper_pipeline_parts" / "p08_selection_driver.py").read_text(
         encoding="utf-8")
     snap = src.find('previous_errors = read_text_bounded(sb / "PREVIOUS_ATTEMPT_ERRORS.md")')
-    popen = src.find("proc = subprocess.Popen(cmd", max(0, snap))
+    popen = src.find("proc = subprocess.Popen(", max(0, snap))
     check("F106 the snapshot is read before the agent launches",
           0 <= snap < popen, (snap, popen))
     check("F106 the classifier uses the snapshot, not a post-exit read",

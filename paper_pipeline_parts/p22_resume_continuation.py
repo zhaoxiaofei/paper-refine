@@ -209,6 +209,10 @@ def resume_unfinished_reason(ctx: Ctx, rec: dict) -> str:
     _kind = str(rec.get("last_failure_kind") or "")
     if _kind in NOT_AN_UNFINISHED_SESSION:
         return ""
+    if _kind == "cpu_budget":
+        # A fresh retry starts a new session. A continuation would give this
+        # CPU-exhausted session another full budget.
+        return ""
     if _kind in {"response_limit", "quota_wait", "quota", "rate_limit"}:
         # A response cut off at the provider's OUTPUT cap will be cut off again
         # by resuming the same conversation; a usage-window, permanent quota or

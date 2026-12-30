@@ -2098,6 +2098,7 @@ def main() -> None:
     if not hasattr(args, "fail_tier"):
         args.fail_tier = _shared.DEFAULT_FAIL_TIER
     install_timestamped_streams()
+    _ABORT_AGENT_LAUNCHES.clear()
     # Agent sessions are started in their own process session (so a timeout can
     # kill their descendants). That also means a terminal Ctrl-C does not reach
     # them: without this handler the orchestrator exits and the agent keeps
@@ -2266,6 +2267,27 @@ def main() -> None:
         recovery_status = "terminated"
         recovery_code = exc.exit_code
         sys.exit(exc.exit_code)
+    except _StageCpuBudgetExceeded as exc:
+        recovery_status = "failed (local CPU budget exhausted)"
+        recovery_code = 3
+        try:
+            record_recovery(
+                "CPU_BUDGET_EXCEEDED", exc.operation, str(exc), fail_tier=args.fail_tier,
+                recovery_action="stop the local work and preserve the previous checkpoints",
+                outcome="failed", failure=str(exc), human_review=True,
+                affected_outputs=[str(recovery_session.root)] if recovery_session else [],
+                omissions=[exc.operation],
+                validation="the interrupted stage did not finish its local processing",
+                output_effects="completed checkpoints remain available",
+                remaining_uncertainty="whether re-running the interrupted stage will finish",
+            )
+        except _shared.ThresholdExceeded as threshold:
+            recovery_status = "terminated"
+            recovery_code = threshold.exit_code
+            print(f"failure: {threshold}", file=sys.stderr)
+        else:
+            print(f"failure: {exc}", file=sys.stderr)
+        sys.exit(recovery_code)
     except KeyboardInterrupt:
         # Ctrl-C is an operator action, not a crash. The owning command saves
         # its checkpoint before re-raising (see run_phase/drive_round), and the

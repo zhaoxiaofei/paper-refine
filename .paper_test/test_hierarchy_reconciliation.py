@@ -47,6 +47,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 WS = Path(os.environ.get("PAPER_WS") or Path(__file__).resolve().parent.parent)
 
@@ -154,6 +155,20 @@ def test_hierarchy_seed_rows():
     fmt.reconcile_number_rows(proved, TABLES)
     check("a value a shipped table PROVES is not seeded",
           proved[0].get("source") and fmt.hierarchy_seed_rows(proved, TABLES) == [])
+
+    repeated = [{"number": number, "sentence": f"Coverage was {number}.", "paragraph": i}
+                for i, number in enumerate(["10", "20", "20", "30", "999"])]
+    table = [("data.tsv", "sample\tcoverage\nalpha\t10\nbeta\t20\ngamma\t30\n")]
+    with mock.patch.object(fmt, "_m30_header_tokens",
+                           wraps=fmt._m30_header_tokens) as headers, \
+            mock.patch.object(fmt, "_num_candidates", wraps=fmt._num_candidates) as values:
+        repeated_rows = fmt.hierarchy_seed_rows(repeated, table)
+    check("the seed indexes each header and the selected column's cells once",
+          headers.call_count == 2 and values.call_count == 3)
+    check("the same column resolves every written value independently",
+          len(repeated_rows) == 5
+          and all("matches a cell" in r["seed check"] for r in repeated_rows[:4])
+          and "no exact match" in repeated_rows[4]["seed check"])
 
 
 def test_code_literal_rows():

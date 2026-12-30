@@ -66,6 +66,11 @@ RECOVERY_CATEGORIES = {
         "preserve all attempt artifacts, mark the affected stage and its outputs "
         "incomplete, and continue independent stages where the schedule allows.",
     ),
+    "CPU_BUDGET_EXCEEDED": (
+        _shared.TIER_ERROR,
+        "stop the over-budget local work, retain prior artifacts and record the "
+        "interrupted stage as incomplete.",
+    ),
     "BLOCKED_AUTHOR_WORK": (
         _shared.TIER_WARNING,
         "preserve the completed audit/repair evidence and record the author-work items "

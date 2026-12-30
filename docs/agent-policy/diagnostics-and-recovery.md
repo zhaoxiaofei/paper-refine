@@ -40,6 +40,9 @@ is `COMMAND_REFUSED`; a completed command stopped on a non-certified verdict is 
 documented paused state, not a failed attempt: it records the reset time (or configured fallback)
 on the run record and console, preserves the sandbox, spends no retry budget, and resumes the same
 stage; a restarted process re-detects and waits for the remaining window.
+`CPU_BUDGET_EXCEEDED` is an ERROR. An agent stopped for local CPU exhaustion follows the stage's
+attempt policy. An interrupted preparation or postcheck preserves checkpoints and leaves the
+invocation incomplete, with exit 3 at the default threshold.
 
 ### Audit destination
 

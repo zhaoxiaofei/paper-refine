@@ -40,7 +40,18 @@ import zlib
 from collections import Counter, deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 from pathlib import Path
+
+
+def _limit_stage_cpu(operation):
+    def decorate(function):
+        @wraps(function)
+        def run(*args, **kwargs):
+            with _stage_cpu_budget(operation(*args, **kwargs)):
+                return function(*args, **kwargs)
+        return run
+    return decorate
 
 # One heading-style predicate for every pipeline reader: the formatter already
 # accepts `heading1`/`H1`/bare levels, but these readers used a case-sensitive

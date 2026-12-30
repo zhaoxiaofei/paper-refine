@@ -2529,7 +2529,7 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
                 reverse=True):
             old_name = Path(old_rel).name
             new_name = Path(new_rel).name
-            if old_name == new_name:
+            if old_name == new_name or old_name not in text:
                 continue
             pattern = re.compile(
                 r"(?<![A-Za-z0-9_.-])((?:[A-Za-z0-9_.\-]+/)*)"
@@ -2576,20 +2576,13 @@ def _rewrite_token_refs(dirp: Path, renames: dict) -> None:
         # External URLs are identifiers, not package paths: the name pass used
         # to rewrite `https://example.org/pkg/main.tex` and thereby change the
         # content token (F005). Hold every URL out of all replacements.
-        _urls = []
-
-        def _stash_url(m):
-            _urls.append(m.group(0))
-            return "\ue000%d\ue001" % (len(_urls) - 1)
-
-        work = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+", _stash_url, text)
+        work, urls = _stash_view_urls(text)
         # Rewrite the COMMAND ARGUMENTS first: a full-name pass before this one
         # produced `main-<token>-<token>.tex`, because the already-tokenized
         # argument still contained the old stem (F005).
         work = _command_pass(work, rel)
         work = _whole_text_pass(work, rel)
-        for i, url in enumerate(_urls):
-            work = work.replace("\ue000%d\ue001" % i, url)
+        work = _restore_view_markers(work, urls, "\ue000", "\ue001", _VIEW_URL_MARKER_RE)
         try:
             new_raw = work.encode("utf-8", "surrogateescape")
         except UnicodeEncodeError:
@@ -3270,7 +3263,7 @@ else:
     _op_spec.loader.exec_module(_ooxml_prefix_rules)
 
 
-def _normalize_word_prefix(payload: bytes) -> bytes:
+def _canonicalize_word_prefix(payload: bytes) -> bytes:
     """Bind the Word namespace to `w` with the ONE token-aware canonicalizer.
 
     OOXML binds the Word namespace by URI, not by prefix spelling; the shared
@@ -3486,11 +3479,12 @@ def _sanitize_ooxml_bytes(data: bytes, file_map: dict = None, old_rel: str = "")
         # A deleted TABLE ROW is marked by `<w:trPr><w:del/></w:trPr>`, not by a
         # `<w:del>` wrapper around its cells. Stripping only the marker kept
         # every cell's text, resurrecting the row as accepted content (F19).
-        new = re.sub(
-            rb"<w:tr\b[^>]*>(?:(?!</w:tr\s*>).)*?<w:trPr\b[^>]*>"
-            rb"(?:(?!</w:trPr\s*>).)*?<w:del\b[^>]*/>"
-            rb"(?:(?!</w:trPr\s*>).)*?</w:trPr\s*>(?:(?!</w:tr\s*>).)*?</w:tr\s*>",
-            b"", new, flags=re.S)
+        if b"<w:del" in new:
+            new = re.sub(
+                rb"<w:tr\b[^>]*>(?:(?!</w:tr\s*>).)*?<w:trPr\b[^>]*>"
+                rb"(?:(?!</w:trPr\s*>).)*?<w:del\b[^>]*/>"
+                rb"(?:(?!</w:trPr\s*>).)*?</w:trPr\s*>(?:(?!</w:tr\s*>).)*?</w:tr\s*>",
+                b"", new, flags=re.S)
         _drop_nested(b"del")
         _drop_nested(b"cellDel")
         _drop_nested(b"moveFrom")
@@ -4106,7 +4100,8 @@ def _pdf_attachment_named(buf: bytes) -> bool:
     if b"#" not in buf:
         return False
     for m in _PDF_NAME_TOKEN_RE.finditer(buf):
-        if _pdf_unescape_name(m.group(1)) in (b"EmbeddedFiles", b"Filespec"):
+        name = m.group(1)
+        if b"#" in name and _pdf_unescape_name(name) in (b"EmbeddedFiles", b"Filespec"):
             return True
     return False
 
@@ -4211,13 +4206,13 @@ def _pdf_dict_end(data: bytes, start: int, limit: int = None) -> int:
             if depth == 0:
                 return i
         elif data[i:i + 1] == b"%":
-            newline = data.find(b"\n", i)
+            newline = data.find(b"\n", i, n)
             i = n if newline < 0 else newline + 1
         elif data[i:i + 1] == b"(":
             close = _pdf_literal_end(data, i)
             i = close if close > 0 else i + 1
         elif data[i:i + 1] == b"<":
-            close = data.find(b">", i + 1)
+            close = data.find(b">", i + 1, n)
             i = n if close < 0 else close + 1
         else:
             i += 1
@@ -4281,11 +4276,11 @@ def _pdf_stream_bounds_for_keyword(data: bytes, m, object_offsets=None):
             # Bound the fallback scan at the next PDF object header (or the
             # trailer/xref/EOF) so a later object's `endstream` cannot be
             # mistaken for this stream's terminator.
-            stop = re.search(
-                rb"(?m)^\s*(?:\d+\s+\d+\s+obj\b|trailer\b|xref\b|"
-                rb"startxref\b|%%EOF\b)", data[payload_start:])
-            limit = payload_start + stop.start() if stop is not None else len(data)
-            candidates = []
+            if object_offsets is None:
+                limit = _LazyPdfObjectOffsets(data).next_boundary(payload_start)
+            else:
+                limit = object_offsets.next_boundary(payload_start)
+            count, object_count = 0, 0
             search = payload_start
             while search < limit:
                 es = data.find(b"endstream", search, limit)
@@ -4294,17 +4289,14 @@ def _pdf_stream_bounds_for_keyword(data: bytes, m, object_offsets=None):
                 after = es + len(b"endstream")
                 rest = data[after:min(after + 128, limit)].lstrip(
                     b"\x00\t\r\n ")
-                candidates.append((es, rest.startswith(b"endobj")))
+                count += 1
+                object_count += rest.startswith(b"endobj")
                 search = after
-            object_level = [pos for pos, is_obj in candidates if is_obj]
-            if len(candidates) == 1:
-                endstream = candidates[0][0]
-            elif (len(object_level) == 1
-                  and candidates[-1][0] == object_level[0]):
+            if count == 1 or (object_count == 1 and rest.startswith(b"endobj")):
                 # A literal `endstream` inside the payload may precede the
                 # real object terminator; anything AFTER it is ambiguous.
-                endstream = object_level[0]
-            elif candidates:
+                endstream = search - len(b"endstream")
+            elif count:
                 # Ambiguous boundary (for example a payload-internal
                 # `endstream endobj`): fail closed instead of guessing.
                 return -1
@@ -4447,10 +4439,7 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
     # A linearized PDF carries a trailer at the HEAD and the real /Info in the
     # FINAL trailer: `re.search` blanked only the first, leaving the author and
     # title visible in the judge view.
-    _info_ids = []
-    for m in re.finditer(rb"trailer\b.*?/Info\s+(\d+)\s+0\s+R", data, re.S):
-        if m.group(1) not in _info_ids:
-            _info_ids.append(m.group(1))
+    _info_ids = _pdf_trailer_info_ids(data)
     if _info_ids:
         for _iid in _info_ids:
             om = re.search(rb"(?m)^\s*" + _iid + rb"\s+0\s+obj.*?endobj", data, re.S)
@@ -4538,7 +4527,7 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
     # array outside a stream body (a literal in a content stream is text, not
     # the document ID), so the blind view cannot be correlated by file ID.
     # Both the hex `<...>` and the string `(...)` spellings are accepted.
-    stream_spans = []
+    stream_starts, stream_ends = [], []
     _spos = 0
     _object_offsets = _LazyPdfObjectOffsets(data)
     while True:
@@ -4550,13 +4539,15 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
         if _es is None or _es < 0:
             _es = data.find(b"endstream", _sm.end())
         if _es >= 0:
-            stream_spans.append((_sm.start(), _es + len(b"endstream")))
+            stream_starts.append(_sm.start())
             _spos = _es + len(b"endstream")
+            stream_ends.append(_spos)
         else:
             _spos = _sm.end()
 
     def _not_in_stream(pos: int) -> bool:
-        return not any(a <= pos < b for a, b in stream_spans)
+        index = bisect_right(stream_starts, pos) - 1
+        return index < 0 or pos >= stream_ends[index]
 
     def _blank_id(mm):
         if not _not_in_stream(mm.start()):
@@ -4576,14 +4567,13 @@ def _sanitize_pdf_bytes(data: bytes) -> tuple:
     # reference blanked the document packet and left a page-level one with the
     # author in place, while `changed > 0` made the result look sanitized
     # (F120). Process every reference and every /Type /Metadata object.
-    _xm_ids = []
+    _xm_ids = {}
     for m in re.finditer(rb"/Metadata\s+(\d+)\s+0\s+R", data):
-        if m.group(1) not in _xm_ids:
-            _xm_ids.append(m.group(1))
-    for om in re.finditer(rb"(?m)^\s*(\d+)\s+0\s+obj\b.*?endobj", data, re.S):
+        _xm_ids.setdefault(m[1], None)
+    for om in _pdf_uncompressed_objects(data):
         body = om.group(0)
-        if re.search(rb"/Type\s*/Metadata\b", body) and om.group(1) not in _xm_ids:
-            _xm_ids.append(om.group(1))
+        if re.search(rb"/Type\s*/Metadata\b", body):
+            _xm_ids.setdefault(om[1], None)
     _xm_bad = False
     for _xid in _xm_ids:
         om = re.search(rb"(?m)^\s*" + _xid + rb"\s+0\s+obj.*?endobj", data, re.S)
@@ -4918,7 +4908,8 @@ def _judge_view_omission(notes) -> bool:
                or "inspect the judge view" in note for note in notes)
 
 
-def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
+def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None,
+                         reference_tables=None):
     """(transformed bytes | None, notes) for one view file (None = omit/copy gap).
 
     `omitted` is the view plan's set of source files that cannot be made
@@ -4997,7 +4988,7 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
         if Path(inner_rel).suffix.lower() in (".html", ".htm"):
             text = _sanitize_html_text(text)
         text = _rewrite_view_references(text, old_rel, file_map[old_rel], file_map,
-                                        omitted)
+                                        omitted, reference_tables)
         text = normalize_handoff_markers(text).replace(PLACEHOLDER_TOKEN, "[TO BE COMPLETED")
         return _gzip_view_payload(text.encode("utf-8", "surrogateescape")), []
     if _view_is_text(old_rel):
@@ -5008,7 +4999,7 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
         if ext in (".html", ".htm"):
             text = _sanitize_html_text(text)
         text = _rewrite_view_references(text, old_rel, file_map[old_rel], file_map,
-                                        omitted)
+                                        omitted, reference_tables)
         # The pipeline's hand-off marker prefix must not identify a package as
         # "revised by the pipeline"; the payload the author fills in stays.
         text = normalize_handoff_markers(text).replace(PLACEHOLDER_TOKEN, "[TO BE COMPLETED")
@@ -5146,6 +5137,7 @@ def _view_plan(files: list, r: int, vid: str, view_seed: str,
     return file_map, survivors, omitted
 
 
+@_limit_stage_cpu(lambda ctx, r, vid, *args, **kwargs: f"round {r} judge view for {vid}")
 def expected_view_digest(ctx: Ctx, r: int, vid: str, view_seed: str,
                          memo: dict = None) -> list:
     """The content multiset a judge view of `vid` with `view_seed` must have.
@@ -5195,6 +5187,7 @@ def expected_view_digest(ctx: Ctx, r: int, vid: str, view_seed: str,
     return digs
 
 
+@_limit_stage_cpu(lambda ctx, r, vid, *args, **kwargs: f"round {r} judge view for {vid}")
 def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
                      view_seed: str, memo: dict = None) -> None:
     r"""Materialize a version as an ANONYMOUS judge view.
@@ -5347,6 +5340,7 @@ def build_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
     stamp_tree(dst, stamp)
 
 
+@_limit_stage_cpu(lambda ctx, r, vid, *args, **kwargs: f"round {r} judge view for {vid}")
 def ensure_judge_view(ctx: Ctx, r: int, vid: str, dst: Path, stamp: float,
                       view_seed: str) -> bool:
     """build_judge_view() with the partial-copy repair of ensure_copy().
@@ -8368,38 +8362,149 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
                 # aggregation's per-version expectation is adjusted to match.
                 continue
             rid = rid_judge(r, token, j)
-            sb = ctx.runs_dir / rid
-            existing = ctx.run(rid)
-            if existing is not None and sb.is_dir() and (sb / "PROMPT.md").is_file():
-                drop_legacy_judge_original(sb, existing)
-                # The sandbox was fully materialized once. Never rebuild it
-                # blindly (it may hold an agent's partial work), but do not hand
-                # a DAMAGED read-only view to an agent either: a truncated
-                # target/field would be judged as if it were the whole corpus.
-                # An untouched damaged sandbox is marked stale, so the staging
-                # loop rebuilds it from the current corpora before any session
-                # starts; a damaged sandbox that already holds agent output is
-                # left alone for the postcheck/operator to dispose of.
+            with _stage_cpu_budget(f"{rid} preparation"):
+                sb = ctx.runs_dir / rid
+                existing = ctx.run(rid)
+                if existing is not None and sb.is_dir() and (sb / "PROMPT.md").is_file():
+                    drop_legacy_judge_original(sb, existing)
+                    # The sandbox was fully materialized once. Never rebuild it
+                    # blindly (it may hold an agent's partial work), but do not hand
+                    # a DAMAGED read-only view to an agent either: a truncated
+                    # target/field would be judged as if it were the whole corpus.
+                    # An untouched damaged sandbox is marked stale, so the staging
+                    # loop rebuilds it from the current corpora before any session
+                    # starts; a damaged sandbox that already holds agent output is
+                    # left alone for the postcheck/operator to dispose of.
+                    view_seed = judge_view_seed_for(ctx, r, vid, j)
+                    problems = []
+                    if not hash_checks_skipped():
+                        if judge_view_digest(sb / "target") != expected_view_digest(
+                                ctx, r, vid, f"{view_seed}|target"):
+                            problems.append("target/")
+                        for label, w in (existing.get("label_map") or {}).items():
+                            if judge_view_digest(sb / "field" / label) != expected_view_digest(
+                                    ctx, r, w, f"{view_seed}|{label}"):
+                                problems.append(f"field/{label}/")
+                                break
+                    # A judge session is bound to the prompt/config/code that
+                    # produced it. After sync-code (or a prompt-builder change) an
+                    # old session must not keep judging with its stale prompt (F27).
+                    _prompt_build_failed = False
+                    try:
+                        _lm_existing = existing.get("label_map") or {}
+                        _labels_existing = list(_lm_existing)
+                        _expected_prompt = judge_prompt(
+                            sb, rid, r, token, j, judges, _labels_existing,
+                            field_first=(judges > 1 and j % 2 == 0),
+                            caption_limit=caption_limit_of(ctx),
+                            zotero=zotero_mode_of(ctx),
+                            venue=venue_profile_of(ctx),
+                            dedup_mode=dedup_mode_of(ctx),
+                            author_to_complete=author_to_complete_mode_of(ctx),
+                            venue_norm=venue_norm_for(ctx),
+                            execution_profile=execution_profile_of(ctx),
+                            judge_view_note=judge_view_omission_note(
+                                ctx, r, vid, j, _lm_existing))
+                        _expected_prompt_sha = hashlib.sha256(
+                            _expected_prompt.encode("utf-8")).hexdigest()
+                        _prompt_build_failed = False
+                    except Exception:                                  # noqa: BLE001
+                        _expected_prompt_sha = ""
+                        _prompt_build_failed = True
+                    _cur_code = (champion_code_digest()
+                                 if "champion_code_digest" in globals() else "")
+                    _prompt_changed = bool(
+                        existing.get("contract") != JUDGE_CONTRACT_VERSION
+                        or not existing.get("prompt_sha256")
+                        or _prompt_build_failed
+                        or (_expected_prompt_sha
+                            and existing.get("prompt_sha256") != _expected_prompt_sha)
+                        or (_cur_code
+                            and existing.get("pipeline_code_digest") != _cur_code))
+                    if _prompt_changed:
+                        problems.append("prompt/config")
+                    if problems and (_prompt_changed
+                                      or not leftovers_present(ctx, existing)):
+                        print(f"[warn] {rid}: read-only view(s) {', '.join(problems)} do not match "
+                              f"their corpora (interrupted copy?); rebuilding the sandbox instead of "
+                              f"judging a truncated corpus")
+                        ctx.log("judge-view-damaged", rid, ", ".join(problems))
+                        existing["status"] = "stale"
+                        existing["stale_reason"] = ("read-only judge view damaged: "
+                                                    + ", ".join(problems))
+                        existing["last_error"] = f"stale: {existing['stale_reason']}"
+                    out.append(rid)
+                    continue
+                sb.mkdir(parents=True, exist_ok=True)
+                drop_legacy_judge_original(sb)
+                # The seed mixes the per-root salt, THIS session's opaque token and
+                # the judge index, so every view in every session is permuted
+                # independently (and a rebuild of the same session reproduces it).
                 view_seed = judge_view_seed_for(ctx, r, vid, j)
-                problems = []
-                if not hash_checks_skipped():
-                    if judge_view_digest(sb / "target") != expected_view_digest(
-                            ctx, r, vid, f"{view_seed}|target"):
-                        problems.append("target/")
-                    for label, w in (existing.get("label_map") or {}).items():
-                        if judge_view_digest(sb / "field" / label) != expected_view_digest(
-                                ctx, r, w, f"{view_seed}|{label}"):
-                            problems.append(f"field/{label}/")
-                            break
-                # A judge session is bound to the prompt/config/code that
-                # produced it. After sync-code (or a prompt-builder change) an
-                # old session must not keep judging with its stale prompt (F27).
-                _prompt_build_failed = False
-                try:
-                    _lm_existing = existing.get("label_map") or {}
-                    _labels_existing = list(_lm_existing)
-                    _expected_prompt = judge_prompt(
-                        sb, rid, r, token, j, judges, _labels_existing,
+                ensure_judge_view(ctx, r, vid, sb / "target", view_stamp, f"{view_seed}|target")
+                labels = sample_labels(r, vid, j, k_opp, salt=judge_salt_of(ctx))
+                # This branch runs when the sandbox exists WITHOUT a PROMPT.md (an
+                # interrupted first materialization). Delete every field/<label>
+                # directory this attempt does not name: a leftover opponent is an
+                # unlisted, possibly superseded version the judge can read, and the
+                # inputs_manifest recorded below then protects the stale view.
+                field_root = sb / "field"
+                if field_root.is_symlink():
+                    field_root.unlink()
+                elif field_root.is_dir():
+                    keep = set(labels)
+                    for stale in list(field_root.iterdir()):
+                        if stale.name in keep:
+                            continue
+                        if stale.is_symlink() or stale.is_file():
+                            stale.unlink()
+                        else:
+                            rmtree_force(stale, ignore_errors=True)
+                label_map = {}
+                for label, w in zip(labels, others):
+                    ensure_judge_view(ctx, r, w["id"], sb / "field" / label, view_stamp,
+                                      f"{view_seed}|{label}")
+                    label_map[label] = w["id"]
+                # ONE timestamp and one mode for every view this session can see.
+                for rel in ("target", "field"):
+                    stamp_tree(sb / rel, view_stamp)
+                # BLINDING: the judge gets NO orchestrator artifact. Even a scan
+                # computed from its own target/ would hand it a pre-digested view of
+                # the content (and a digest/token/path it could correlate across
+                # sessions). The judge derives its own M18/M19/M20 rows from the
+                # blinded packages with the same public tool; the orchestrator only
+                # verifies those rows afterwards (postcheck_judge), never seeds them.
+                # The judge gets the venue's template RULES as prompt text and the
+                # venue's own template RENDER (both identical for every session and
+                # every target/opponent). That is the one venue-level exception to
+                # "no orchestrator artifact": nothing derived from target/field is
+                # seeded, so provenance stays blinded.
+                seed_template_visuals(ctx, sb)
+                # The venue's TABLE rule (venue-level, identical for every session,
+                # nothing derived from target/field) so the judge can derive its own
+                # M20 table rows with the public scanner: `scan <dir> --policy
+                # format_policy.json`.
+                seed_format_policy_file(ctx, sb)
+                # NO discovery list is seeded into a judge sandbox: the judge must
+                # be COMPLETELY blind to where any package came from (no other
+                # session's findings, no round, no producing agent), so the
+                # discovery classes are RE-DERIVED by the judge itself -- one
+                # bounded pass per side, identical for the target and every
+                # opponent (see `judge_discovery_block` and `judge_discovery_-
+                # problems`). The integration stage still receives the review's
+                # frozen list, because it is not a blind stage (see
+                # DISCOVERY_SEED_DIR).
+                prompt = sb / "PROMPT.md"
+                _judge_prompt_sha = ""
+                if not prompt.is_file():
+                    _copy_session_tools(sb, stamp=view_stamp, include_driver=False)
+                    _judge_prompt_text = judge_prompt(
+                        sb, rid, r, token, j, judges, labels,
+                        # C26: the panel balances the reading order
+                        # (half of it reads the field before the
+                        # target) so no first-read anchor can
+                        # decide a pair on its own; a single
+                        # judge keeps the target-first order.
                         field_first=(judges > 1 and j % 2 == 0),
                         caption_limit=caption_limit_of(ctx),
                         zotero=zotero_mode_of(ctx),
@@ -8409,168 +8514,58 @@ def materialize_judges(ctx: Ctx, r: int, field: list) -> list:
                         venue_norm=venue_norm_for(ctx),
                         execution_profile=execution_profile_of(ctx),
                         judge_view_note=judge_view_omission_note(
-                            ctx, r, vid, j, _lm_existing))
-                    _expected_prompt_sha = hashlib.sha256(
-                        _expected_prompt.encode("utf-8")).hexdigest()
-                    _prompt_build_failed = False
-                except Exception:                                  # noqa: BLE001
-                    _expected_prompt_sha = ""
-                    _prompt_build_failed = True
-                _cur_code = (champion_code_digest()
-                             if "champion_code_digest" in globals() else "")
-                _prompt_changed = bool(
-                    existing.get("contract") != JUDGE_CONTRACT_VERSION
-                    or not existing.get("prompt_sha256")
-                    or _prompt_build_failed
-                    or (_expected_prompt_sha
-                        and existing.get("prompt_sha256") != _expected_prompt_sha)
-                    or (_cur_code
-                        and existing.get("pipeline_code_digest") != _cur_code))
-                if _prompt_changed:
-                    problems.append("prompt/config")
-                if problems and (_prompt_changed
-                                  or not leftovers_present(ctx, existing)):
-                    print(f"[warn] {rid}: read-only view(s) {', '.join(problems)} do not match "
-                          f"their corpora (interrupted copy?); rebuilding the sandbox instead of "
-                          f"judging a truncated corpus")
-                    ctx.log("judge-view-damaged", rid, ", ".join(problems))
-                    existing["status"] = "stale"
-                    existing["stale_reason"] = ("read-only judge view damaged: "
-                                                + ", ".join(problems))
-                    existing["last_error"] = f"stale: {existing['stale_reason']}"
-                out.append(rid)
-                continue
-            sb.mkdir(parents=True, exist_ok=True)
-            drop_legacy_judge_original(sb)
-            # The seed mixes the per-root salt, THIS session's opaque token and
-            # the judge index, so every view in every session is permuted
-            # independently (and a rebuild of the same session reproduces it).
-            view_seed = judge_view_seed_for(ctx, r, vid, j)
-            ensure_judge_view(ctx, r, vid, sb / "target", view_stamp, f"{view_seed}|target")
-            labels = sample_labels(r, vid, j, k_opp, salt=judge_salt_of(ctx))
-            # This branch runs when the sandbox exists WITHOUT a PROMPT.md (an
-            # interrupted first materialization). Delete every field/<label>
-            # directory this attempt does not name: a leftover opponent is an
-            # unlisted, possibly superseded version the judge can read, and the
-            # inputs_manifest recorded below then protects the stale view.
-            field_root = sb / "field"
-            if field_root.is_symlink():
-                field_root.unlink()
-            elif field_root.is_dir():
-                keep = set(labels)
-                for stale in list(field_root.iterdir()):
-                    if stale.name in keep:
-                        continue
-                    if stale.is_symlink() or stale.is_file():
-                        stale.unlink()
-                    else:
-                        rmtree_force(stale, ignore_errors=True)
-            label_map = {}
-            for label, w in zip(labels, others):
-                ensure_judge_view(ctx, r, w["id"], sb / "field" / label, view_stamp,
-                                  f"{view_seed}|{label}")
-                label_map[label] = w["id"]
-            # ONE timestamp and one mode for every view this session can see.
-            for rel in ("target", "field"):
-                stamp_tree(sb / rel, view_stamp)
-            # BLINDING: the judge gets NO orchestrator artifact. Even a scan
-            # computed from its own target/ would hand it a pre-digested view of
-            # the content (and a digest/token/path it could correlate across
-            # sessions). The judge derives its own M18/M19/M20 rows from the
-            # blinded packages with the same public tool; the orchestrator only
-            # verifies those rows afterwards (postcheck_judge), never seeds them.
-            # The judge gets the venue's template RULES as prompt text and the
-            # venue's own template RENDER (both identical for every session and
-            # every target/opponent). That is the one venue-level exception to
-            # "no orchestrator artifact": nothing derived from target/field is
-            # seeded, so provenance stays blinded.
-            seed_template_visuals(ctx, sb)
-            # The venue's TABLE rule (venue-level, identical for every session,
-            # nothing derived from target/field) so the judge can derive its own
-            # M20 table rows with the public scanner: `scan <dir> --policy
-            # format_policy.json`.
-            seed_format_policy_file(ctx, sb)
-            # NO discovery list is seeded into a judge sandbox: the judge must
-            # be COMPLETELY blind to where any package came from (no other
-            # session's findings, no round, no producing agent), so the
-            # discovery classes are RE-DERIVED by the judge itself -- one
-            # bounded pass per side, identical for the target and every
-            # opponent (see `judge_discovery_block` and `judge_discovery_-
-            # problems`). The integration stage still receives the review's
-            # frozen list, because it is not a blind stage (see
-            # DISCOVERY_SEED_DIR).
-            prompt = sb / "PROMPT.md"
-            _judge_prompt_sha = ""
-            if not prompt.is_file():
-                _copy_session_tools(sb, stamp=view_stamp, include_driver=False)
-                _judge_prompt_text = judge_prompt(
-                    sb, rid, r, token, j, judges, labels,
-                    # C26: the panel balances the reading order
-                    # (half of it reads the field before the
-                    # target) so no first-read anchor can
-                    # decide a pair on its own; a single
-                    # judge keeps the target-first order.
-                    field_first=(judges > 1 and j % 2 == 0),
-                    caption_limit=caption_limit_of(ctx),
-                    zotero=zotero_mode_of(ctx),
-                    venue=venue_profile_of(ctx),
-                    dedup_mode=dedup_mode_of(ctx),
-                    author_to_complete=author_to_complete_mode_of(ctx),
-                    venue_norm=venue_norm_for(ctx),
-                    execution_profile=execution_profile_of(ctx),
-                    judge_view_note=judge_view_omission_note(
-                        ctx, r, vid, j, label_map))
-                write_text_atomic(prompt, _judge_prompt_text)
-                _judge_prompt_sha = hashlib.sha256(
-                    _judge_prompt_text.encode("utf-8")).hexdigest()
-            # The judge prompt deliberately carries NO previous-attempt block,
-            # even on a retry: rule 4 blinds the panel, and the failure messages
-            # it would be handed can name the round and point at an archive whose
-            # record.json carries it. A rejected sheet is re-derived from the
-            # contract, not from a description of the last attempt.
-            # One timestamp for the WHOLE judge sandbox (views, prompt and the
-            # public tool alike): a listing must not be able to order the
-            # session's own files, and the "whole wave is equalized" guarantee
-            # has to hold at the sandbox level, not only inside the views.
-            stamp_tree(sb, view_stamp)
-            # The prompt and the postcheck already say target/ and field/ are
-            # READ-ONLY inputs, but stamp_tree leaves them 0755/0644: a judge
-            # that extracted a file beside a document changed the hashed set,
-            # FAILed the attempt 19 minutes in and retried (2026-12-09 operator
-            # run). Enforce the contract on disk; rmtree_force and the view
-            # rebuild already cope with read-only trees.
-            make_tree_readonly(sb / "target")
-            make_tree_readonly(sb / "field")
-            rec = ctx.register(rid, "judge", r, f"runs/{rid}", target_id=vid, judge_index=j,
-                               judge_order=("field-first" if (judges > 1 and j % 2 == 0)
-                                            else "target-first"),
-                               label_map=label_map, field_ids=[w["id"] for w in others],
-                               upstream_run_id=producing_run_id(r, vid),
-                               judge_target_token=token,
-                               # The contract the PROMPT asks for: a sheet from this sandbox
-                               # must carry the graded basis (tier + ledger), and
-                               # validate_judge_sheet enforces it. Legacy records without this
-                               # key are tolerated with a warning and counted as uncalibrated
-                               # in the decision record.
-                               contract=JUDGE_CONTRACT_VERSION)
-            rec["target_digest"] = recorded_version_digest(ctx, r, vid)
-            rec["field_digests"] = [{"id": w["id"], "digest": recorded_version_digest(ctx, r, w["id"])}
-                                    for w in others]
-            rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
-            if not _judge_prompt_sha:
-                try:
+                            ctx, r, vid, j, label_map))
+                    write_text_atomic(prompt, _judge_prompt_text)
                     _judge_prompt_sha = hashlib.sha256(
-                        (sb / "PROMPT.md").read_bytes()).hexdigest()
-                except OSError:
-                    _judge_prompt_sha = ""
-            if _judge_prompt_sha:
-                rec["prompt_sha256"] = _judge_prompt_sha
-                rec["prompt_contract"] = JUDGE_CONTRACT_VERSION
-            if "champion_code_digest" in globals():
-                rec["pipeline_code_digest"] = champion_code_digest()
-            rec["inputs_manifest"] = {"target": hash_manifest(sb / "target"),
-                                      "field": hash_manifest(sb / "field")}
-            out.append(rid)
+                        _judge_prompt_text.encode("utf-8")).hexdigest()
+                # The judge prompt deliberately carries NO previous-attempt block,
+                # even on a retry: rule 4 blinds the panel, and the failure messages
+                # it would be handed can name the round and point at an archive whose
+                # record.json carries it. A rejected sheet is re-derived from the
+                # contract, not from a description of the last attempt.
+                # One timestamp for the WHOLE judge sandbox (views, prompt and the
+                # public tool alike): a listing must not be able to order the
+                # session's own files, and the "whole wave is equalized" guarantee
+                # has to hold at the sandbox level, not only inside the views.
+                stamp_tree(sb, view_stamp)
+                # The prompt and the postcheck already say target/ and field/ are
+                # READ-ONLY inputs, but stamp_tree leaves them 0755/0644: a judge
+                # that extracted a file beside a document changed the hashed set,
+                # FAILed the attempt 19 minutes in and retried (2026-12-09 operator
+                # run). Enforce the contract on disk; rmtree_force and the view
+                # rebuild already cope with read-only trees.
+                make_tree_readonly(sb / "target")
+                make_tree_readonly(sb / "field")
+                rec = ctx.register(rid, "judge", r, f"runs/{rid}", target_id=vid, judge_index=j,
+                                   judge_order=("field-first" if (judges > 1 and j % 2 == 0)
+                                                else "target-first"),
+                                   label_map=label_map, field_ids=[w["id"] for w in others],
+                                   upstream_run_id=producing_run_id(r, vid),
+                                   judge_target_token=token,
+                                   # The contract the PROMPT asks for: a sheet from this sandbox
+                                   # must carry the graded basis (tier + ledger), and
+                                   # validate_judge_sheet enforces it. Legacy records without this
+                                   # key are tolerated with a warning and counted as uncalibrated
+                                   # in the decision record.
+                                   contract=JUDGE_CONTRACT_VERSION)
+                rec["target_digest"] = recorded_version_digest(ctx, r, vid)
+                rec["field_digests"] = [{"id": w["id"], "digest": recorded_version_digest(ctx, r, w["id"])}
+                                        for w in others]
+                rec["corpus_rule_version"] = BOOKKEEPING_RULE_VERSION
+                if not _judge_prompt_sha:
+                    try:
+                        _judge_prompt_sha = hashlib.sha256(
+                            (sb / "PROMPT.md").read_bytes()).hexdigest()
+                    except OSError:
+                        _judge_prompt_sha = ""
+                if _judge_prompt_sha:
+                    rec["prompt_sha256"] = _judge_prompt_sha
+                    rec["prompt_contract"] = JUDGE_CONTRACT_VERSION
+                if "champion_code_digest" in globals():
+                    rec["pipeline_code_digest"] = champion_code_digest()
+                rec["inputs_manifest"] = {"target": hash_manifest(sb / "target"),
+                                          "field": hash_manifest(sb / "field")}
+                out.append(rid)
     return out
 
 

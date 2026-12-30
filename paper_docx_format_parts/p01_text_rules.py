@@ -2872,6 +2872,18 @@ def _num_candidates(value: float) -> set:
 ROW_COUNT_SOURCE_PREFIX = "number of data rows in "
 
 
+def _wanted_cell_values(wanted) -> list:
+    values = set()
+    for spelling in wanted:
+        try:
+            value = float(spelling.replace(",", "").replace("\u2212", "-"))
+        except (AttributeError, ValueError):
+            continue
+        if not math.isnan(value):
+            values.add(value)
+    return sorted(values)
+
+
 def _table_value_index(tables: list, rich: bool = False, wanted=None) -> dict:
     """The value -> provenance index; `rich` keeps the column/file context.
 
@@ -2888,6 +2900,9 @@ def _table_value_index(tables: list, rich: bool = False, wanted=None) -> dict:
     labels a sentence could name rather than all of them per candidate value.
     """
     index = {}
+    spellings = functools.lru_cache(maxsize=8192)(_num_candidates)
+    positive_zero, negative_zero = _num_candidates(0.0), _num_candidates(-0.0)
+    wanted_values = _wanted_cell_values(wanted) if wanted is not None else None
 
     def _add(cand, desc, kind, column, name, row="", rows=(), row_index=None):
         # `wanted` is the manuscript's own number set. When a caller has it
@@ -2928,7 +2943,7 @@ def _table_value_index(tables: list, rich: bool = False, wanted=None) -> dict:
             row_labels = tuple(str(r[0]).strip() for r in body
                                if r and str(r[0]).strip())
             postings = {}
-            for lbl in row_labels:
+            for lbl in dict.fromkeys(row_labels):
                 for tok in _context_tokens_frozen(lbl):
                     postings.setdefault(tok, []).append(lbl)
             row_index = {tok: tuple(lbls) for tok, lbls in postings.items()}
@@ -2940,12 +2955,14 @@ def _table_value_index(tables: list, rich: bool = False, wanted=None) -> dict:
         if body:
             for cand in _num_candidates(float(len(body))):
                 _add(cand, f"{ROW_COUNT_SOURCE_PREFIX}{name}", "rowcount", "", name)
-        for c in range(min(len(header), max(len(r) for r in body))):
+        row_widths = {len(r) for r in body}
+        active_rows = body
+        for c in range(min(len(header), max(row_widths))):
+            if c in row_widths:
+                active_rows = [r for r in active_rows if c < len(r)]
             vals = []
             col_has_unit = False
-            for r in body:
-                if c >= len(r):
-                    continue
+            for r in active_rows:
                 # A percentage or a currency amount is not the plain number it
                 # contains: indexing "50" from a "50%" cell let the M30
                 # reconciliation prove an unrelated count 50 (the 2026-10-28
@@ -2958,11 +2975,28 @@ def _table_value_index(tables: list, rich: bool = False, wanted=None) -> dict:
                 if fv is None:
                     continue
                 vals.append(fv)
+                if wanted_values is not None:
+                    # Two decimal places can shift a spelling by at most
+                    # 0.005 and the scientific spelling has seven significant
+                    # digits. Use a wider interval to cover both roundings and
+                    # float conversion. Only the original spellings prove a hit.
+                    margin = max(0.01, abs(fv) * 1e-6)
+                    first = bisect_left(wanted_values, fv - margin)
+                    if first == len(wanted_values) or wanted_values[first] > fv + margin:
+                        continue
+                # The same value recurs across cells. Keep the two zero
+                # spellings separate since Python compares their floats equal.
+                candidates = (spellings(fv) if fv else
+                              negative_zero if math.copysign(1.0, fv) < 0 else positive_zero)
+                if wanted is not None:
+                    candidates = [cand for cand in candidates if cand in wanted]
+                if not candidates:
+                    continue
                 label = r[0].strip() if r else ""
-                for cand in _num_candidates(fv):
-                    _add(cand,
-                         f"value in column {header[c]!r}, row {label!r} in {name}"
-                         if label else f"value in column {header[c]!r} in {name}",
+                desc = (f"value in column {header[c]!r}, row {label!r} in {name}"
+                        if label else f"value in column {header[c]!r} in {name}")
+                for cand in candidates:
+                    _add(cand, desc,
                          "cell", header[c], name, row=label, rows=row_labels,
                          row_index=row_index)
             if col_has_unit or len(vals) < 3:
@@ -3116,20 +3150,23 @@ def _cell_number(cell: str):
     the producer statistics did not.
     """
     raw = str(cell or "").strip()
-    if any(u in raw for u in ("%", "$", "\u20ac", "\u00a3")):
+    if not raw or "%" in raw or "$" in raw or "\u20ac" in raw or "\u00a3" in raw:
         return None
     if "," in raw and not re.fullmatch(
             r"[+\-\u2212]?\d{1,3}(?:,\d{3})*(?:\.\d+)?", raw):
         return None
-    v = (raw.replace(",", "").replace("\u2009", "").replace("\u202f", "")
-         .replace("\u00a0", "").replace("\u2212", "-").strip())
-    if v.lower() in ("", "nan", "na", "n/a", "-"):
+    if raw.isascii():
+        v = raw.replace(",", "") if "," in raw else raw
+    else:
+        v = (raw.replace(",", "").replace("\u2009", "").replace("\u202f", "")
+             .replace("\u00a0", "").replace("\u2212", "-").strip())
+    if not v or not (v[0].isdigit() or v[0] in "+-."):
         return None
     try:
         fv = float(v)
     except ValueError:
         return None
-    return fv if fv == fv and abs(fv) != float("inf") else None
+    return fv if math.isfinite(fv) else None
 
 
 def _fmt_number(value: float) -> str:
@@ -3168,24 +3205,27 @@ def table_column_stats(tables: list, coverage: dict = None) -> list:
         if header is None:
             continue
         ncols = min(len(header), max(len(r) for r in body))
-        for c in range(ncols):
-            values, examples = [], []
-            for r in body:
-                if c >= len(r):
-                    continue
-                fv = _cell_number(r[c])
+        numbers = [[] for _ in range(ncols)]
+        samples = [[] for _ in range(ncols)]
+        # A wide header can precede many short rows. Visit existing cells
+        # once and keep each column's values in their original row order.
+        for row in body:
+            for c, cell in enumerate(row if len(row) <= ncols else row[:ncols]):
+                fv = _cell_number(cell)
                 if fv is None:
                     continue
-                values.append(fv)
-                if len(examples) < 3 and str(r[c]).strip():
-                    examples.append(str(r[c]).strip())
+                numbers[c].append(fv)
+                if len(samples[c]) < 3:
+                    samples[c].append(cell)
+        for c in range(ncols):
+            values = numbers[c]
             stats.append({"file": name, "column": header[c],
                           "n rows": len(body), "numeric n": len(values),
                           "min": _fmt_number(min(values)) if values else "",
                           "max": _fmt_number(max(values)) if values else "",
                           "mean": _fmt_number(sum(values) / len(values)) if values else "",
                           "sum": _fmt_number(sum(values)) if values else "",
-                          "examples": ", ".join(examples),
+                          "examples": ", ".join(samples[c]),
                           "values": values})
     if coverage is not None:
         coverage["total"] = len(all_tables)
@@ -3328,38 +3368,34 @@ def table_value_tokens(tables: list, max_tokens: int = 400, min_rows: int = 4,
         if header is None or len(body) < min_rows:
             continue
         width = min(len(header), max(len(r) for r in body))
-        # First pass: which columns are categorical (the context vocabulary).
-        cat_values = {}
-        for c in range(width):
-            values = [str(r[c]).strip() for r in body if c < len(r) and str(r[c]).strip()]
-            if not values:
-                continue
-            distinct = set(values)
-            categorical = (len(distinct) <= 40 and len(distinct) < len(values)
-                           and all(len(v) <= 24 for v in distinct))
-            if categorical:
-                cat_values[c] = sorted(distinct)
-        for c in range(width):
-            values = [str(r[c]).strip() for r in body if c < len(r) and str(r[c]).strip()]
-            if not values:
-                continue
-            distinct = set(values)
-            tool_like = bool(TABLE_TOOL_HEADER_RE.match(str(header[c])))
-            categorical = (len(distinct) <= 40 and len(distinct) < len(values)
-                           and all(len(v) <= 24 for v in distinct))
-            if not (tool_like or categorical):
-                continue
+        categories = [set() for _ in range(width)]
+        counts = [0] * width
+        tool_values = {c: set() for c in range(width) if TABLE_TOOL_HEADER_RE.match(header[c])}
+        for row in body:
+            for c, value in enumerate(row if len(row) <= width else row[:width]):
+                if not value:
+                    continue
+                category = categories[c]
+                if category is not None:
+                    counts[c] += 1
+                    category.add(value)
+                    if len(category) > 40 or len(value) > 24:
+                        categories[c] = None
+                if c in tool_values and TABLE_TOKEN_RE.match(value):
+                    tool_values[c].add(value)
+        cat_values = {c: values for c, values in enumerate(categories)
+                      if values is not None and len(values) < counts[c]}
+        for c in sorted(cat_values.keys() | tool_values.keys()):
+            tool_like = c in tool_values
+            distinct = tool_values[c] if tool_like else cat_values[c]
+            context = tuple(sorted({value.lower() for other, values in cat_values.items()
+                                    if other != c for value in values if len(value) >= 2}))[:40]
             for v in sorted(distinct):
                 if not TABLE_TOKEN_RE.match(v) or v.lower() in ("true", "false", "nan", "inf"):
                     continue
                 key = v.lower()
-                ctx = set()
-                for c2, vals in cat_values.items():
-                    if c2 == c:
-                        continue
-                    ctx.update(x.lower() for x in vals if len(x) >= 2)
                 entry = (tool_like, f"value {v!r} of column {header[c]!r} in {name}",
-                         tuple(sorted(ctx))[:40])
+                         context)
                 bucket = tokens.setdefault(key, [])
                 # A tool-like column wins over a categorical one for the same
                 # table; keep at most `max_producers` distinct tables.
@@ -3528,6 +3564,20 @@ def hierarchy_seed_rows(number_rows: list, tables: list, limit: int = 200) -> li
     """
     coverage = {}
     stats = table_column_stats(tables, coverage=coverage)
+    columns_by_token, id_columns = defaultdict(list), set()
+    for i, stat in enumerate(stats):
+        column = stat["column"]
+        for token in _m30_header_tokens(column):
+            columns_by_token[token].append(i)
+        if _M30_ID_HEADER_RE.search(column):
+            id_columns.add(i)
+    queries = {}
+    for row in number_rows or []:
+        number = str(row.get("number") or "").strip()
+        if number:
+            queries[number] = re.sub(r"[,\u2009\u202f\u00a0\s]", "", number).rstrip(".")
+    wanted = set(queries) | set(queries.values())
+    column_matches = {}
     rows, seen = [], set()
     for r in number_rows or []:
         if str(r.get("source") or "").strip():
@@ -3547,27 +3597,6 @@ def hierarchy_seed_rows(number_rows: list, tables: list, limit: int = 200) -> li
         if re.search(r"(?i)\b(?:fig(?:ure)?s?|tables?|equations?|sections?|notes?)"
                      r"\s*\.?\s*" + re.escape(num) + r"\b", sentence):
             continue
-        tokens = {t for t in _M30_TOKEN_RE.findall(sentence.lower())
-                  if t not in _M30_STOPWORDS}
-        cohort = bool(_cohort_reference_re(num).search(sentence))
-        candidates = []
-        for s in stats:
-            head_tokens = _m30_header_tokens(s.get("column"))
-            overlap = len(head_tokens & tokens)
-            id_col = bool(_M30_ID_HEADER_RE.search(str(s.get("column") or "")))
-            if overlap or (cohort and id_col):
-                candidates.append((overlap + (2 if cohort and id_col else 0),
-                                   bool(cohort and id_col), s))
-        candidates.sort(key=lambda x: (-x[0], x[2]["file"], x[2]["column"]))
-        picked, seen_cols = [], set()
-        for score, rowcount_hit, s in candidates:
-            key = (s["file"], s["column"])
-            if key in seen_cols:
-                continue
-            seen_cols.add(key)
-            picked.append((rowcount_hit, s))
-            if len(picked) >= 3:
-                break
         paragraph = r.get("document_paragraph")
         if paragraph is None:
             paragraph = r.get("paragraph")
@@ -3575,6 +3604,25 @@ def hierarchy_seed_rows(number_rows: list, tables: list, limit: int = 200) -> li
         if key in seen:
             continue
         seen.add(key)
+        tokens = set(_M30_TOKEN_RE.findall(sentence.lower())) - _M30_STOPWORDS
+        cohort_columns = id_columns if _cohort_reference_re(num).search(sentence) else ()
+        scores = Counter()
+        for token in tokens:
+            scores.update(columns_by_token.get(token, ()))
+        for i in cohort_columns:
+            scores[i] += 2
+        candidates = sorted(scores, key=lambda i: (-scores[i], stats[i]["file"],
+                                                   stats[i]["column"], i))
+        picked, seen_cols = [], set()
+        for i in candidates:
+            stat = stats[i]
+            key = stat["file"], stat["column"]
+            if key in seen_cols:
+                continue
+            seen_cols.add(key)
+            picked.append(i)
+            if len(picked) >= 3:
+                break
         base = {"document": r.get("document"), "paragraph": paragraph, "kind": kind,
                 "number": num,
                 "unit": str(r.get("unit") or ""), "sentence": sentence[:120]}
@@ -3586,21 +3634,23 @@ def hierarchy_seed_rows(number_rows: list, tables: list, limit: int = 200) -> li
                               "analysis that prints this value); if it is not in the corpus, "
                               "record `unable -- producer not in the corpus`"}))
             continue
-        for rowcount_hit, s in picked:
-            if rowcount_hit and s["n rows"]:
+        for i in picked:
+            s = stats[i]
+            if i in cohort_columns and s["n rows"]:
                 same = _cell_number(num) == float(s["n rows"])
                 check = (f"the sentence reads {num}; {s['file']} has {s['n rows']} data row(s) "
                          f"in column {s['column']!r}"
                          + ("" if same else " -- reconcile (or record the reconciling reason)"))
             else:
-                col_values = set()
-                for v in s["values"]:
-                    col_values |= _num_candidates(v)
-                # The same separator normalization reconcile_number_rows()
-                # uses: a thin/NBSP/space-grouped written value is the same
-                # number as the plain cell.
-                key = re.sub(r"[,\u2009\u202f\u00a0\s]", "", num).rstrip(".")
-                if num in col_values or key in col_values:
+                matches = column_matches.get(i)
+                if matches is None:
+                    # Spell out each selected column's cells once. Keep only
+                    # the spellings that can answer a manuscript query.
+                    matches = set()
+                    for value in s["values"]:
+                        matches.update(_num_candidates(value) & wanted)
+                    column_matches[i] = matches
+                if num in matches or queries[num] in matches:
                     check = (f"the value matches a cell in column {s['column']!r} -- record why "
                              f"the ledger has no source, or cite this column")
                 else:
@@ -3744,8 +3794,9 @@ def _number_proof_context_ok(row: dict, hit: dict, context_cache=None) -> bool:
         return False
     if _citation_or_superscript_number(sentence, num):
         return False
-    written = _context_tokens(sentence)
-    if not written:
+    written = _context_tokens_frozen(sentence)
+    if not (written & (_context_tokens_frozen(str(hit.get("column") or ""))
+                       | _context_tokens_frozen(str(hit.get("file") or "")))):
         return False
     # Row identity is part of the proof: "the control cohort age was 42" must
     # not be proved by the TREATMENT row's 42 (F01). If the sentence names a
@@ -3812,50 +3863,48 @@ def _number_proof_context_ok(row: dict, hit: dict, context_cache=None) -> bool:
                 if best and hit_row not in best_rows:
                     return False
             else:
-                # The best row for one table is a function of the sentence
-                # alone. The old loop recomputed it for every hit, so one
-                # written number with thousands of candidate cells walked the
-                # same 268k row postings thousands of times (the CNB
-                # provenance seed took ~25 min). Cache it per
-                # (table row-index, sentence) for this reconcile call.
+                # A posting contains each label once, so an overlap score is
+                # the number of the sentence's postings containing that label.
+                hit_score = len(_context_tokens_frozen(hit_row) & written)
+                if not hit_score:
+                    return not any(row_index.get(token) for token in written)
                 cache_key = None
                 cached = None
                 if context_cache is not None:
-                    cache_key = (id(row_index), frozenset(written))
+                    cache_key = (id(row_index), written)
                     cached = context_cache.get(cache_key)
                 if cached is None:
-                    has_rows = any(row_index.get(tok) for tok in written)
-                    candidates, seen = [], set()
-                    for tok in written:
-                        for x in row_index.get(tok, ()):
-                            if x not in seen:
-                                seen.add(x)
-                                candidates.append(x)
-                    best = 0
-                    for x in candidates:
-                        if not x:
-                            continue
-                        score = len(_context_tokens_frozen(x) & written)
-                        if score > best:
-                            best = score
-                    # Store only the maximum score. Keeping the set of tied
-                    # labels made the cache retain up to every 268k-row label
-                    # for each sentence; membership is just the hit row's own
-                    # score against this maximum.
-                    cached = (has_rows, best)
+                    scores = Counter()
+                    for token in written:
+                        scores.update(row_index.get(token, ()))
+                    cached = max(scores.values(), default=0)
                     if context_cache is not None:
                         context_cache[cache_key] = cached
-                has_rows, best = cached
-                _hit_tokens = _context_tokens_frozen(hit_row)
-                if not (_hit_tokens & written):
-                    # The hit's own row shares no word with the sentence, so it
-                    # can only be the argmax when NO row matches.
-                    if has_rows:
-                        return False
-                elif best and len(_hit_tokens & written) != best:
+                if cached and hit_score != cached:
                     return False
-    return bool(written & (_context_tokens(hit.get("column"))
-                            | _context_tokens(hit.get("file"))))
+    return True
+
+
+def _candidate_number_hits(hits: list, written: frozenset, cache: dict):
+    if len(hits) < 32 or not written:
+        yield from hits
+        return
+    key = id(hits)
+    groups = cache.get(key)
+    if groups is None:
+        groups, start = [], 0
+        for (filename, column), group in groupby(hits, lambda h: (h["file"], h["column"])):
+            end = start + sum(1 for _hit in group)
+            tokens = _context_tokens_frozen(filename) | _context_tokens_frozen(column)
+            groups.append((start, end, tokens))
+            start = end
+        cache[key] = groups
+    # The index's order remains the proof order. Skip contiguous blocks
+    # whose file and column cannot tie any of their cells to this sentence.
+    for start, end, tokens in groups:
+        if tokens & written:
+            for i in range(start, end):
+                yield hits[i]
 
 
 def reconcile_number_rows(rows: list, tables: list) -> dict:
@@ -3878,7 +3927,7 @@ def reconcile_number_rows(rows: list, tables: list) -> dict:
         except (TypeError, ValueError):
             pass
     index = _table_value_index(tables, True, wanted=wanted)
-    context_cache = {}
+    context_cache, hit_groups = {}, {}
     filled = 0
     for r in rows:
         if (r.get("source") or "").strip():
@@ -3890,24 +3939,11 @@ def reconcile_number_rows(rows: list, tables: list) -> dict:
         hits = index.get(num) or index.get(key) or []
         if isinstance(hits, dict):
             hits = [hits]
-        if hits and str(r.get("sentence") or "").strip():
-            _written = _context_tokens(str(r.get("sentence") or ""))
-            if _written:
-                _ck = ("ctx", id(hits))
-                _ctx = context_cache.get(_ck)
-                if _ctx is None:
-                    _ctx, _seen = set(), set()
-                    for _hit in hits:
-                        for _field in ("column", "file"):
-                            _text = str(_hit.get(_field) or "")
-                            if not _text or _text in _seen:
-                                continue
-                            _seen.add(_text)
-                            _ctx.update(_context_tokens_frozen(_text))
-                    context_cache[_ck] = _ctx
-                if not (_written & _ctx):
-                    continue
-        for hit in hits:
+        sentence = str(r.get("sentence") or "").strip()
+        written = _context_tokens_frozen(sentence)
+        if sentence and (not written or _citation_or_superscript_number(sentence, num)):
+            continue
+        for hit in _candidate_number_hits(hits, written, hit_groups):
             if not isinstance(hit, dict) or hit.get("kind") == "rowcount":
                 continue
             if not _number_proof_context_ok(r, hit, context_cache=context_cache):

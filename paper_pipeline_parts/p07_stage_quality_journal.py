@@ -9630,9 +9630,9 @@ def drive_journal_finalize(ctx: Ctx, *, cmd, timeout: int, jobs: int, retries: i
           + (f"; response letter included ({', '.join(sorted(p.name for p in dst.iterdir() if p.name.startswith('RESPONSE') or p.name == 'response_map.json'))})" if response_dir else "; no response letter (transfer mode)")
           + ")")
     return True, False
+@_limit_stage_cpu(lambda ctx, rec, *args, **kwargs: f"{rec.get('id', 'stage')} postcheck")
 def postcheck(ctx: Ctx, rec: dict, source: str = "postcheck") -> bool:
     """Re-verify one attempt's deliverables and record its outcome.
-
     `source` names HOW the attempt was evaluated (an agent session, a re-check of
     a marker that was already on disk, an adoption, a manual paste) and travels
     into the attempt history, because "attempt 2" means something different when

@@ -2443,14 +2443,20 @@ _ACTIVE_AGENT_LOCK = threading.RLock()
 _AGENT_INTERRUPT_INSTALLED = False
 
 
-def _register_active_agent(proc: subprocess.Popen) -> None:
+def _register_active_agent(proc: subprocess.Popen, cpu_hit: threading.Event = None) -> bool:
     with _ACTIVE_AGENT_LOCK:
+        if _ABORT_AGENT_LAUNCHES.is_set():
+            return False
         _ACTIVE_AGENT_PROCS.add(proc)
+        if cpu_hit is not None:
+            _watch_agent_cpu_locked(proc, cpu_hit)
+        return True
 
 
 def _unregister_active_agent(proc: subprocess.Popen) -> None:
     with _ACTIVE_AGENT_LOCK:
         _ACTIVE_AGENT_PROCS.discard(proc)
+        _CPU_WATCH.pop(proc, None)
 
 
 def _active_agents_snapshot() -> list:
@@ -2960,7 +2966,8 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
     try:
         # Popen + a process GROUP, not subprocess.run: a timeout must kill the
         # agent's descendants too (see _terminate_agent_tree).
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        proc = subprocess.Popen(_cpu_limited_agent_command(cmd),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, cwd=str(sb), text=True,
                                 encoding="utf-8", errors="replace",
                                 env=agent_session_env(sb),
@@ -2978,8 +2985,14 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
         rc, exc = None, f"execution error: {e}"
     service_stop = threading.Event()
     early_stopped = threading.Event()
+    cpu_hit = threading.Event()
     if proc is not None:
-        _register_active_agent(proc)
+        if not _register_active_agent(proc, cpu_hit):
+            _terminate_agent_tree(proc, grace=0)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                stream.close()
+            return {"rc": None, "dur": 0.0, "log": str(logf),
+                    "error": "agent launch interrupted by the orchestrator's CPU budget"}
         if max_turns:
             turn_counter = _TurnCounter(max_turns, lambda: _terminate_agent_tree(proc))
         if early_stop is not None:
@@ -3047,7 +3060,11 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
             except Exception as e:  # noqa: BLE001
                 _terminate_agent_tree(proc)
                 rc, exc = None, f"execution error: {e}"
-            if early_stopped.is_set():
+            cpu_signal = getattr(signal, "SIGXCPU", None)
+            if cpu_signal is not None and rc in (-cpu_signal, 128 + cpu_signal):
+                cpu_hit.set()
+                _terminate_agent_tree(proc, grace=0)
+            if early_stopped.is_set() and not cpu_hit.is_set():
                 # The watcher terminated a session whose deliverable was
                 # already complete; that is an orderly finish, not a failure.
                 rc, exc = 0, None
@@ -3066,8 +3083,17 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
         finally:
             service_stop.set()
             _unregister_active_agent(proc)
+        if cpu_hit.is_set():
+            exc = f"agent session reached the {_SESSION_CPU_SECONDS}s local CPU budget"
         out, out_total, out_tail = _stream_result(captured.get("out"))
         err, err_total, err_tail = _stream_result(captured.get("err"))
+        if rc in (126, 127) and err.startswith("paper-agent-exec: "):
+            detail = err.removeprefix("paper-agent-exec: ").strip()
+            if rc == 127:
+                exc = f"agent executable not found: {detail}" + agent_install_hint(cmd)
+            else:
+                exc = f"execution error: {detail}"
+            rc = None
         if any(reader.is_alive() for reader in pipe_readers):
             truncation += ("\n[TRANSCRIPT INCOMPLETE: the agent's stdout/stderr pipe was "
                            "still held open after the timeout (a descendant escaped the "
@@ -3124,7 +3150,17 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
     # overflow, and to report the PREVIOUS attempt's guard sentence as the one
     # that stopped this one (see `agent_failure_kind`, `agent_runaway_reason`).
     agent_exclude = (prompt, previous_errors)
-    if rc not in (0, None):
+    if cpu_hit.is_set():
+        failure_kind = "cpu_budget"
+        record_recovery("CPU_BUDGET_EXCEEDED", str(rec.get("id") or sb.name), exc,
+                        recovery_action="stop the session and apply the stage's retry policy",
+                        outcome="failed", failure=exc,
+                        affected_outputs=[str(logf)],
+                        validation="the interrupted attempt did not complete normally",
+                        output_effects="the attempt transcript was retained",
+                        remaining_uncertainty="whether a fresh attempt will finish",
+                        omissions=["completion of this session"], human_review=True)
+    elif rc not in (0, None):
         # BOTH streams, unconditionally: a CLI that puts the provider's 413 on
         # stdout and an unrelated warning on stderr used to be classified as ""
         # because the stdout scan ran only when stderr was empty, and the retry
@@ -3170,7 +3206,7 @@ def _execute_attempt_raw(sb: Path, rec: dict, cmd: list, timeout: int,
         exc = agent_runaway_reason(err_tail, exclude=agent_exclude) or (
             "the agent session was stopped for looping instead of finishing the "
             "stage; a fresh attempt is required")
-    if turn_cap_hit:
+    if turn_cap_hit and not cpu_hit.is_set():
         # The ORCHESTRATOR stopped this session: the harness may have printed no
         # guard line, so the verdict is set from the counter, not from stderr.
         failure_kind = "runaway"
@@ -7170,7 +7206,8 @@ def run_round_runs(ctx: Ctx, r: int, *, cmd, timeout: int, jobs: int, retries: i
         try:
             print(f"  [prepare] {rid}: building the stage sandbox and evidence pack "
                   f"...", flush=True)
-            e["materialize"](ctx)
+            with _stage_cpu_budget(f"{rid} preparation"):
+                e["materialize"](ctx)
         except DepsNotMet as exc:
             print(f"  [info] {rid}: {exc}")
             return "blocked"

@@ -18,10 +18,11 @@ import sys
 import tempfile
 import unicodedata
 import zipfile
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 import zlib
 from collections import Counter, defaultdict
 from decimal import Decimal
+from itertools import groupby
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape

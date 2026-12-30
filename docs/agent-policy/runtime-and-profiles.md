@@ -91,6 +91,14 @@ postcheck.
   (21600 s)** for the run, judges and the auxiliary agent sessions (venue inference/profile
   authoring, conform/add-venue, conflict audit, defect triage, scoped repair/continuation and
   change history); a command's own timeout option overrides its default.
+  The separate local CPU budget is one hour. On POSIX each launched agent and its subprocesses
+  inherit an OS CPU limit. On Linux the pipeline also samples cumulative CPU for the agent's
+  process session, including CPU inherited from reaped children. Main-thread stage preparation
+  and postchecks use a process CPU timer where supported. Provider, disk and operator waits
+  consume the applicable wall-clock budget according to the timeout rules and use CPU only while
+  local code executes. An agent that exhausts local CPU fails its attempt with
+  `CPU_BUDGET_EXCEEDED`. Exhaustion during preparation or postcheck interrupts the invocation and
+  leaves unfinished work resumable.
 * **Harness/transport failures have a separate default budget.** A failure that never reached a
   model turn — a `dsh` harness `TRANSPORT` line, endpoint reset/refusal, socket hang-up,
   `econnreset`/`etimedout` — is a HARNESS FAIL. Harness failures default to `--retries 6` (six
