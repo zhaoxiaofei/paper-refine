@@ -108,7 +108,59 @@ def _transform_view_cached(rel: str, src: Path, file_map: dict, omitted=None,
     return out
 
 
+_VIEW_GZIP_CACHE = {}
+_VIEW_GZIP_CACHE_BYTES = 0
+_VIEW_GZIP_MAX_ENTRIES = 64
+_VIEW_GZIP_MAX_BYTES = 16 * 1024 * 1024
+
+
+def _gzip_view_payload(payload: bytes) -> bytes:
+    global _VIEW_GZIP_CACHE_BYTES
+    # Compress only once when different anonymous layouts produce the same
+    # final text. Hash after rewriting, so references cannot carry over from a
+    # different layout. _gzip_bytes always emits the same identity-free header.
+    key = hashlib.sha256(payload).digest()
+    with _VIEW_EXPECT_LOCK:
+        hit = _VIEW_GZIP_CACHE.get(key)
+    if hit is not None:
+        return hit
+    data = _gzip_bytes(payload)
+    # Give archives their own small budget so evidence tables cannot exhaust
+    # the cache for PDF and OOXML sanitization.
+    with _VIEW_EXPECT_LOCK:
+        if (key not in _VIEW_GZIP_CACHE
+                and len(_VIEW_GZIP_CACHE) < _VIEW_GZIP_MAX_ENTRIES
+                and _VIEW_GZIP_CACHE_BYTES + len(data) <= _VIEW_GZIP_MAX_BYTES):
+            _VIEW_GZIP_CACHE[key] = data
+            _VIEW_GZIP_CACHE_BYTES += len(data)
+    return data
+
+
 # ---- _rewrite_view_references (moved from an earlier part) ----
+def _view_reference_keys(text: str, replacements: dict) -> list:
+    """Keep the longest-first order and skip absent literals in large inputs."""
+    if len(text) < 64 * 1024:
+        return sorted(replacements, key=len, reverse=True)
+    # Check common endings first (typically file extensions). Cap substring
+    # searches per pass and let the regex handle any literals still undecided.
+    probes_left = 32
+    suffix_present = {}
+    keys = []
+    for key in replacements:
+        suffix = key[-4:]
+        if probes_left and suffix not in suffix_present:
+            suffix_present[suffix] = suffix in text
+            probes_left -= 1
+        if not suffix_present.get(suffix, True):
+            continue
+        if probes_left:
+            probes_left -= 1
+            if key not in text:
+                continue
+        keys.append(key)
+    return sorted(keys, key=len, reverse=True)
+
+
 def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: dict,
                              omitted=None) -> str:
     """Rewrite path-like references so the renamed tree stays buildable.
@@ -148,7 +200,8 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
 
     # Any URI scheme, not only http(s): an ftp/file URL's filename was rewritten
     # to an anonymous placeholder in the judge view.
-    text = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+", _stash_url, text)
+    if "://" in text:
+        text = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+", _stash_url, text)
 
     def add(mapping, old, new):
         amb = ambiguous.setdefault(id(mapping), set())
@@ -254,8 +307,8 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
             else:
                 _add_root(_root_dirs, _od + "/", _nd + "/")
     _root_stash = []
-    if _root_files:
-        keys = sorted(_root_files, key=len, reverse=True)
+    keys = _view_reference_keys(text, _root_files)
+    if keys:
         pat = re.compile(r"(?<![A-Za-z0-9_\\])("
                          + "|".join(re.escape(k) for k in keys)
                          + r")(?![A-Za-z0-9_])")
@@ -263,12 +316,12 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
             _root_stash.append(_root_files[m.group(1)])
             return "\ue002%d\ue003" % (len(_root_stash) - 1)
         text = pat.sub(_stash_root, text)
-    if subs:
-        keys = sorted(subs, key=len, reverse=True)
+    keys = _view_reference_keys(text, subs)
+    if keys:
         pat = re.compile(r"(?<![A-Za-z0-9_\\])(" + "|".join(re.escape(k) for k in keys)
                          + r")(?![A-Za-z0-9_])")
         text = pat.sub(lambda m: subs[m.group(1)], text)
-    if stems or stems_bib or stems_sty or stems_cls or stems_bst or omitted:
+    if "\\" in text and (stems or stems_bib or stems_sty or stems_cls or stems_bst or omitted):
         cmd_pat = re.compile(r"\\(?P<cmd>" + "|".join(LATEX_REF_CMDS)
                              + r")\b\*?(\s*\[[^\]]*\])?\s*\{([^{}]*)\}")
 
@@ -578,7 +631,7 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
         _py_rewritten = _rewrite_python_imports(text)
         if _py_rewritten is not None:
             text = _py_rewritten
-    if dir_map:
+    if dir_map and r"\graphicspath" in text:
         def one(mm):
             d = mm.group(1).rstrip("/")
             d = re.sub(r"^\./", "", d)       # `./figures` and `figures` are one key
@@ -609,8 +662,8 @@ def _rewrite_view_references(text: str, old_rel: str, new_rel: str, file_map: di
             pos = j
         out.append(text[pos:])
         text = "".join(out)
-    if _root_dirs:
-        keys = sorted(_root_dirs, key=len, reverse=True)
+    keys = _view_reference_keys(text, _root_dirs)
+    if keys:
         pat = re.compile(r"(?<![A-Za-z0-9_.\-])("
                          + "|".join(re.escape(k) for k in keys) + r")")
         text = pat.sub(lambda m: _root_dirs[m.group(1)], text)

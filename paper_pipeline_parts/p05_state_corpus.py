@@ -4999,7 +4999,7 @@ def _transform_view_file(old_rel: str, src: Path, file_map: dict, omitted=None):
         text = _rewrite_view_references(text, old_rel, file_map[old_rel], file_map,
                                         omitted)
         text = normalize_handoff_markers(text).replace(PLACEHOLDER_TOKEN, "[TO BE COMPLETED")
-        return _gzip_bytes(text.encode("utf-8", "surrogateescape")), []
+        return _gzip_view_payload(text.encode("utf-8", "surrogateescape")), []
     if _view_is_text(old_rel):
         raw, _bad = _read()
         if raw is None:

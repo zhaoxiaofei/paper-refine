@@ -929,23 +929,38 @@ def test_f64_backup_collision():
 def test_f65_env_home_expansion():
     print()
     print("== F65: env-provided DSH_HOME/CODEX_HOME expand '~' ==")
-    if shutil.which("node") is None:
+    node = shutil.which("node")
+    if node is None:
         print("[skip] node is not installed; the documented test environment does not "
               "include it, so this Node-only check is skipped")
         return
     tmp = scratch("f65_")
-    env = dict(os.environ, DSH_HOME="~/.dsh", CODEX_HOME="~/.codex")
-    proc = subprocess.run(["node", str(WS / "scripts/install-codex-mcp.mjs"), "--dry-run"],
-                          capture_output=True, text=True, env=env)
+    fixture_home = tmp / "fixture-home"
+    patch_file = fixture_home / ".dsh" / "profiles" / "headless" / "cordis.patch.yml"
+    patch_file.parent.mkdir(parents=True)
+    patch_file.write_text("[]\n", encoding="utf-8")
+    fixture_bin = tmp / "bin"
+    fixture_bin.mkdir()
+    dsh = fixture_bin / "dsh"
+    dsh.write_text('#!/bin/sh\n'
+                   '[ "$1" = --version ] && [ "$DSH_HOME" = "$HOME/.dsh" ] || exit 1\n'
+                   'printf "0.2.2\\n"\n', encoding="utf-8")
+    dsh.chmod(0o755)
+    codex = fixture_bin / "codex"
+    codex.write_text('#!/bin/sh\n'
+                     '[ "$*" = "mcp list --json" ] && [ "$CODEX_HOME" = "$HOME/.codex" ] || exit 1\n'
+                     'printf "[]\\n"\n', encoding="utf-8")
+    codex.chmod(0o755)
+    env = dict(os.environ, HOME=str(fixture_home), PATH=str(fixture_bin),
+               DSH_HOME="~/.dsh", CODEX_HOME="~/.codex")
+    proc = subprocess.run([node, str(WS / "scripts/install-codex-mcp.mjs"), "--dry-run",
+                           "--profile", "headless"],
+                          capture_output=True, text=True, env=env, cwd=tmp, timeout=60)
     got = proc.stdout + proc.stderr
-    home = os.path.expanduser("~")
-    # `~` must expand against the REAL home, not the cwd. WHICH profile is the
-    # machine's own choice (`headless`, `web`, ...), so the assertion pins the
-    # home-resolved profiles directory, never one profile's name.
-    check("the profile path resolves under the real home",
-          f"{home}/.dsh/profiles/" in got, got[-300:])
-    check("no cwd-relative '~/.dsh' path is reported",
-          "paper-refine/~/.dsh" not in got, got[-300:])
+    check("both home paths resolve independently of the working directory",
+          proc.returncode == 0 and f"# patch:   {patch_file}" in proc.stdout, got[-500:])
+    check("the dry run leaves the profile patch intact",
+          patch_file.read_text(encoding="utf-8") == "[]\n")
 
 
 

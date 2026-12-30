@@ -556,6 +556,69 @@ def test_judge_view_and_pdf_scalability():
               [({"document": "m.md", "line": 1, "text": "x"}, ["21"])], "integrate: "))
 
 
+def test_judge_text_scalability():
+    print("\n== large judge-view text and gzip ==")
+    file_map = {"main.tex": "f0001.tex", "figures/plot.png": "d01/f0001.png",
+                "raw-data/table.tsv": "evidence/raw-data/f0001.tsv"}
+    references = ("figures/plot.png raw-data/other.tsv https://example.org/figures/plot.png\n"
+                  "\\includegraphics{figures/plot} \\input{omitted}\n")
+    expected = pp._rewrite_view_references(references, "main.tex", "f0001.tex", file_map,
+                                           {"omitted.tex"})
+    padding = "sample\t0.1234\n" * 8192
+    output = pp._rewrite_view_references(padding + references, "main.tex", "f0001.tex",
+                                        file_map, {"omitted.tex"})
+    check("large text preserves path, URL, and omitted-reference handling",
+          output == padding + expected and expected == (
+              "d01/f0001.png evidence/raw-data/other.tsv "
+              "https://example.org/figures/plot.png\n"
+              "\\includegraphics{d01/f0001} \n"))
+
+    probes = []
+
+    class CountingText(str):
+        def __contains__(self, literal):
+            probes.append(literal)
+            return super().__contains__(literal)
+
+    paths = {f"evidence_{i:04d}": f"f{i:04d}" for i in range(128)}
+    paths["late.tsv"] = "f0200.tsv"
+    keys = pp._view_reference_keys(CountingText(padding + "late.tsv"), paths)
+    check("large key sets have bounded prefilter work and keep unchecked paths",
+          len(probes) <= 32 and "evidence_0000" not in keys and "late.tsv" in keys)
+
+    root = scratch("fb1229_gzip_")
+    path = root / "report.txt.gz"
+    first = {"report.txt.gz": "f0001.txt.gz", "table.tsv": "f0002.tsv"}
+    second = {"report.txt.gz": "f0002.txt.gz", "table.tsv": "f0001.tsv"}
+    encode = pp._gzip_bytes
+    path.write_bytes(encode(b"no package paths here\n"))
+    with mock.patch.multiple(pp, _VIEW_GZIP_CACHE={}, _VIEW_GZIP_CACHE_BYTES=0), \
+            mock.patch.object(pp, "_gzip_bytes", wraps=encode) as compress:
+        unchanged = [pp._transform_view_file(path.name, path, layout)[0]
+                     for layout in (first, second)]
+        check("identical rewritten text is compressed once across layouts",
+              compress.call_count == 1 and unchanged[0] == unchanged[1]
+              == encode(b"no package paths here\n"))
+        path.write_bytes(encode(b"table.tsv\n"))
+        rewritten = [pp._transform_view_file(path.name, path, layout)[0]
+                     for layout in (first, second)]
+        check("a different rewritten reference produces its own gzip bytes",
+              compress.call_count == 3
+              and rewritten == [encode(b"f0002.tsv\n"), encode(b"f0001.tsv\n")])
+
+    pdf = root / "document.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    with mock.patch.multiple(pp, _VIEW_GZIP_CACHE={}, _VIEW_GZIP_CACHE_BYTES=0,
+                             _VIEW_SANITIZE_CACHE={}, _VIEW_SANITIZE_TOTAL={"bytes": 0},
+                             _VIEW_SANITIZE_MAX_ENTRIES=1), \
+            mock.patch.object(pp, "_sanitize_pdf_bytes", side_effect=lambda data: (data, [])) as sanitize:
+        pp._transform_view_file(path.name, path, first)
+        for _ in range(2):
+            pp._transform_view_file(pdf.name, pdf, {pdf.name: "f0001.pdf"})
+        check("compressed text does not take the last document cache slot",
+              len(pp._VIEW_GZIP_CACHE) == 1 and sanitize.call_count == 1)
+
+
 def test_recovery_before_deliverable_validation():
     print("\n== base artwork is recovered BEFORE the deliverable compile validation ==")
     root = scratch("fb1229_recover_")
@@ -616,6 +679,7 @@ def main() -> int:
         test_f40_f41_f42_security()
         test_repair_r01_r05()
         test_judge_view_and_pdf_scalability()
+        test_judge_text_scalability()
         test_recovery_before_deliverable_validation()
     finally:
         for d in TMPDIRS:
