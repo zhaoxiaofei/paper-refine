@@ -136,8 +136,12 @@ def test_repair_verify_gate():
         sb.mkdir()
         if content is not None:
             (sb / "AUDIT.json").write_text(content, encoding="utf-8")
+        areas = (pp.REPAIR_POST_DIR, "base", "revision_audit")
+        for area in areas:
+            (sb / area).mkdir()
         rec = {"id": "r1_a2r_verify", "kind": "repair_verify", "round": 1,
-               "sandbox": f"runs/{name}"}
+               "sandbox": f"runs/{name}",
+               "inputs_manifest": {area: pp.hash_manifest(sb / area) for area in areas}}
         ctx.state["runs"][rec["id"]] = rec
         ok, errs, _warns, _ = pp.postcheck_repair_verify(ctx, rec)
         check(f"F06 AUDIT.json={name!r} -> ok={want_ok}", ok is want_ok,

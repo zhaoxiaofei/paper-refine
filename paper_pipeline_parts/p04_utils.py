@@ -4740,7 +4740,7 @@ def normalize_formatting_in_dir(dirp: Path, policy: dict, label: str,
         if template is None:
             return None
         if isinstance(template, dict):
-            role = package_document_role(f.name, manuscript_names)
+            role = package_document_role(f.relative_to(dirp).as_posix(), manuscript_names)
             if role == "cover":
                 cover = template.get("cover")
                 return Path(cover) if cover else None
@@ -4751,7 +4751,7 @@ def normalize_formatting_in_dir(dirp: Path, policy: dict, label: str,
         p = Path(template)
         # A single template path: it may be the cover-letter template itself,
         # but a manuscript template must never be applied to a cover letter.
-        if package_document_role(f.name, manuscript_names) == "cover" \
+        if package_document_role(f.relative_to(dirp).as_posix(), manuscript_names) == "cover" \
                 and docx_document_role(p.name) != "cover":
             return None
         return p
@@ -6158,10 +6158,10 @@ def _match_source_output_docs(src_docs: list, out_docs: list, templates: dict,
     for doc in src_docs:                                    # 3. advertised role
         if key_of(src_root, doc) in mapping:
             continue
-        role = package_document_role(doc.name, manuscript_names)
+        role = package_document_role(key_of(src_root, doc), manuscript_names)
         cands = [p for p in out_docs
                  if key_of(out_root, p) not in used
-                 and package_document_role(p.name, manuscript_names) == role]
+                 and package_document_role(key_of(out_root, p), manuscript_names) == role]
         if not cands and role in ("main", "supp"):
             tpl = templates.get("main" if role == "main" else "supplementary")
             if tpl:
@@ -6515,7 +6515,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
                 ValueError):
             style_gap.append({"file": doc.name, "error": "no readable word/styles.xml"})
             continue
-        tpl_for_doc = template_for_package_file(doc, templates or {}, manuscript_names)
+        tpl_for_doc = template_for_package_file(doc, templates or {}, manuscript_names, package_root=out)
         if tpl_for_doc is None:
             # A cover letter with no cover-letter template is authored to the
             # guideline/convention chain: the manuscript template's styles are
@@ -6545,7 +6545,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
         stamp_styles = _manuscript_front_matter_styles(Path(main_tpl))
         if stamp_styles:
             for doc in out_docs:
-                if package_document_role(doc.name, manuscript_names) != "cover":
+                if package_document_role(doc.relative_to(out).as_posix(), manuscript_names) != "cover":
                     continue
                 carried = sorted(_style_usage(doc) & stamp_styles)
                 if carried:
@@ -6561,7 +6561,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
     # the template it was built from defines.
     hf_gap = []
     for doc in out_docs:
-        tpl = template_for_package_file(doc, templates or {}, manuscript_names)
+        tpl = template_for_package_file(doc, templates or {}, manuscript_names, package_root=out)
         if not tpl:
             continue
         gap = _hf_gap(_docx_hf_signature(Path(tpl)), _docx_hf_signature(doc))
@@ -6575,7 +6575,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
     # part name -- a copied template keeps the names; a re-style may rename them).
     derived_gap = []
     for doc in out_docs:
-        tpl = template_for_package_file(doc, templates or {}, manuscript_names)
+        tpl = template_for_package_file(doc, templates or {}, manuscript_names, package_root=out)
         if not tpl:
             continue
         want, unreadable = _protected_template_parts_report(Path(tpl))
@@ -6649,7 +6649,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
             target = mapping.get(_src_key(doc))
             if target is None:
                 continue
-            tpl_for_doc = template_for_package_file(target, templates or {}, manuscript_names)
+            tpl_for_doc = template_for_package_file(target, templates or {}, manuscript_names, package_root=out)
             required = _style_usage(Path(tpl_for_doc)) if tpl_for_doc else set()
             lost = sorted((_style_usage(doc) - _style_usage(target)) & required)
             if lost:
@@ -6661,7 +6661,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
                         + json.dumps(style_use_gap)[:300])
     invented = []
     for doc in out_docs:
-        tpl = template_for_package_file(doc, templates or {}, manuscript_names)
+        tpl = template_for_package_file(doc, templates or {}, manuscript_names, package_root=out)
         if not tpl:
             continue
         extra = sorted(_style_usage(doc) - _defined_styles(Path(tpl)))
@@ -6719,7 +6719,7 @@ def template_rewrite_postcheck(sb: Path, src: Path, templates: dict,
             "documents": [p.name for p in out_docs]}
 
 
-def template_for_package_file(path: Path, templates: dict, manuscript_names=()):
+def template_for_package_file(path: Path, templates: dict, manuscript_names=(), package_root=None):
     """The venue Word template one package DOCX should be rebuilt in.
 
     A cover letter adopts ONLY a cover-letter template (`templates["cover"]`).
@@ -6730,7 +6730,8 @@ def template_for_package_file(path: Path, templates: dict, manuscript_names=()):
     `manuscript_names` is `article_type_manuscript_names(ctx)`: the selected
     article type's own document name is its manuscript, not a letter.
     """
-    role = package_document_role(path.name, manuscript_names)
+    role_path = path.relative_to(package_root).as_posix() if package_root is not None else str(path)
+    role = package_document_role(role_path, manuscript_names)
     if role == "cover":
         cover = templates.get("cover")
         return Path(cover) if cover else None
@@ -6891,8 +6892,8 @@ def rebuild_package_from_templates(templates: dict, src: Path, dest: Path,
             shutil.copy2(p, target)
             files.append({"file": p.relative_to(src).as_posix(), "kind": "copied"})
             continue
-        role = package_document_role(p.name, manuscript_names)
-        tpl = template_for_package_file(p, templates, manuscript_names)
+        role = package_document_role(_rel, manuscript_names)
+        tpl = template_for_package_file(p, templates, manuscript_names, package_root=src)
         if tpl is None and role in ("cover", "other"):
             # A role with no template is carried as authored, not restyled.
             warning = ""
@@ -7154,13 +7155,16 @@ def _format_fix_stage_package(ctx: Ctx, rec: dict, pkg_dir: Path, warns: list,
         The post-backfill PKG-2 re-scan restores the ordering invariant when a
         recovered file reintroduces a dangling reference.
         """
-        if not inp.is_dir() or not pkg_dir.is_dir():
+        if not pkg_dir.is_dir():
             return
-        rec["backfill"] = backfill_missing_files(
-            ctx, rec, [(inp, "", CORPUS_EXCLUDE_TOP)], warns)
-        for problem in rec["backfill"].get("unresolved") or []:
-            errs.append(f"document recovery failed: {problem}")
-        restrip_after_backfill(ctx, rec, pkg_dir, warns)
+        if inp.is_dir():
+            rec["backfill"] = backfill_missing_files(
+                ctx, rec, [(inp, "", CORPUS_EXCLUDE_TOP)], warns)
+            for problem in rec["backfill"].get("unresolved") or []:
+                errs.append(f"document recovery failed: {problem}")
+            restrip_after_backfill(ctx, rec, pkg_dir, warns)
+        if _stage_kind(rec) == "revision_repair":
+            _refresh_repair_package_for_validation(ctx, rec, sb, pkg_dir, inp, warns, errs)
 
     # A stage package is the session's OWN output directory, written inside the
     # sandbox. A symlinked `revised/` (or `rewritten/`, `integrated/`) is not
@@ -9970,7 +9974,7 @@ def is_non_manuscript_rel(rel: str) -> bool:
         # headings and "Figure 1" prose must not satisfy a template requirement
         # or add a caption (F32).
         return True
-    declared = declared_document_role(base)
+    declared = declared_document_role(rel)
     if declared:
         # A declared submission:false document is not submitted prose even
         # when its role would otherwise be measured (F36).

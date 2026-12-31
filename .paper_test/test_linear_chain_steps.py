@@ -141,6 +141,7 @@ def main() -> int:
         vrec["status"] = "done"
         (verify / "AUDIT.json").write_text(json.dumps(
             {"rows": [{"id": "R-1", "file": "m.md", "location": "p1",
+                       "wrong": "old", "correct": "new", "basis": "plan",
                        "evidence": "still present"}], "blocked": []}))
         ctx.save_state()
         ok, verrs, vwarns, _ = nb.postcheck_repair_verify(ctx, vrec)

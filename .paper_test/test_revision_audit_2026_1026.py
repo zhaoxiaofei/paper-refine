@@ -280,8 +280,11 @@ def test_one_row_repair():
 
 def test_verify_warns_without_looping():
     print("\n== a failed verification WARNS for the author and never loops back ==")
+    # A legacy row without an explicit kind is reported as unresolved but
+    # cannot trigger a retry. It still carries all required evidence fields.
     warn_row = json.dumps([{"id": "RP-001", "file": "manuscript.md",
-                            "location": "stub", "evidence": "still broken"}])
+                            "location": "stub", "wrong": "stale", "correct": "fixed",
+                            "basis": "stub plan", "evidence": "still broken"}])
     _, root, r = setup_and_run(
         "rev_audit_warn_",
         env={"PAPER_STUB_REVISION_AUDIT_ROWS": "1",

@@ -751,6 +751,56 @@ def _docx_pdf_target(out_dir: Path, stem: str, latex_targets: set,
         n += 1
 
 
+def _pdf_render_jobs(sources: list, out_root: Path, latex_gaps=None) -> tuple:
+    """Plan collision-resolved LaTeX and DOCX output paths for a corpus."""
+    pkg_sources = [s for s in sources if not s[1]]
+    latex_targets = set()
+    latex_jobs = []
+    for src, _prefix, _excluded in pkg_sources:
+        if not src.is_dir():
+            continue
+        for rel in latex_root_documents(src, gaps=latex_gaps):
+            if rel.split("/", 1)[0] == CODE_DIR:
+                continue
+            out_pdf = Path(out_root) / Path(rel).with_suffix(".pdf")
+            # `main.tex` and `main.ltx` both want `main.pdf`. Give the later
+            # root a path that names its source extension instead of silently
+            # overwriting the first render (F76).
+            if out_pdf.resolve() in latex_targets:
+                _stem, _ext = Path(rel).stem, Path(rel).suffix.lstrip(".")
+                _n = 1
+                while True:
+                    _cand = (Path(out_root) / Path(rel).parent
+                             / (f"{_stem}-{_ext}" + ("" if _n == 1 else f"-{_n}") + ".pdf"))
+                    if _cand.resolve() not in latex_targets:
+                        out_pdf = _cand
+                        break
+                    _n += 1
+            latex_targets.add(out_pdf.resolve())
+            latex_jobs.append((src, rel, out_pdf))
+    # Every DOCX's default render path. A moved-aside name must avoid these:
+    # `main-docx.docx` legitimately renders to `main-docx.pdf`, which is exactly
+    # the name the colliding `main.docx` would otherwise be moved to.
+    docx_defaults = set()
+    files = list_track_files(sources, exts=(".docx",))
+    for f in files:
+        if f["rel"].split("/", 1)[0] == CODE_DIR:
+            continue
+        docx_defaults.add(
+            (Path(out_root) / Path(f["rel"]).with_suffix(".pdf")).resolve())
+    chosen = set()
+    docx_jobs = []
+    for f in files:
+        if f["rel"].split("/", 1)[0] == CODE_DIR:
+            continue
+        out_dir = out_root / Path(f["rel"]).parent
+        out_pdf = _docx_pdf_target(out_dir, f["path"].stem, latex_targets,
+                                   docx_defaults, chosen)
+        chosen.add(out_pdf.resolve())
+        docx_jobs.append((f, out_pdf))
+    return latex_jobs, docx_jobs
+
+
 def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
                    previous: dict = None, skip_existing_in: Path = None) -> list:
     """Compile/convert one (label, sources) set; never raises.
@@ -764,47 +814,12 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
     skip_existing = Path(skip_existing_in) if skip_existing_in is not None else None
     latex_gaps = []
     pkg_sources = [s for s in sources if not s[1]]
-    latex_targets = set()
-    latex_jobs = []
+    latex_jobs, docx_jobs = _pdf_render_jobs(sources, out_root, latex_gaps)
     skipped_latex = set()
-    _used_latex = set()
-    for src, _prefix, _excluded in pkg_sources:
-        if not src.is_dir():
-            continue
-        for rel in latex_root_documents(src, gaps=latex_gaps):
-            if rel.split("/", 1)[0] == CODE_DIR:
-                continue
-            out_pdf = Path(out_root) / Path(rel).with_suffix(".pdf")
-            # `main.tex` and `main.ltx` both want `main.pdf`. Give the later
-            # root a path that names its source extension instead of silently
-            # overwriting the first render (F76).
-            if out_pdf.resolve() in _used_latex:
-                _stem, _ext = Path(rel).stem, Path(rel).suffix.lstrip(".")
-                _n = 1
-                while True:
-                    _cand = (Path(out_root) / Path(rel).parent
-                             / (f"{_stem}-{_ext}" + ("" if _n == 1 else f"-{_n}") + ".pdf"))
-                    if _cand.resolve() not in _used_latex:
-                        out_pdf = _cand
-                        break
-                    _n += 1
-            _used_latex.add(out_pdf.resolve())
-            latex_targets.add(out_pdf.resolve())
-            if skip_existing is not None:
-                if (skip_existing / out_pdf.relative_to(out_root)).exists():
-                    skipped_latex.add(rel)
-                    continue
-            latex_jobs.append((src, rel, out_pdf))
-    # Every DOCX's default render path. A moved-aside name must avoid these:
-    # `main-docx.docx` legitimately renders to `main-docx.pdf`, which is exactly
-    # the name the colliding `main.docx` would otherwise be moved to.
-    docx_defaults = set()
-    for f in list_track_files(sources, exts=(".docx",)):
-        if f["rel"].split("/", 1)[0] == CODE_DIR:
-            continue
-        docx_defaults.add(
-            (Path(out_root) / Path(f["rel"]).with_suffix(".pdf")).resolve())
-    chosen = set()
+    if skip_existing is not None:
+        skipped_latex = {rel for _, rel, pdf in latex_jobs
+                         if (skip_existing / pdf.relative_to(out_root)).exists()}
+        latex_jobs = [job for job in latex_jobs if job[1] not in skipped_latex]
     # latex_jobs was built in exactly this iteration order; an iterator keeps
     # duplicate (src, rel) entries from collapsing in a dict.
     _latex_jobs = iter(latex_jobs)
@@ -860,15 +875,10 @@ def render_pdf_set(ctx: Ctx, label: str, sources: list, out_root: Path,
                     # whether the bytes on disk are the compiler's or gs's.
                     rec["pdf_distill"] = res.get("pdf_distill")
             docs.append(rec)
-    for f in list_track_files(sources, exts=(".docx",)):
-        if f["rel"].split("/", 1)[0] == CODE_DIR:
-            continue
+    for f, out_pdf in docx_jobs:
         docx = f["path"]
         rel = f["rel"]
         out_dir = out_root / Path(rel).parent
-        out_pdf = _docx_pdf_target(out_dir, docx.stem, latex_targets,
-                                   docx_defaults, chosen)
-        chosen.add(out_pdf.resolve())
         if skip_existing is not None:
             if (skip_existing / out_pdf.relative_to(out_root)).exists():
                 continue

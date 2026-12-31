@@ -2628,7 +2628,8 @@ def single_judge_resolution_gap(judges_list, chain_on: bool,
             f"repaired candidate: the revision-audit chain adds `a{{k}}r` to the field, "
             f"the two candidates differ by a handful of characters, and the panel's "
             f"raw defect census counts the same row across comparison directions; the "
-            f"pre/post pair panel is resolved by `--post-repair-judge` sessions. Plan at "
+            f"revision pre/post pair reuses the `--judges` sessions; "
+            f"`--post-repair-judge` controls the champion repair panel. Plan at "
             f"least 2 judge sessions per version for a round whose champion must be "
             f"resolved at that granularity.")
 

@@ -134,13 +134,18 @@ def latex_source_text(text: str) -> str:
             kept.append("")
             continue
         if in_verbatim is not None:
-            if re.search(r"\\end\s*\{" + re.escape(in_verbatim) + r"\}", line):
-                in_verbatim = None
-            kept.append("")
-            continue
+            end = re.search(r"\\end\s*\{" + re.escape(in_verbatim) + r"\}", line)
+            if end is None:
+                kept.append("")
+                continue
+            in_verbatim = None
+            line = line[end.end():]
         # Inline verbatim is not source content. Blank it BEFORE the comment
         # scan, because a `%` inside the sample is still sample text.
-        line = TEX_INLINE_VER_RE.sub("", line)
+        line = TEX_INLINE_VER_RE.sub(
+            lambda m: (" " if m.start() and m.end() < len(line)
+                       and not line[m.start() - 1].isspace()
+                       and not line[m.end()].isspace() else ""), line)
         # Strip the comment BEFORE looking for the environment fence: a
         # commented-out `% \begin{verbatim}` used to blank the rest of the file.
         line = strip_tex_comment(line)
@@ -247,7 +252,7 @@ def strip_latex(text: str) -> str:
     # `cite`: the biblatex-prefixed commands (`\nocite`, `\autocite`,
     # `\parencite`, `\textcite`, `\footcite`) and the capitalized natbib forms
     # (`\Cite`, `\Citet`, `\Citep`) used to leave their keys as prose.
-    text = re.sub(r"\\(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref|label|url|href)\s*"
+    text = re.sub(r"\\(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref|label|url|href)\*?\s*"
                   r"(?:\[[^\[\]]*\]\s*)*\{[^{}]*\}", " ", text, flags=re.I)
     text = TEX_INLINE_VERBATIM.sub(" ", text)
     text = TEX_INLINE_VERB.sub(" ", text)
@@ -261,8 +266,10 @@ def strip_latex(text: str) -> str:
                   flags=re.I)
     text = re.sub(r"\\fcolorbox\s*(?:\[[^\[\]]*\]\s*)*\{[^{}]*\}\s*\{[^{}]*\}",
                   " ", text, flags=re.I)
-    text = re.sub(r"\\(?:color|pagecolor|definecolor)\s*(?:\[[^\[\]]*\]\s*)*"
-                  r"(?:\{[^{}]*\}\s*){1,3}", " ", text, flags=re.I)
+    text = re.sub(r"\\(?:color|pagecolor)\s*(?:\[[^\[\]]*\]\s*)*\{[^{}]*\}",
+                  " ", text, flags=re.I)
+    text = re.sub(r"\\definecolor\s*(?:\[[^\[\]]*\]\s*)*"
+                  r"(?:\{[^{}]*\}\s*){3}", " ", text, flags=re.I)
     # Inline and single-line display math (`$p<0.05$`, `\(x\)`, `\[x\]`) is not
     # prose; only the command names used to be stripped, so the body's tokens
     # were counted.
@@ -273,7 +280,9 @@ def strip_latex(text: str) -> str:
                   r"\\\([\s\S]*?\\\)", " ",
                   text)
     text = re.sub(r"\\[a-zA-Z@]+\*?", " ", text)
-    return re.sub(r"\s+", " ", text.replace("{", " ").replace("}", " ")).strip()
+    # Escaped literal braces are visible punctuation; grouping braces are not.
+    text = re.sub(r"\\([{}])|[{}]", lambda m: m.group(1) or " ", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 ABSTRACT_HEAD = re.compile(

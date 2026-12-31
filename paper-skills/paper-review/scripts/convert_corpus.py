@@ -1254,6 +1254,8 @@ ROW_RE = re.compile(
 SHEET_TAG_RE = re.compile(rf"<{_XLSX_PFX}sheet\b[^>]*/?>")
 _XLSX_SI_RE = re.compile(
     rf"<(?P<pfx>{_XLSX_PFX})si\b[^>]*>(.*?)</(?P=pfx)si>", re.S)
+_XLSX_PHONETIC_RE = re.compile(
+    rf"<(?P<pfx>{_XLSX_PFX})rPh\b[^>]*>(.*?)</(?P=pfx)rPh>", re.S)
 _XLSX_T_RE = re.compile(
     rf"<(?P<pfx>{_XLSX_PFX})t\b(?:\s[^>]*)?>(.*?)</(?P=pfx)t>", re.S)
 _XLSX_V_RE = re.compile(
@@ -1263,6 +1265,7 @@ _XLSX_F_RE = re.compile(
 _XLSX_IS_RE = re.compile(rf"<{_XLSX_PFX}is\b[^>]*>")
 _XLSX_F_OPEN_RE = re.compile(rf"<{_XLSX_PFX}f(?=\s|>)")
 _XLSX_V_OPEN_RE = re.compile(rf"<{_XLSX_PFX}v(?=[\s/>])")
+_XLSX_V_EMPTY_RE = re.compile(rf"<{_XLSX_PFX}v\b[^>]*\s*/>")
 _XLSX_REL_RE = re.compile(rf"<{_XLSX_PFX}Relationship\b[^>]*/?>")
 
 
@@ -1297,34 +1300,67 @@ def _xlsx_part(z, name):
     return data
 
 
-def _xlsx_shared_strings(z):
+def _xlsx_xml_text(raw: bytes, part: str, notes: list):
+    """Decode UTF-8/UTF-16 SpreadsheetML, reporting an unusable part explicitly."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encoding = "utf-16"
+    elif raw.startswith(b"<\x00"):
+        encoding = "utf-16-le"
+    elif raw.startswith(b"\x00<"):
+        encoding = "utf-16-be"
+    else:
+        encoding = "utf-8-sig"
+    try:
+        text = raw.decode(encoding)
+        declared = re.match(r"<\?xml\s+[^?]*encoding\s*=\s*(['\"])([^'\"]+)\1", text, re.I)
+        if declared and declared.group(2).lower().replace("_", "-") not in (
+                "utf-8", "utf8", "utf-16", "utf-16le", "utf-16be", "utf-16-le", "utf-16-be"):
+            raise ValueError("unsupported XML encoding " + declared.group(2))
+        return text
+    except (UnicodeError, ValueError) as exc:
+        notes.append(f"xlsx-partial: {part}: unusable XML encoding ({exc})")
+        return None
+
+
+def _xlsx_shared_strings(z, notes=None):
     shared = []
     if "xl/sharedStrings.xml" in z.namelist():
         _raw = _xlsx_part(z, "xl/sharedStrings.xml")
         if _raw is None:
             return shared
-        ss = _raw.decode("utf-8", errors="replace")
+        ss = _xlsx_xml_text(_raw, "xl/sharedStrings.xml", notes if notes is not None else [])
+        if ss is None:
+            return shared
         for si in _XLSX_SI_RE.finditer(ss):
             # Shared strings carry XML entities ("A&amp;B", "caf&eacute;") and
             # may use a prefixed SpreadsheetML namespace (F19); collect every
             # text run under <si>, including rich-text runs.
             shared.append(_xlsx_unescape(_html_unescape(
-                "".join(m.group(2) for m in _XLSX_T_RE.finditer(si.group(2))))))
+                "".join(m.group(2) for m in _XLSX_T_RE.finditer(
+                    _XLSX_PHONETIC_RE.sub("", si.group(2)))))))
     return shared
 
 
-def _xlsx_sheet_plan(z):
+def _xlsx_sheet_plan(z, notes=None):
     """[(sheet name, worksheet path)] in workbook order, via the rels map."""
+    notes = notes if notes is not None else []
     _wb = _xlsx_part(z, "xl/workbook.xml")
     if _wb is None:
+        notes.append("xlsx-partial: xl/workbook.xml unavailable; sheet metadata not rendered")
         return []
-    wb = _wb.decode("utf-8", errors="replace")
-    rels = {}
+    wb = _xlsx_xml_text(_wb, "xl/workbook.xml", notes)
+    if wb is None:
+        return []
+    rels, non_tabular = {}, {}
     if "xl/_rels/workbook.xml.rels" in z.namelist():
         _rx = _xlsx_part(z, "xl/_rels/workbook.xml.rels")
         if _rx is None:
+            notes.append("xlsx-partial: xl/_rels/workbook.xml.rels unavailable; "
+                         "sheet relationships not rendered")
             return []
-        rx = _rx.decode("utf-8", errors="replace")
+        rx = _xlsx_xml_text(_rx, "xl/_rels/workbook.xml.rels", notes)
+        if rx is None:
+            return []
         for m in _XLSX_REL_RE.finditer(rx):
             tag = m.group(0)
             rid = _xlsx_attr(tag, "Id", prefixed=True)
@@ -1332,21 +1368,30 @@ def _xlsx_sheet_plan(z):
             typ = _xlsx_attr(tag, "Type", prefixed=True)
             if not (rid and tgt):
                 continue
-            if typ and "worksheet" not in typ:
-                continue
             t = tgt.replace("\\", "/")
             if t.startswith("/"):
                 t = t.lstrip("/")
             elif not t.startswith("xl/"):
                 t = "xl/" + t
-            rels[rid] = t
+            kind = (typ or "").rsplit("/", 1)[-1]
+            if kind in ("chartsheet", "dialogsheet"):
+                non_tabular[rid] = (kind, t)
+            elif not typ or kind == "worksheet":
+                rels[rid] = t
     plan = []
     for m in SHEET_TAG_RE.finditer(wb):
         tag = m.group(0)
         name = _xlsx_attr(tag, "name", prefixed=True)
         rid = _xlsx_attr(tag, "id", prefixed=True)
-        plan.append((_html_unescape(name) if name else None,
-                     rels.get(rid) if rid else None))
+        name = _html_unescape(name) if name else None
+        if rid in non_tabular:
+            kind, target = non_tabular[rid]
+            if target in z.namelist():
+                notes.append(f"xlsx-non-tabular: sheet {name!r} ({kind}) is outside tabular extraction")
+            else:
+                notes.append(f"xlsx-partial: sheet {name!r} targets a missing part {target}")
+            continue
+        plan.append((name, rels.get(rid) if rid else None))
     return plan
 
 
@@ -1388,6 +1433,8 @@ def _xlsx_cell_value(attrs, body, shared):
     if body is None:
         return ""
     cell_type = _xlsx_attr(attrs or "", "t", prefixed=True) or ""
+    # Phonetic annotations are pronunciation metadata, not displayed cell text.
+    body = _XLSX_PHONETIC_RE.sub("", body)
     # A rich inline string is a sequence of runs; taking only the first <t>
     # silently truncated the cell (F31).
     if _XLSX_IS_RE.search(body):
@@ -1399,6 +1446,8 @@ def _xlsx_cell_value(attrs, body, shared):
         return _xlsx_unescape(_html_unescape(tm.group(2)))
     vm = _XLSX_V_RE.search(body)
     if not vm:
+        if cell_type in ("str", "inlineStr") and _XLSX_V_EMPTY_RE.search(body):
+            return ""                 # a typed cached empty string
         # A FORMULA cell without a cached result (the producer did not
         # recalculate before saving) used to become an empty string -- exactly
         # the same as a genuinely blank cell. Keep the formula in the corpus and
@@ -1433,7 +1482,7 @@ def _xlsx_cell_value(attrs, body, shared):
         # A dangling index is corruption, not a blank cell: keep it visible so
         # the evidence view cannot silently lose the value (F-082).
         return "[dangling shared-string index: %d]" % idx
-    return v
+    return _xlsx_unescape(v) if cell_type == "str" else v
 
 
 CELL_REF_RE = re.compile(r"^\s*([A-Za-z]{1,3})(\d{1,7})\s*$")
@@ -1492,7 +1541,7 @@ def _xlsx_cached_formulas(row_xml: str, shared) -> list:
         if not value or value.startswith("[uncached formula"):
             continue
         formula = _xlsx_unescape(_html_unescape(fm.group(2))).strip().lstrip("=")
-        out.append("%s =%s -> %s" % (ref if ref else "?", formula, value))
+        out.append("%s =%s -> %s" % (ref if ref else "?", formula, _xlsx_escape_cell(value)))
     return out
 
 
@@ -1500,9 +1549,9 @@ def xlsx_to_text(path: str) -> tuple:
     notes = []
     try:
         with zipfile.ZipFile(path) as z:
-            shared = _xlsx_shared_strings(z)
+            shared = _xlsx_shared_strings(z, notes)
             names = z.namelist()
-            plan = _xlsx_sheet_plan(z)
+            plan = _xlsx_sheet_plan(z, notes)
             known = {p for _n, p in plan if p in names}
             leftovers = [n for n in sorted(n for n in names
                                             if re.match(r"xl/worksheets/sheet\d+\.xml$", n))
@@ -1522,6 +1571,7 @@ def xlsx_to_text(path: str) -> tuple:
             for p in leftovers:
                 resolved.append((None, p))
             lines = []
+            recovered = False
             for name, sf in resolved:
                 sname = name or sf
                 lines.append("### corpus-marker: sheet: %s" % _xlsx_escape_cell(sname))
@@ -1532,9 +1582,13 @@ def xlsx_to_text(path: str) -> tuple:
                                  % (sf, MAX_DOCX_PART_BYTES))
                     lines.append("### corpus-marker: sheet-data omitted: %s" % _xlsx_escape_cell(sname))
                     continue
-                sh = _raw_sheet.decode("utf-8", errors="replace")
+                sh = _xlsx_xml_text(_raw_sheet, sf, notes)
+                if sh is None:
+                    lines.append("### corpus-marker: sheet-data omitted: %s" % _xlsx_escape_cell(sname))
+                    continue
                 try:
                     _ET.fromstring(sh)
+                    recovered = True
                 except _ET.ParseError as e:
                     # The row regex below can still salvage complete rows, but a
                     # malformed part is a PARTIAL conversion and must say so
@@ -1566,6 +1620,7 @@ def xlsx_to_text(path: str) -> tuple:
                     row_idx = (_row_no if _row_no is not None else
                                (max(r[0] for r in rows) + 1 if rows else 1))
                     rows.append((row_idx, cells))
+                    recovered = True
                     max_col = max(max_col, max(cells))
                 # pad every row to the widest column so a sparse row (data only in
                 # column C, or a merged/omitted cell) cannot silently shift values
@@ -1591,7 +1646,11 @@ def xlsx_to_text(path: str) -> tuple:
                     notes.append("xlsx-partial: %s: a cell references a shared string "
                                  "outside the shared-string table" % sf)
             if not resolved:
-                notes.append("xlsx-unreadable: no workbook/worksheet parts found")
+                if (not any(n.startswith("xlsx-non-tabular:") for n in notes)
+                        or any(n.startswith("xlsx-partial:") for n in notes)):
+                    notes.append("xlsx-unreadable: no workbook/worksheet parts found")
+            elif not recovered:
+                notes.append("xlsx-unreadable: no readable worksheet or complete row recovered")
             return "\n".join(lines), notes
     except Exception as e:
         notes.append("xlsx-unreadable: %s" % e)
@@ -2038,8 +2097,12 @@ def convert_one(path: str, rel: str) -> dict:
             status = "converted-partial" if text else "failed"
     elif ext == ".xlsx":
         text, notes = xlsx_to_text(path)
-        status = "converted" if text else ("converted-empty"
-                                           if any("unreadable" not in n for n in notes) else "failed")
+        if any(n.startswith("xlsx-unreadable:") for n in notes):
+            status = "failed"
+        elif any(n.startswith("xlsx-partial:") for n in notes):
+            status = "converted-partial"
+        else:
+            status = "converted" if text else "converted-empty"
     elif ext == ".doc":
         status = "needs-conversion-to-docx"
         notes.append(".doc is legacy binary — convert to .docx before editing; treat as read-only here")

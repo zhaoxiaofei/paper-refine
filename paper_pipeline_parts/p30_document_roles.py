@@ -53,6 +53,9 @@ def document_path_without_token(path) -> str:
     stops depending on the token pass, and two roots' manifests are comparable.
     """
     text = str(path or "").replace("\\", "/").strip()
+    # Collapse harmless current-directory spelling without masking traversal.
+    if text and ".." not in text.split("/"):
+        text = posixpath.normpath(text)
     head, _, name = text.rpartition("/")
     # Use the SAME identity the written-surface lookup uses (`document_role_key`
     # for documents, the conservative token-stripped basename otherwise), so a
@@ -120,8 +123,8 @@ def validate_document_items(documents) -> tuple:
             problems.append(f"documents[{i}]: unknown role {role!r} "
                             f"(accepted: {', '.join(document_role_vocabulary())})")
             continue
-        _rel = path.replace("\\", "/")
-        if _rel.startswith("/") or ".." in _rel.split("/"):
+        _rel = strip_leading_dot_slash(path.replace("\\", "/"))
+        if _rel.startswith("/") or re.match(r"^[A-Za-z]:", _rel) or ".." in _rel.split("/"):
             # The manifest is a PACKAGE-relative map. An absolute or traversing
             # entry would name a file outside the sandbox the stages may read.
             problems.append(f"documents[{i}]: {path!r} is not package-relative")
@@ -239,9 +242,8 @@ def refuse_broken_document_roles(ctx, command: str) -> None:
 def declared_document_role(rel) -> tuple:
     """(role, submission) for a package path the run DECLARED, else ().
 
-    Matching goes through `document_role_key`, so a declared path keeps
-    matching the same document after a stage appends a `-0x…` revision token to
-    its file name.
+    Match the package-relative path, folding the filename's revision token.
+    A basename alone cannot establish the identity of a file in a directory.
     """
     if not _DOCUMENT_ROLE_MAP:
         return ()
@@ -249,7 +251,8 @@ def declared_document_role(rel) -> tuple:
     if not key:
         return ()
     entry = _DOCUMENT_ROLE_MAP.get(key)
-    return (entry[0], entry[1]) if entry else ()
+    return ((entry[0], entry[1])
+            if entry and document_path_without_token(rel) == entry[2] else ())
 
 
 _LEGACY_MARKER_BYTES_RE = re.compile(rb"\[\s*AUTHOR(?:\s+|\s*-\s*)TO(?:\s+|\s*-\s*)COMPLETE", re.I)

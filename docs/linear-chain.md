@@ -79,7 +79,9 @@ repair run's `revised_postrepair/` (the pre-acceptance repair edits
   blocked work withholds `a{k}r` from the judge field and records the unresolved reasons.
   A failed repair leaves the verification blocked
   and the round incomplete; it never admits `a{k}r`.
-* Pruning archives the chain verdict so a later `decide` can replay it.
+* A fresh verification postcheck (including a recheck) requires the recorded repaired package,
+  base and revision-audit input manifests when hash checks are enabled. Pruning archives the
+  finalized chain verdict so a later `decide` can replay it, including legacy finalized verdicts.
 
 ## Tests
 

@@ -24,7 +24,7 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
                     rule: str = None, judge_kind: str = "judge",
                     judges_override: int = None,
                     base_rep_override: str = None,
-                    pair_key: str = None) -> dict:
+                    pair_key: str = None, projection_of=None) -> dict:
     """Collect the round's directed scores into each version's own frame.
 
     D1  V's own judges contribute score(V vs W) to V["own"][W]; W's judges
@@ -51,6 +51,7 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
         version it started from.
     """
     field_ids = list(field_ids)
+    excluded = set(projection_of or ()) - set(field_ids)
     k0 = len(field_ids)
     slot_problems = set()          # versions whose panel has a dup/missing opponent
     sheet_slots = {}               # (target, judge index) -> set(opponents seen)
@@ -63,7 +64,7 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
         rule = vs_original_rule_of(ctx)
     judges = (int(judges_override) if judges_override is not None
               else round_judges(ctx, r))
-    selection = ([] if base_rep_override is not None
+    selection = ([] if base_rep_override is not None and judge_kind != "judge"
                  else judge_selection(ctx, r))          # empty = every session runs
     # Which judges run for each version (`--only` may select only some).
     per_judges = {vid: (judges if not selection
@@ -73,7 +74,7 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     # row in `per_judges`; the old expectation then became 0 for every version
     # and a zero-score panel read as complete (F21). It is an unresolved gap.
     selection_unresolved = sorted({str(v) for v, _k in selection}
-                                  - {str(v) for v in field_ids}) if selection else []
+                                  - {str(v) for v in field_ids} - excluded) if selection else []
     diags = {"sheets_used": 0, "sheets_expected": sum(per_judges.values()),
              "scores_collected": 0, "unresolved": [], "incomplete_sheets": [],
              "superseded_sheets": [], "out_of_range_sheets": [],
@@ -104,7 +105,7 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
     # skipped for exactly the same reason.
     sheets = []
     for rec in ctx.runs(kind=judge_kind, round_no=r):
-        if rec.get("status") != "done":
+        if rec.get("status") != "done" or rec.get("target_id") in excluded:
             continue
         if pair_key is not None:
             # A pair panel owns only the sheets materialized for ITS pair; the
@@ -210,6 +211,8 @@ def aggregate_round(ctx: Ctx, r: int, field_ids: list, dedup: str = None,
             # Case/whitespace-normalised: a judge typing 'V1' means the label
             # 'v1' it was issued, and the panel must not lose the comparison.
             opp = lm.get(_norm_opponent_label(label))
+            if opp in excluded:
+                continue
             if opp is None or opp not in per or opp == vid or not is_int(score):
                 diags["unresolved"].append(
                     f"{rec['id']}: comparison for label {label!r} could not be resolved")
@@ -815,7 +818,8 @@ def materialize_revision_pair_panels(ctx: Ctx, r: int, agg: dict, field: list) -
         if pre not in field_ids or post not in field_ids:
             continue
         try:
-            pair_agg = aggregate_round(ctx, r, [pre, post])
+            pair_agg = aggregate_round(ctx, r, [pre, post], base_rep_override=pre,
+                                       projection_of=field_ids)
             panels[f"revision_a{j + 1}"] = record_audit_pair_panel(
                 ctx, r, f"revision_a{j + 1}", pre, post, pair_agg,
                 label=f"revision audit: {pre} vs {post}",
@@ -4645,7 +4649,20 @@ _TEX_INCLUDE_CMD_RE = re.compile(
     r'\\(?:input|include)\s*\{([^{}]+)\}|\\input\s+(?:"([^"\n]+)"|([^\s{}\\]+))')
 
 
-def _repair_tex_include_families(pkg: Path, files, seeds: set) -> set:
+_TEX_COMPILE_INPUT_RE = re.compile(
+    r"\\(addbibresource|bibliography|bibliographystyle|usepackage|RequirePackage|"
+    r"documentclass|LoadClass|includegraphics|includesvg|includepdf)\*?\s*"
+    r"(?:\[[^\[\]]*\]\s*)*\{([^{}]+)\}")
+_TEX_COMPILE_INPUT_EXTS = {
+    "addbibresource": (".bib",), "bibliography": (".bib",),
+    "bibliographystyle": (".bst",), "usepackage": (".sty",),
+    "RequirePackage": (".sty",), "documentclass": (".cls",), "LoadClass": (".cls",),
+    "includegraphics": (".pdf", ".png", ".jpg", ".jpeg", ".eps"),
+    "includesvg": (".svg",), "includepdf": (".pdf",),
+}
+
+
+def _repair_tex_include_families(pkg: Path, files, seeds: set, *, compile_inputs=False) -> set:
     """Stem families of TeX masters that (transitively) \\input a confirmed source.
 
     A combined PDF such as the SI (suppAll.pdf) compiles a master .tex whose
@@ -4653,56 +4670,64 @@ def _repair_tex_include_families(pkg: Path, files, seeds: set) -> set:
     matches the master, not the fragment, so the derived-render allowlist needs
     the include closure to admit the rebuilt PDF.
     """
-    tex_by_family = {}
-    for rel in sorted(files):
-        if Path(str(rel)).suffix.lower() in (".tex", ".ltx"):
-            fam = _repair_stem_family(rel)
-            if fam:
-                tex_by_family.setdefault(fam, rel)
+    files = list(files)
+    tex_files = [rel for rel in sorted(files)
+                 if Path(str(rel)).suffix.lower() in (".tex", ".ltx")]
+    available = {}
+    for rel in (files if compile_inputs else tex_files):
+        available.setdefault(_repair_identity_rel(rel), []).append(rel)
     dependents = {}
-    for fam, rel in tex_by_family.items():
+    # Executable inputs can themselves refer to other compile inputs. Follow
+    # those references without interpreting bibliography or graphics data as TeX.
+    pending_sources = deque(tex_files)
+    seen_sources = set(tex_files)
+    while pending_sources:
+        rel = pending_sources.popleft()
+        identity = _repair_identity_rel(rel)
         try:
             raw = read_text_bounded(Path(pkg) / rel) or ""
         except Exception:                                           # noqa: BLE001
             raw = ""
-        # Strip TeX comments (% to end of line) without eating \%.
-        clean_lines = []
-        for line in raw.splitlines():
-            out, i = [], 0
-            while i < len(line):
-                ch = line[i]
-                if ch == "\\" and i + 1 < len(line):
-                    out.append(line[i:i + 2])
-                    i += 2
-                    continue
-                if ch == "%":
-                    break
-                out.append(ch)
-                i += 1
-            clean_lines.append("".join(out))
-        for m in _TEX_INCLUDE_CMD_RE.finditer("\n".join(clean_lines)):
-            arg = next(value for value in m.groups() if value is not None).strip().strip("\"'")
+        # The renderer and dependency scanner agree on executed source.
+        clean = _strip_tex_if_false(_word_rules.latex_source_text(raw))
+        refs = [(next(value for value in m.groups() if value is not None),
+                 (".tex", ".ltx"), True)
+                for m in _TEX_INCLUDE_CMD_RE.finditer(clean)]
+        if compile_inputs:
+            for m in _TEX_COMPILE_INPUT_RE.finditer(clean):
+                extensions = _TEX_COMPILE_INPUT_EXTS[m.group(1)]
+                executable = extensions in ((".sty",), (".cls",))
+                refs.extend((arg, extensions, executable) for arg in m.group(2).split(","))
+        for arg, extensions, executable in refs:
+            arg = arg.strip().strip("\"'")
             if not arg or arg.startswith("/"):
                 continue
             # The renderer searches both the package root and the source
             # directory. Track both matches when the reference is ambiguous.
             for rel_cand in (arg, posixpath.join(posixpath.dirname(rel), arg)):
                 rel_cand = posixpath.normpath(rel_cand)
-                cand_fam = _repair_stem_family(rel_cand)
-                if cand_fam in tex_by_family:
-                    dependents.setdefault(cand_fam, set()).add(fam)
-                elif Path(arg).suffix.lower() not in (".tex", ".ltx"):
-                    cand_fam = _repair_stem_family(rel_cand + ".tex")
-                    if cand_fam in tex_by_family:
-                        dependents.setdefault(cand_fam, set()).add(fam)
-    affected = set(seeds)
+                candidates = [_repair_identity_rel(rel_cand)]
+                if Path(arg).suffix.lower() not in extensions:
+                    candidates.extend(_repair_identity_rel(rel_cand + ext) for ext in extensions)
+                for candidate in candidates:
+                    if candidate in available:
+                        dependents.setdefault(candidate, set()).add(identity)
+                        if compile_inputs and executable:
+                            for source in available[candidate]:
+                                if source not in seen_sources:
+                                    seen_sources.add(source)
+                                    pending_sources.append(source)
+    affected = (set(seeds) if compile_inputs else
+                {rel for rel in available if _repair_stem_family(rel) in seeds})
     pending = deque(affected)
     while pending:
         for family in dependents.get(pending.popleft(), ()):
             if family not in affected:
                 affected.add(family)
                 pending.append(family)
-    return affected
+    if compile_inputs:
+        return affected
+    return set(seeds) | {_repair_stem_family(rel) for rel in affected}
 
 
 def _repair_token_move_ok(src: str, dst: str, package_token: str = "") -> bool:
@@ -4725,6 +4750,38 @@ def _repair_token_move_ok(src: str, dst: str, package_token: str = "") -> bool:
         # the package token differed, escaping the unplanned-change gate.
         return match.group(0).lstrip("-_").lower() == str(package_token).lower()
     return True
+
+
+def _repair_verify_baseline_problems(rec: dict) -> list:
+    errs = []
+    if not hash_checks_skipped():
+        manifest = rec.get("inputs_manifest")
+        for area in (REPAIR_POST_DIR, "base", "revision_audit"):
+            baseline = manifest.get(area) if isinstance(manifest, dict) else None
+            if not isinstance(baseline, dict) or not isinstance(baseline.get("files"), dict):
+                errs.append(f"repair verification is missing its recorded {area}/ input baseline")
+    return errs
+
+
+def _repair_verify_schema_problems(rows: list, blocked: list) -> list:
+    errs = []
+    required = ("id", "file", "location", "wrong", "correct", "basis", "evidence")
+    for i, row in enumerate(rows, 1):
+        if (not isinstance(row, dict)
+                or any(not isinstance(row.get(key), str) for key in required)
+                or any(not row[key].strip() for key in ("id", "file", "location", "basis", "evidence"))
+                or not (row["wrong"].strip() or row["correct"].strip())
+                or row.get("kind", "unresolved") not in ("unresolved", "regression")):
+            errs.append(f"AUDIT.json rows[{i - 1}] is missing structured verification evidence")
+    for i, item in enumerate(blocked):
+        try:
+            # The verifier prompt explicitly allows a blocked prerequisite.
+            if isinstance(item, dict) and not item.get("issue") and isinstance(item.get("prerequisite"), str):
+                item = dict(item, issue=item["prerequisite"])
+            _normalize_blocked_item(item)
+        except ValueError as exc:
+            errs.append(f"AUDIT.json blocked[{i}] is malformed: {exc}")
+    return errs
 
 
 def repair_verify_reason_lines(rows, blocked) -> list:
@@ -4761,11 +4818,21 @@ def _repair_verify_retry_errors(ctx: Ctx, verify: dict, repair: dict) -> list:
     if (not isinstance(verdict, dict) or not verdict.get("rows")
             or not isinstance(inputs, dict) or not inputs.get(REPAIR_POST_DIR)):
         return []
-    completed = read_json(ctx.sandbox_of(verify) / "AUDIT.json", revive=False, lenient=True)
+    sb = ctx.sandbox_of(verify)
+    completed = read_json(sb / "AUDIT.json", revive=False, lenient=True)
     if not isinstance(completed, dict) or not isinstance(completed.get("rows"), list):
         return []
+    # A retry consumes the verified plan, so both its pin and the repaired
+    # package must still match the staged inputs.
+    if not inputs.get("revision_audit") or input_mismatches(ctx, verify):
+        return []
+    plan = {row["id"]: row for row in (_revision_plan_rows(sb, REPAIR_POST_DIR) or [])}
     pkg = ctx.sandbox_of(repair) / REPAIR_POST_DIR
+    checked = sb / REPAIR_POST_DIR
     ledger = _repair_ledger_entries(pkg)
+    files = {path.relative_to(checked).as_posix() for path in _iter_tree_files(checked)
+             if not path.is_symlink() and not is_evidence_rel(path.relative_to(checked).as_posix())}
+    pdf_owners = None
     errors = []
     for row in completed["rows"]:
         if not isinstance(row, dict) or row.get("kind") not in ("unresolved", "regression"):
@@ -4778,6 +4845,30 @@ def _repair_verify_retry_errors(ctx: Ctx, verify: dict, repair: dict) -> list:
         if (disposition != "confirmed"
                 or not all((file, location, basis, evidence)) or wrong == correct):
             continue
+        rel = _package_rel_under_revised(file)
+        if rid not in plan or _unsafe_package_rel(rel):
+            continue
+        if rel not in files:
+            # The plan/verification may cite the stable pre-token document name.
+            # Resolve only when exactly one staged file has that identity.
+            matches = [path for path in files if _repair_identity_rel(path) == _repair_identity_rel(rel)]
+            if len(matches) != 1:
+                continue
+            rel = matches[0]
+        plan_file = _repair_identity_rel(plan[rid]["file"])
+        if _repair_identity_rel(rel) != plan_file:
+            if Path(rel).suffix.lower() != ".pdf":
+                continue
+            if pdf_owners is None:
+                latex_jobs, docx_jobs = _pdf_render_jobs([(checked, "", CORPUS_EXCLUDE_TOP)], checked)
+                pdf_owners = {pdf.relative_to(checked).as_posix(): _repair_identity_rel(src_rel)
+                              for _, src_rel, pdf in latex_jobs}
+                pdf_owners.update({pdf.relative_to(checked).as_posix(): _repair_identity_rel(f["rel"])
+                                   for f, pdf in docx_jobs})
+            owner = pdf_owners.get(rel)
+            if owner is None or owner not in _repair_tex_include_families(
+                    checked, files, {plan_file}, compile_inputs=True):
+                continue
         errors.append(redact_secrets(
             f"{verify['id']} reported {row['kind']} for {rid} in {file} ({location}). "
             f"Found {wrong!r}; expected {correct!r}. Basis: {basis}. Evidence: {evidence}"))

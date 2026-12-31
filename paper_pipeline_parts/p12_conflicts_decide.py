@@ -841,7 +841,7 @@ def _pkg3_prose_document(rel: str) -> bool:
     if not name.lower().endswith((".docx", ".tex", ".ltx", ".pdf",
                                    ".md", ".markdown", ".txt")):
         return False
-    role = package_document_role(base)
+    role = package_document_role(name)
     if role in ("main", "cover"):
         return True
     return bool(PKG3_PROSE_NAME_RE.search(base))
@@ -1962,11 +1962,11 @@ def scan_form_software_coverage(root: Path, limit: int = 12) -> list:
         if ("reporting" in low and "summary" in low) and p.suffix.lower() in (
                 ".pdf", ".docx", ".doc"):
             forms.append(p)
-        elif p.suffix.lower() == ".docx" and package_document_role(p.name) == "main" \
+        elif p.suffix.lower() == ".docx" and package_document_role(p.relative_to(root).as_posix()) == "main" \
                 and not ("reporting" in low and "summary" in low):
             mains.append(p)
         elif p.suffix.lower() in (".pdf", ".tex", ".ltx", ".md", ".txt") \
-                and package_document_role(p.name) == "main" \
+                and package_document_role(p.relative_to(root).as_posix()) == "main" \
                 and not ("reporting" in low and "summary" in low):
             # A LaTeX/PDF/Markdown main text carries the Software paragraph
             # this check compares against, but the DOCX-only reader cannot
@@ -2222,7 +2222,7 @@ def scan_form_method_conflicts(root: Path, texts=None, limit: int = 8) -> list:
              if "reporting" in rel.lower() and "summary" in rel.lower()]
     method_texts = [(rel, text) for rel, _paras, text in docs
                     if rel not in {f[0] for f in forms}
-                    and package_document_role(Path(rel).name) == "main"]
+                    and package_document_role(rel) == "main"]
     if not forms or not method_texts:
         return []
     rows = []
@@ -2549,7 +2549,7 @@ def scan_sd_estimator_ambiguity(root: Path, texts=None, limit: int = 6) -> list:
         return []
     uses = []
     for rel, paras, _t in docs:
-        if package_document_role(Path(rel).name) != "main":
+        if package_document_role(rel) != "main":
             continue
         for s in _sentences("\n".join(paras)):
             if re.search(r"(?i)\bSDs?\b", s) and not re.search(
@@ -2647,7 +2647,7 @@ def scan_cited_note_negations(root: Path, texts=None, limit: int = 8) -> list:
     root = Path(root)
     docs = _package_document_texts(root, texts)
     mains = [(rel, text) for rel, _p, text in docs
-             if package_document_role(Path(rel).name) == "main"]
+             if package_document_role(rel) == "main"]
     # "si" alone would match any file whose name contains it ("analysis.md"):
     # only the supplement's own documents are note surfaces.
     # `supp`/`note` as WORDS, never substrings: notebook.md, support.docx,
@@ -3157,13 +3157,13 @@ def scan_prior_submission_disclosure(root: Path, submitted_docs=None, limit: int
     letters = []
     if submitted_docs is not None:
         letters = [rel for rel in submitted_docs
-                   if package_document_role(Path(rel).name) in ("cover", "main")]
+                   if package_document_role(rel) in ("cover", "main")]
     if not letters:
         letters = [p.relative_to(root).as_posix() for p in _iter_tree_files(root)
                    if p.is_file() and p.suffix.lower() in (
                        ".docx", ".tex", ".ltx", ".pdf", ".md", ".markdown", ".txt",
                        ".rst", ".rtf", ".doc", ".odt")
-                   and package_document_role(p.name) in ("cover", "main")]
+                   and package_document_role(p.relative_to(root).as_posix()) in ("cover", "main")]
     rows = []
     for rel in sorted(letters):
         p = root / rel
@@ -5446,7 +5446,7 @@ def front_matter_gap_rows(ctx: Ctx, root: Path, limit: int = 8) -> list:
         rel = p.relative_to(root).as_posix()
         if is_evidence_rel(rel) or not _decl_is_submitted(rel) \
                 or _in_not_carried_areas(rel, _areas) \
-                or package_document_role(p.name) != "main":
+                or package_document_role(p.relative_to(root).as_posix()) != "main":
             continue
         paras = _docx_paragraphs(p)
         if paras is None:
@@ -7994,10 +7994,17 @@ def build_decision_report(ctx: Ctx, rounds_data: list, integrity: dict,
             L.append(f"  - `{integrate_vid(k)}` = integration of `{src}` with the donors "
                      f"`({donors})`{mark}")
     L.append("")
-    L.append("**Champion.** The ranked rows are the round's fresh arms (every rewrite, every "
-             "reviewed-and-revised candidate and every integrated candidate) plus the round's own "
-             "base A1_r (scored through the "
-             "content-identical field member that the judges saw). "
+    _ranked_rows = sel.get("ranking")
+    _ranked_rows = _ranked_rows if isinstance(_ranked_rows, list) else []
+    _ranked_ids = [str(row.get("id")) for row in _ranked_rows
+                   if isinstance(row, dict) and row.get("id")]
+    _ranked_note = (" The ranked rows in this round are "
+                    + ", ".join(f"`{vid}`" for vid in _ranked_ids) + "."
+                    if _ranked_ids else "")
+    L.append("**Champion.** The ranking admits eligible rewrites, reviewed-and-revised "
+             "candidates, independently verified repaired revision candidates and integrations, "
+             "plus the round's own base A1_r (scored through the "
+             "content-identical field member that the judges saw)." + _ranked_note + " "
              "Including the base is what keeps the rounds monotone: a version the panel "
              "ranks below the version the round started from can never be crowned, and when the "
              "base wins the round honestly reports no demonstrable, non-regressing progress "
@@ -9722,7 +9729,7 @@ def _cmd_decide_locked(ctx: Ctx, args) -> None:
             "repaired candidate. Fix these by hand in the next revision. No automatic\n"
             "repair is attempted again.\n\n"
             + "\n".join(f"- {w}" for w in _verify_warns) + "\n")
-        print(f"[decide] WARNING: {len(_verify_warns)} post-repair verification item(s) "
+        print(f"[decide] WARNING: {len(_verify_warns)} post-repair verification warning group(s) "
               f"need AUTHOR action -- see reports/REVISION_VERIFY_WARNINGS.md")
     else:
         # The same stale-evidence rule as NAMED_GAPS.md: an earlier decision's

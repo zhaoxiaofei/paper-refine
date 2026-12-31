@@ -127,10 +127,16 @@ def test_f01():
         encoding="utf-8")
     body = src[src.index("def postcheck_revision_repair("):]
     body = body[:body.index("\ndef ", 10)]
-    i_rec = body.find("reconcile_derived_outputs_after_token(")
+    i_postcheck = body.find("postcheck_revise(")
     i_tok = body.find("apply_revision_token_to_dir(")
-    check("F01 the postcheck reconciles before apply_revision_token_to_dir",
-          0 <= i_rec < i_tok, f"reconcile={i_rec} token={i_tok}")
+    shared = (WS / "paper_pipeline_parts" / "p04_utils.py").read_text(encoding="utf-8")
+    shared = shared[shared.index("def _format_fix_stage_package("):]
+    shared = shared[:shared.index("\ndef ", 10)]
+    i_rec = shared.find("_refresh_repair_package_for_validation(")
+    i_validate = shared.find("_validate_package_for_format_fix(")
+    check("F01 the postcheck reconciles before package validation and token application",
+          0 <= i_rec < i_validate and 0 <= i_postcheck < i_tok,
+          f"reconcile={i_rec} validate={i_validate} postcheck={i_postcheck} token={i_tok}")
     # R01: retained derived outputs (changed .pdf/.bbl) must be re-tokenized
     # AFTER the token pass as well; the pre-token reconcile only drops stale
     # derived files whose editable source changed.

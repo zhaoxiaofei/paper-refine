@@ -608,9 +608,9 @@ def test_f10_role_map_with_evidence_twin():
           rep.get("installed") and rep.get("count") == 1 and not rep.get("problems"),
           str(rep))
     check("F10 the submission copy resolves to the declared role",
-          pp.declared_document_role("bench-results.pdf")
+          pp.declared_document_role("submit-supp/bench-results.pdf")
           == ("supplementary_information", True),
-          str(pp.declared_document_role("bench-results.pdf")))
+          str(pp.declared_document_role("submit-supp/bench-results.pdf")))
     # Two non-evidence submission paths folding to one key are still refused.
     rep2 = pp.configure_document_roles([
         {"path": "upload/a/main.docx", "role": "main_manuscript"},

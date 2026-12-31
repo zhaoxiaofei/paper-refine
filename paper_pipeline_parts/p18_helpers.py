@@ -3654,9 +3654,9 @@ def scan_lengths_in_sources(sources: list, profile=None) -> dict:
                 continue
             doc = prefix + rel
             ext = p.suffix.lower()
-            role = package_document_role(p.name, manuscript_names)
+            role = package_document_role(doc, manuscript_names)
             try:
-                declared = declared_document_role(p.name)
+                declared = declared_document_role(doc)
             except NameError:
                 declared = ()
             if role in ("supp", "other") or (declared and role not in ("main", "cover")):
@@ -4205,7 +4205,7 @@ def zotero_field_continuity_check(base_dir: Path, out_dir: Path, label: str,
     # the document-set/backfill layer, which restores the base bytes itself.
     for base in list(rest_base):
         exact = [o for o in rest_out if o.name.lower() == base.name.lower()]
-        role = package_document_role(base.name)
+        role = package_document_role(base.relative_to(base_dir).as_posix())
         # `docx_document_role` returns "main" for EVERY unrecognized name, so a
         # role of "main" cannot tell an explicit main manuscript from a deleted
         # `appendix.docx`. Pairing on it made a deletion look like a rename and
@@ -4213,7 +4213,7 @@ def zotero_field_continuity_check(base_dir: Path, out_dir: Path, label: str,
         # the sole-remainder fallback below.
         cands = exact or ([o for o in rest_out
                            if role and role != "main"
-                           and package_document_role(o.name) == role] if role else [])
+                           and package_document_role(o.relative_to(out_dir).as_posix()) == role] if role else [])
         if len(cands) == 1:
             pairs.append((base, cands[0]))
             rest_out.remove(cands[0])

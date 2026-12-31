@@ -1090,7 +1090,9 @@ def test_f06_setup_warning():
     print("\n== F06: the 1-judge warning describes the current resolution path ==")
     gap = pp.single_judge_resolution_gap([1], True)
     check("F06 the warning no longer points at retired dedup_mode",
-          "dedup_mode" not in gap and "--post-repair-judge" in gap
+          "dedup_mode" not in gap
+          and "revision pre/post pair reuses the `--judges` sessions" in gap
+          and "`--post-repair-judge` controls the champion repair panel" in gap
           and "cannot resolve the repaired candidate" in gap, gap)
 
 

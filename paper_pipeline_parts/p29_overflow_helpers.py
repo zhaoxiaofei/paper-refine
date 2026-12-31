@@ -2722,7 +2722,7 @@ def prefix_submission_set(root: Path) -> dict:
         if _submission_component_match(rel):
             prefix_present = True
         try:
-            _decl = declared_document_role(Path(rel).name)
+            _decl = declared_document_role(rel)
         except NameError:
             _decl = ()
         _decl_sub = _decl[1] if _decl else None
@@ -2793,7 +2793,7 @@ def declared_submission_set(root: Path) -> dict:
     # legacy fallback too (F36); a declared submission:true file stays.
     def _decl_sub_flag(rel):
         try:
-            d = declared_document_role(Path(str(rel)).name)
+            d = declared_document_role(rel)
         except NameError:
             return None
         return d[1] if d else None
@@ -2822,7 +2822,7 @@ def declared_submission_filter(root: Path):
 
     def _declared_sub(rel):
         try:
-            d = declared_document_role(Path(str(rel)).name)
+            d = declared_document_role(rel)
         except NameError:
             return None
         return d[1] if d else None
@@ -3179,25 +3179,24 @@ def _changed_repair_latex_families(dirp: Path, pre_dir: Path) -> set:
     def snapshot(root):
         files, digests = [], {}
         for path in _iter_tree_files(root):
-            suffix = path.suffix.lower()
-            if suffix not in (".tex", ".ltx") or _is_aux_doc(path.name):
+            if _is_aux_doc(path.name):
                 continue
             rel = path.relative_to(root).as_posix()
             if excluded_corpus_component(rel, CORPUS_EXCLUDE_TOP) or is_evidence_rel(rel):
                 continue
             files.append(rel)
-            key = _repair_stem_family(rel), suffix
+            key = _repair_identity_rel(rel)
             digests.setdefault(key, []).append(sha256_file(path))
         return files, digests
 
     pre_files, before = snapshot(pre_dir)
     post_files, after = snapshot(dirp)
-    changed = {key[0] for key in before.keys() | after.keys()
+    changed = {key for key in before.keys() | after.keys()
                if sorted(before.get(key, ())) != sorted(after.get(key, ()))}
     if not changed:
         return changed
-    return (_repair_tex_include_families(pre_dir, pre_files, changed)
-            | _repair_tex_include_families(dirp, post_files, changed))
+    return (_repair_tex_include_families(pre_dir, pre_files, changed, compile_inputs=True)
+            | _repair_tex_include_families(dirp, post_files, changed, compile_inputs=True))
 
 
 def _refresh_repair_pdf(dirp: Path, source: Path, pdf: Path) -> str:
@@ -3268,6 +3267,29 @@ def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
 
     current = _index(dirp)
     previous = _index(pre_dir) if remove_stale else {}
+    def _pdf_owners(root):
+        latex_jobs, docx_jobs = _pdf_render_jobs([(root, "", CORPUS_EXCLUDE_TOP)], root)
+        owners = {pdf: src / rel for src, rel, pdf in latex_jobs}
+        owners.update({pdf: f["path"] for f, pdf in docx_jobs})
+        return owners
+
+    pdf_owners = _pdf_owners(dirp)
+    prior_pdf_owners = _pdf_owners(pre_dir) if remove_stale else {}
+
+    def _planned_owner(pdf, owners):
+        if pdf in owners:
+            return owners[pdf], pdf
+        matches = []
+        for target, src in owners.items():
+            if target.parent != pdf.parent:
+                continue
+            extra = target.stem[len(src.stem):]
+            if extra and not pdf.stem.endswith(extra):
+                continue
+            stem = pdf.stem[:-len(extra)] if extra else pdf.stem
+            if _stem_key(stem + src.suffix) == _stem_key(src.name):
+                matches.append((src, target))
+        return matches[0] if len(matches) == 1 else (None, None)
 
     renamed = {}
     changed_tex = None
@@ -3275,32 +3297,45 @@ def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
                             if path.suffix.lower() in _derived_twins):
         suffix = p.suffix.lower()
         rel = p.relative_to(dirp).as_posix()
+        source, planned_target = _planned_owner(p, pdf_owners) if suffix == ".pdf" else (None, None)
+        prior_family = previous.get(family, ())
+        pre_derived = next(iter(_matching_stem(
+            [q for q in prior_family if q.suffix.lower() == suffix], p)), None)
+        prior_owner, _ = (_planned_owner(pre_derived, prior_pdf_owners)
+                          if suffix == ".pdf" and pre_derived is not None else (None, None))
         candidates = _matching_stem(
             [q for q in current[family] if q.suffix.lower() in _derived_twins[suffix]], p)
-        if not candidates:
-            continue
-        source = candidates[0]
-        if len(candidates) > 1 and suffix == ".pdf":
+        # A previously planned PDF loses its owner when the current renderer
+        # has no job for it, even if a same-stem TeX fragment remains.
+        if source is None and candidates and prior_owner is None:
+            source = candidates[0]
+        if (planned_target is None and prior_owner is None
+                and len(candidates) > 1 and suffix == ".pdf"):
             # As in the normal renderer, a LaTeX root owns the shared name.
             for candidate in candidates:
                 if (candidate.suffix.lower() in (".tex", ".ltx")
                         and tex_visible_has_documentclass(read_text_bounded(candidate) or "")):
                     source = candidate
                     break
-        src_rel = source.relative_to(dirp).as_posix()
+        src_rel = source.relative_to(dirp).as_posix() if source is not None else ""
         if remove_stale:
-            prior_family = previous.get(family, ())
-            source_suffix = source.suffix.lower()
-            src_pre = next(iter(_matching_stem(
-                [q for q in prior_family if q.suffix.lower() == source_suffix], source)), None)
+            if source is None and prior_owner is None:
+                continue
+            source_suffix = source.suffix.lower() if source is not None else ""
+            src_pre = (next(iter(_matching_stem(
+                [q for q in previous.get((source.relative_to(dirp).parent, _stem_key(source.name)), ())
+                 if q.suffix.lower() == source_suffix], source)), None)
+                if source is not None else None)
             try:
-                src_changed = src_pre is None or sha256_file(source) != sha256_file(src_pre)
+                owner_changed = (prior_owner is not None and
+                                 _repair_identity_rel(prior_owner.relative_to(pre_dir).as_posix())
+                                 != _repair_identity_rel(src_rel))
+                src_changed = (owner_changed or src_pre is None
+                               or sha256_file(source) != sha256_file(src_pre))
                 if not src_changed and suffix == ".pdf" and source_suffix in (".tex", ".ltx"):
                     if changed_tex is None:
                         changed_tex = _changed_repair_latex_families(dirp, pre_dir)
-                    src_changed = _repair_stem_family(src_rel) in changed_tex
-                pre_derived = next(iter(_matching_stem(
-                    [q for q in prior_family if q.suffix.lower() == suffix], p)), None)
+                    src_changed = _repair_identity_rel(src_rel) in changed_tex
                 stale = (src_changed and pre_derived is not None and pre_derived != p
                          and sha256_file(p) == sha256_file(pre_derived))
             except OSError as exc:
@@ -3319,22 +3354,24 @@ def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
                 try:
                     p.unlink()
                 except OSError as exc:
-                    warns.append(f"STALE DERIVED OUTPUT could not be removed: {rel} "
-                                 f"({type(exc).__name__}: {exc}); it contradicts the edited "
-                                 f"source {src_rel}")
+                    out["errors"].append(f"STALE DERIVED OUTPUT could not be removed: {rel} "
+                                         f"({type(exc).__name__}: {exc}); its source changed")
                     continue
                 out["removed"].append(rel)
+                reason = (f"its editable source {src_rel} was edited or reassigned" if source is not None
+                          else f"its former source {prior_owner.relative_to(pre_dir).as_posix()} no longer owns the render")
                 warns.append(
                     f"STALE DERIVED OUTPUT removed: {rel} (candidate) was byte-identical to "
-                    f"the pre-repair derived file while its editable source {src_rel} was "
-                    f"edited; recompile it manually if the package needs it")
+                    f"the pre-repair derived file while {reason}; "
+                    f"recompile it manually if the package needs it")
                 continue
-        if not rename_retained:
+        if not rename_retained or source is None:
             continue
         src_tok = _token_of(source.name)
         p_tok = _token_of(p.name)
-        if src_tok and p_tok != src_tok:
-            new_name = _tokenized_doc_name(p.name, src_tok)
+        if src_tok and (p_tok != src_tok or (planned_target is not None and p != planned_target)):
+            new_name = (planned_target.name if planned_target is not None
+                        else _tokenized_doc_name(p.name, src_tok))
             new_p = p.parent / new_name
             if new_p == p:
                 continue
@@ -3355,6 +3392,39 @@ def reconcile_derived_outputs_after_token(dirp: Path, pre_dir: Path,
         with contextlib.suppress(OSError, RuntimeError):
             _rewrite_token_refs(dirp, renamed)
     return out
+
+
+def _refresh_repair_package_for_validation(ctx, rec, sb, pkg_dir, inp, warns, errs) -> None:
+    """Refresh carried renders after mechanical edits and before acceptance checks."""
+    derived = reconcile_derived_outputs_after_token(
+        pkg_dir, sb / "revised_prerepair", warns,
+        rename_retained=False, rebuild_pdfs=True)
+    if derived["removed"] and isinstance(rec.get("backfill"), dict):
+        rec["backfill"]["stale_derived_removed"] = list(derived["removed"])
+    if derived["removed"] or derived["rebuilt"] or derived["errors"]:
+        rec["derived_outputs_reconciled"] = derived
+    errs.extend(derived["errors"])
+    if not (derived["removed"] or derived["rebuilt"]):
+        return
+    # A second source edit after rendering would invalidate the new PDFs.
+    # Preserve the removal ledger and refresh only the read-only reference scan.
+    areas = submission_not_carried_areas(ctx)
+    extra_roots = [inp] if inp.is_dir() and any((inp / area).is_dir() for area in areas) else []
+    try:
+        scan = non_submitted_reference_rows(pkg_dir, areas, extra_roots=extra_roots,
+                                            shipped_surface=False)
+        remaining = [row for row in scan if (row.get("rule") or "PKG-2") == "PKG-2"]
+        latest = {"label": rec["id"], "areas": areas, "files": [],
+                  "remaining": remaining, "ok": not remaining,
+                  "advisory": [row for row in scan if row.get("rule") not in (None, "PKG-2")]}
+        rec["reference_strip"] = merge_reference_strips(rec.get("reference_strip"), latest)
+        if remaining:
+            warns.append(f"PKG-2: {len(remaining)} remaining reference row(s) after PDF refresh")
+        write_json_atomic(sb / f"PKG2_{rec['id']}.json", rec["reference_strip"])
+    except Exception as exc:  # noqa: BLE001
+        error = f"PKG-2: reference scan after PDF refresh failed ({type(exc).__name__}: {exc})"
+        rec.setdefault("reference_strip", {}).update(ok=False, error=error)
+        errs.append(error)
 
 
 def move_failed_sandbox(ctx: Ctx, rec: dict) -> Path:
@@ -4970,7 +5040,7 @@ def scan_single_cell_citation_mismatch(root: Path, texts=None, limit: int = 8) -
         return len(findings) >= limit
 
     for rel, paras, _text in docs:
-        if package_document_role(Path(rel).name) != "main":
+        if package_document_role(rel) != "main":
             continue
         if Path(rel).suffix.lower() != ".docx":
             add_gap({

@@ -133,7 +133,7 @@ def is_head_dump(path: Path) -> bool:
                 if not in_block or not line.strip() or "," not in line:
                     continue
                 try:
-                    fields = {str(f).strip().lower() for f in next(csv.reader([line]))}
+                    fields = {str(f).strip().lower() for f in next(csv.reader([line.removeprefix("\ufeff")]))}
                 except (csv.Error, StopIteration):
                     continue
                 if "opponent_id" in fields or "opponent_label" in fields:
@@ -268,7 +268,7 @@ def read_rows(path: Path, inline: str | None) -> list[dict[str, str]]:
     # `splitlines()` fed newline-free fragments to DictReader, so a quoted
     # multiline `reason` (and its blank lines) was joined into one string. The
     # StringIO keeps the records' own line breaks.
-    return list(csv.DictReader(io.StringIO(inline), strict=True))
+    return list(csv.DictReader(io.StringIO(inline.removeprefix("\ufeff")), strict=True))
 
 
 def opponent_of(row: dict[str, str]) -> str:

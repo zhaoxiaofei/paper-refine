@@ -3536,7 +3536,8 @@ def _sanitize_ooxml_bytes(data: bytes, file_map: dict = None, old_rel: str = "")
             # BLANKED (the relationship stays resolvable, no metadata leaks)
             # and named as a gap instead of being copied.
             if ("/media/" in low or "/embeddings/" in low) \
-                    and not low.endswith((".xml", ".rels")):
+                    and not low.endswith((".xml", ".rels")) \
+                    and not (low.endswith("/") and not payload):
                 _nested_ext = Path(low).suffix
                 _nested_notes = []
                 _nested_blanked = False

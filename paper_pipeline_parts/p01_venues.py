@@ -2863,7 +2863,7 @@ def package_document_role(name, manuscript_names=()) -> str:
     template/caps (F34/F35).
     """
     try:
-        declared = declared_document_role(Path(str(name or "")).name)
+        declared = declared_document_role(name)
     except NameError:
         declared = ()
     if declared:
@@ -3911,7 +3911,7 @@ def scan_template_conformance(sources: list, requirements: dict,
             # section, required statement or architecture order (F73). It stays
             # in `docx_paths` so the style block can measure it against the
             # venue's COVER template (and only that one).
-            role = package_document_role(p.name, manuscript_names)
+            role = package_document_role(doc, manuscript_names)
             if ext in LENGTH_DOCX_EXTS:
                 pairs = _docx_paragraphs_with_styles(p)
                 if pairs is None:
@@ -4010,7 +4010,7 @@ def scan_template_conformance(sources: list, requirements: dict,
     # declaring document only when no main-role document declares one.
     if tex_classes:
         mains = [doc for doc in tex_classes
-                 if package_document_role(Path(doc).name, manuscript_names) == "main"]
+                 if package_document_role(doc, manuscript_names) == "main"]
         have_class = tex_classes[(mains or list(tex_classes))[0]]
     blob = "\n".join(texts)
     low = blob.lower()
@@ -4065,7 +4065,7 @@ def scan_template_conformance(sources: list, requirements: dict,
     label_rows = []
     caption_groups = {}
     for doc, is_table, number in caption_rows:
-        role = package_document_role(Path(doc).name, manuscript_names)
+        role = package_document_role(doc, manuscript_names)
         group = "main" if role == "main" else doc
         caption_groups.setdefault((group, is_table), []).append(number)
     for (group, is_table), nums in sorted(caption_groups.items()):
